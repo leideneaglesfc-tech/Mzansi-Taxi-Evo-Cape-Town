@@ -46,16 +46,31 @@ export interface WorldRefs {
 
 function makeAsphaltTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
+  c.width = 512;
+  c.height = 512;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#272a30';
-  ctx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 2400; i++) {
-    const v = 30 + Math.floor(Math.random() * 26);
-    ctx.fillStyle = `rgb(${v},${v + 2},${v + 5})`;
-    ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+
+  ctx.fillStyle = '#22252b';
+  ctx.fillRect(0, 0, 512, 512);
+
+  for (let i = 0; i < 9000; i++) {
+    const v = 24 + Math.floor(Math.random() * 34);
+    ctx.fillStyle = `rgb(${v},${v + 2},${v + 6})`;
+    ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
   }
+
+  ctx.fillStyle = 'rgba(15, 17, 21, 0.22)';
+  ctx.fillRect(110, 0, 55, 512);
+  ctx.fillRect(345, 0, 55, 512);
+
+  ctx.strokeStyle = 'rgba(12, 13, 16, 0.55)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(40, 120);
+  ctx.lineTo(190, 145);
+  ctx.lineTo(260, 130);
+  ctx.stroke();
+
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
@@ -66,19 +81,66 @@ function makeAsphaltTexture(): THREE.CanvasTexture {
 
 function makeGroundTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
+  c.width = 512;
+  c.height = 512;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#474f3b';
-  ctx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 1600; i++) {
-    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(138, 120, 88, 0.25)' : 'rgba(54, 72, 42, 0.28)';
-    ctx.fillRect(Math.random() * 256, Math.random() * 256, 4, 4);
+
+  ctx.fillStyle = '#4a533c';
+  ctx.fillRect(0, 0, 512, 512);
+
+  for (let i = 0; i < 6500; i++) {
+    const r = Math.random();
+    if (r < 0.4) {
+      ctx.fillStyle = 'rgba(152, 132, 96, 0.28)';
+    } else if (r < 0.75) {
+      ctx.fillStyle = 'rgba(48, 68, 38, 0.34)';
+    } else {
+      ctx.fillStyle = 'rgba(92, 86, 68, 0.25)';
+    }
+    ctx.fillRect(Math.random() * 512, Math.random() * 512, 3, 3);
   }
+
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(28, 28);
+  tex.repeat.set(32, 32);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeBuildingFacadeTexture(baseHex: string, isCBD: boolean): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, 256, 256);
+
+  for (let i = 0; i < 800; i++) {
+    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.06)';
+    ctx.fillRect(Math.random() * 256, Math.random() * 256, 4, 4);
+  }
+
+  const cols = isCBD ? 6 : 4;
+  const rows = isCBD ? 8 : 3;
+  const padX = 256 / cols;
+  const padY = 256 / rows;
+
+  for (let r = 0; r < rows; r++) {
+    for (let col = 0; col < cols; col++) {
+      const lit = (r * 7 + col * 13) % 5 === 0;
+      ctx.fillStyle = lit ? '#fef08a' : '#0f172a';
+      ctx.fillRect(col * padX + 8, r * padY + 8, padX - 16, padY - 16);
+      ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(col * padX + 8, r * padY + 8, padX - 16, padY - 16);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -113,17 +175,14 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
   groundTex.anisotropy = maxAnisotropy;
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(1800, 1800),
-    new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.96, metalness: 0.0 })
+    new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.95, metalness: 0.0 })
   );
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   worldGroup.add(ground);
 
   const oceanMat = new THREE.MeshStandardMaterial({ color: 0x0e4d6e, roughness: 0.22, metalness: 0.45 });
-  const ocean = new THREE.Mesh(
-    new THREE.PlaneGeometry(1800, 540),
-    oceanMat
-  );
+  const ocean = new THREE.Mesh(new THREE.PlaneGeometry(1800, 540), oceanMat);
   ocean.rotation.x = -Math.PI / 2;
   ocean.position.set(0, 0.01, -660);
   worldGroup.add(ocean);
@@ -149,23 +208,29 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
   lionsHead.position.set(-485, 49, -430);
   worldGroup.add(lionsHead);
 
-  // 3. Drivable Asphalt Road Grid (Y = 0.03 offset to eliminate Z-fighting)
+  // 3. Drivable Asphalt Road Grid + Sidewalk Curbs & Road Edge Markings
   const asphaltTex = makeAsphaltTexture();
   asphaltTex.anisotropy = maxAnisotropy;
   const roadMat = new THREE.MeshPhysicalMaterial({
     map: asphaltTex,
     color: 0xffffff,
-    roughness: 0.88,
+    roughness: 0.86,
     metalness: 0.06,
     clearcoat: 0.0,
     clearcoatRoughness: 0.14,
     envMapIntensity: 0.45,
   });
+  const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9 });
   const lineMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.7 });
   const whiteLineMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.7 });
 
   const roadLen = 560;
   X_ROADS.forEach((rx) => {
+    const sidewalk = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_WIDTH + 3.2, roadLen), sidewalkMat);
+    sidewalk.rotation.x = -Math.PI / 2;
+    sidewalk.position.set(rx, 0.018, 10);
+    worldGroup.add(sidewalk);
+
     const road = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_WIDTH, roadLen), roadMat);
     road.rotation.x = -Math.PI / 2;
     road.position.set(rx, 0.03, 10);
@@ -177,8 +242,12 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
     centerLine.position.set(rx, 0.05, 10);
     worldGroup.add(centerLine);
   });
+   Z_ROADS.forEach((rz) => {
+    const sidewalk = new THREE.Mesh(new THREE.PlaneGeometry(580, ROAD_WIDTH + 3.2), sidewalkMat);
+    sidewalk.rotation.x = -Math.PI / 2;
+    sidewalk.position.set(0, 0.022, rz);
+    worldGroup.add(sidewalk);
 
-  Z_ROADS.forEach((rz) => {
     const road = new THREE.Mesh(new THREE.PlaneGeometry(580, ROAD_WIDTH), roadMat);
     road.rotation.x = -Math.PI / 2;
     road.position.set(0, 0.04, rz);
@@ -195,7 +264,7 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
   const lampGlowMats: THREE.MeshStandardMaterial[] = [];
   const lampPools: THREE.Mesh[] = [];
 
-  // 3b. Parking Plazas with White Stall Lines, Streetlamps & Parked Cars (like realistic driving sims)
+  // 3b. Parking Plazas with White Stall Lines & Parked Fortuner/Everest SUVs
   const lampPoleMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.65 });
   const parkedPalette = ['#f8fafc', '#0f766e', '#dc2626', '#2563eb', '#475569', '#eab308'];
   let parkedIdx = 0;
@@ -207,7 +276,6 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
     pad.receiveShadow = true;
     worldGroup.add(pad);
 
-    // Painted white parking bay lines (2 rows)
     const rowOffsets = [-lot.halfD + 7.5, lot.halfD - 7.5];
     rowOffsets.forEach((rzOff, rIdx) => {
       for (let bx = -lot.halfW + 6; bx <= lot.halfW - 6; bx += 4.2) {
@@ -216,10 +284,9 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
         stallLine.position.set(lot.x + bx, 0.065, lot.z + rzOff);
         worldGroup.add(stallLine);
 
-        // Place parked cars in ~55% of bays, leaving plenty of open spaces to park & drift
         if ((Math.abs(Math.round(bx)) + rIdx) % 2 === 0 && bx < lot.halfW - 9) {
           const carCol = parkedPalette[parkedIdx % parkedPalette.length];
-          const kind = parkedIdx % 3 === 0 ? 'bakkie' : 'sedan';
+          const kind = parkedIdx % 2 === 0 ? 'bakkie' : 'sedan';
           parkedIdx++;
           const { group } = createCivilianVehicle(kind, carCol);
           const carX = lot.x + bx + 2.1;
@@ -232,7 +299,6 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
       }
     });
 
-    // Boulevard streetlamps + carport roof shelter over northern parking row
     const carportLen = lot.halfW * 1.75;
     const carportZ = lot.z - lot.halfD + 7.5;
     const carportRoof = new THREE.Mesh(
@@ -292,7 +358,7 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
     worldGroup.add(rim, hole);
   });
 
-  // 5. 7 Cape Town Covered Parking Taxi Ranks (Paved Bays, Feeder Aprons, Boarding Platforms, Cantilevered Roof Shelters, Signboards)
+  // 5. 7 Cape Town Covered Parking Taxi Ranks
   const rankBeaconRings: THREE.Mesh[] = [];
   const rankSteelMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.76, roughness: 0.34 });
   const rankRoofMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.65, roughness: 0.42 });
@@ -300,10 +366,8 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
   const benchWoodMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.85 });
 
   CAPE_TOWN_RANKS.forEach((rank, rIdx) => {
-    const sx = rank.plazaX >= rank.x ? 1 : -1;
     const sz = rank.plazaZ >= rank.z ? 1 : -1;
 
-    // Seamless asphalt parking plaza + two wide feeder driveways to arterial roads
     const plazaPad = new THREE.Mesh(
       new THREE.PlaneGeometry(RANK_PLAZA_HALF_W * 2, RANK_PLAZA_HALF_D * 2),
       roadMat
@@ -332,7 +396,6 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
 
     const rankAccentMat = new THREE.MeshStandardMaterial({ color: rank.color, roughness: 0.4, metalness: 0.2 });
 
-    // Raised concrete commuter boarding platform along inner flank (sz * 8.2)
     const platZ = sz * 8.2;
     const platform = new THREE.Mesh(new THREE.BoxGeometry(25, 0.22, 3.6), concretePlatformMat);
     platform.position.set(0, 0.11, platZ);
@@ -351,7 +414,6 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
       kind: 'barrier',
     });
 
-    // Commuter benches & protective bollards on the boarding island
     [-7.5, 0, 7.5].forEach((bx) => {
       const legL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.42, 0.48), rankSteelMat);
       legL.position.set(bx - 0.8, 0.43, platZ + sz * 0.45);
@@ -370,7 +432,6 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
       g.add(bollard);
     });
 
-    // 5 Painted Yellow Taxi Parking Bays right in front of the boarding platform
     const bayLineZ = sz * 3.1;
     [-12.0, -7.2, -2.4, 2.4, 7.2, 12.0].forEach((lx) => {
       const stallDivider = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 6.2), lineMat);
@@ -378,14 +439,13 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
       stallDivider.position.set(lx, 0.068, bayLineZ);
       g.add(stallDivider);
     });
-    // Wheel stop bars & entry lane centerline
+
     [-9.6, -4.8, 0, 4.8, 9.6].forEach((bx) => {
       const stopBar = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.09, 0.24), lineMat);
       stopBar.position.set(bx, 0.045, platZ - sz * 2.4);
       g.add(stopBar);
     });
 
-    // Cantilevered Steel Roof Shelter Canopy covering all 5 bays + boarding island (4.35m clearance)
     const roofCenterZ = sz * 4.2;
     const colZ = platZ + sz * 0.1;
     const roofSignDir = -sz;
@@ -397,12 +457,10 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
       col.position.set(cx, 2.35, colZ);
       col.castShadow = true;
 
-      // Cantilevered steel roof rafter projecting out over the 5 parking bays
       const rafter = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.26, 12.6), rankSteelMat);
       rafter.position.set(cx, 4.46, roofCenterZ);
       rafter.rotation.x = sz * 0.05;
 
-      // Diagonal steel knee brace
       const brace = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 3.1), rankSteelMat);
       brace.position.set(cx, 3.65, colZ - sz * 1.15);
       brace.rotation.x = sz * 0.62;
@@ -410,16 +468,14 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
       g.add(plinth, col, rafter, brace);
     });
 
-    // Longitudinal purlins under the roof
     [-sz * 1.2, sz * 3.8, sz * 8.4].forEach((pz) => {
       const purlin = new THREE.Mesh(new THREE.BoxGeometry(26.0, 0.14, 0.16), rankSteelMat);
       purlin.position.set(0, 4.45 + (pz - roofCenterZ) * sz * 0.05, pz);
       g.add(purlin);
     });
 
-    // Main corrugated steel roof deck (26.4m x 13.0m) + physical ribs + colored fascia trim
     const shelterRoof = new THREE.Mesh(new THREE.BoxGeometry(26.4, 0.16, 13.0), rankRoofMat);
-    shelterRoof.position.set(0, 4.65, roofCenterZ);
+     shelterRoof.position.set(0, 4.65, roofCenterZ);
     shelterRoof.rotation.x = sz * 0.05;
     shelterRoof.castShadow = true;
     shelterRoof.receiveShadow = true;
@@ -437,7 +493,6 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
     fasciaFront.position.set(0, 4.92, frontEdgeZ);
     g.add(fasciaFront);
 
-    // Double-sided illuminated Taxi Rank Signboard mounted on the roof fascia facing incoming drivers
     const signTex = makeRankSignTexture(`${rank.name} RANK`, `${rank.suburb} · Bays 1-5`, rank.color);
     const signBoard = new THREE.Mesh(
       new THREE.BoxGeometry(11.8, 2.1, 0.28),
@@ -447,7 +502,6 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
     signBoard.rotation.y = roofSignDir > 0 ? 0 : Math.PI;
     g.add(signBoard);
 
-    // Under-canopy warm LED luminaires + ground light pool
     const underGlowMat = new THREE.MeshStandardMaterial({
       color: 0xfef9c3,
       emissive: 0xfde68a,
@@ -469,7 +523,7 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
     lampPools.push(rankLightPool);
     g.add(rankLightPool);
 
-    // 2 Parked Rival Ses'fikile Minibuses inside Bays 1 (-9.6) & 4 (+4.8), leaving Bays 2, 3 & 5 open for player
+    // 2 Parked Rival Sesfikile Taxis inside Bays 1 & 4
     [-9.6, 4.8].forEach((bayX, bIdx) => {
       const parkedCol = (rIdx + bIdx) % 2 === 0 ? '#f8fafc' : '#fef08a';
       const { group: taxiMesh } = createCivilianVehicle('rival-taxi', parkedCol);
@@ -485,7 +539,6 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
       });
     });
 
-    // Glowing drop-off bay ring inside open Bay 3 under the roof shelter
     const bayRing = new THREE.Mesh(
       new THREE.RingGeometry(2.1, 2.75, 32),
       new THREE.MeshBasicMaterial({ color: rank.color, side: THREE.DoubleSide, transparent: true, opacity: 0.88 })
@@ -498,7 +551,7 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
     worldGroup.add(g);
   });
 
-  // 6. Petrol Stations (Canopy + Fuel Pumps + Illuminated Bay)
+  // 6. Petrol Stations
   PETROL_STATIONS.forEach((st) => {
     const g = new THREE.Group();
     g.position.set(st.x, 0, st.z);
@@ -566,7 +619,7 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
     worldGroup.add(g);
   });
 
-  // 8. Traffic Lights (Robots on dual corners of every major road intersection)
+  // 8. Traffic Lights
   const trafficLightMeshes: TrafficLightMeshes[] = [];
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.65, roughness: 0.38 });
   TRAFFIC_LIGHTS.forEach((tl) => {
@@ -608,7 +661,7 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
     });
   });
 
-  // 8b. Roadside Boulevard Streetlights (Instanced along all X_ROADS & Z_ROADS)
+  // 8b. Roadside Boulevard Streetlights
   const streetLampSpots: { x: number; z: number; rotY: number }[] = [];
   const nearIntersection = (x: number, z: number) =>
     X_ROADS.some((rx) => Math.abs(x - rx) < 15) && Z_ROADS.some((rz) => Math.abs(z - rz) < 15);
@@ -687,16 +740,18 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
     worldGroup.add(slPoleInst, slArmInst, slBulbInst, slPoolInst);
   }
 
-  // 9. Cape Town Buildings (CBD Towers, Bellville Commercial, Township RDP & Spaza Container Shops)
-  const buildingColors = [0x94a3b8, 0x64748b, 0xd6d3d1, 0xcbd5e1, 0xb45309, 0x0e7490, 0xbe123c, 0x15803d];
-  const buildingMats = buildingColors.map(
-    (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8, metalness: 0.12 })
+  // 9. Cape Town Buildings with Window Facade Textures
+  const buildingColors = ['#94a3b8', '#64748b', '#d6d3d1', '#cbd5e1', '#b45309', '#0e7490', '#be123c', '#15803d'];
+  const cbdMats = buildingColors.map(
+    (c) => new THREE.MeshStandardMaterial({ map: makeBuildingFacadeTexture(c, true), roughness: 0.65, metalness: 0.25 })
+  );
+  const subMats = buildingColors.map(
+    (c) => new THREE.MeshStandardMaterial({ map: makeBuildingFacadeTexture(c, false), roughness: 0.82, metalness: 0.08 })
   );
 
   for (let gx = -320; gx <= 320; gx += 46) {
     for (let gz = -300; gz <= 320; gz += 46) {
       if (isPointOnRoad(gx, gz, 14)) continue;
-      // Keep clear of rank shelters & stations & parking plazas
       if (
         CAPE_TOWN_RANKS.some(
           (r) => Math.hypot(gx - r.x, gz - r.z) < 30 || (Math.abs(gx - r.plazaX) < 25 && Math.abs(gz - r.plazaZ) < 22)
@@ -709,16 +764,19 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
 
       const isCBD = gx < -170 && gz < -150;
       const isTownship = gz > -20;
-      const width = isCBD ? 18 + ((Math.abs(gx * 7) % 10)) : isTownship ? 8 + (Math.abs(gx) % 6) : 12 + (Math.abs(gz) % 8);
-      const depth = isCBD ? 18 + ((Math.abs(gz * 3) % 10)) : isTownship ? 7 + (Math.abs(gz) % 5) : 12;
+      const width = isCBD ? 18 + (Math.abs(gx * 7) % 10) : isTownship ? 8 + (Math.abs(gx) % 6) : 12 + (Math.abs(gz) % 8);
+      const depth = isCBD ? 18 + (Math.abs(gz * 3) % 10) : isTownship ? 7 + (Math.abs(gz) % 5) : 12;
       const height = isCBD
-        ? 26 + ((Math.abs(gx * gz) % 42))
+        ? 26 + (Math.abs(gx * gz) % 42)
         : isTownship
-          ? 3.8 + ((Math.abs(gx + gz) % 4))
-          : 10 + ((Math.abs(gx * 5 + gz) % 14));
+          ? 3.8 + (Math.abs(gx + gz) % 4)
+          : 10 + (Math.abs(gx * 5 + gz) % 14);
 
-      const matIdx = Math.abs(Math.floor(gx + gz)) % buildingMats.length;
-      const b = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), buildingMats[matIdx]);
+      const matIdx = Math.abs(Math.floor(gx + gz)) % buildingColors.length;
+      const b = new THREE.Mesh(
+        new THREE.BoxGeometry(width, height, depth),
+        isCBD ? cbdMats[matIdx] : subMats[matIdx]
+      );
       b.position.set(gx, height / 2, gz);
       b.castShadow = true;
       b.receiveShadow = true;
@@ -727,7 +785,7 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
     }
   }
 
-  // 10. Instanced 3D Trees & Roadside Cape Town Palm Trees
+  // 10. Roadside Cape Town Palm Trees
   const palmCoords: [number, number][] = [];
   X_ROADS.forEach((rx) => {
     for (let z = -215; z <= 235; z += 44) {
@@ -747,118 +805,45 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
   });
 
   if (palmCoords.length > 0) {
-    const palmTrunkGeo = new THREE.CylinderGeometry(0.16, 0.28, 5.6, 8);
-    palmTrunkGeo.translate(0, 2.8, 0);
-    const palmTrunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4f35, roughness: 0.92 });
-    const frondGeo = new THREE.ConeGeometry(0.45, 2.5, 5);
-    frondGeo.rotateZ(-Math.PI / 2.4);
-    frondGeo.scale(1, 0.25, 1);
-    frondGeo.translate(1.15, -0.15, 0);
-    const frondMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72, side: THREE.DoubleSide });
+    const trunkGeo = new THREE.CylinderGeometry(0.18, 0.3, 5.4, 8);
+    trunkGeo.translate(0, 2.7, 0);
+    const crownGeo = new THREE.ConeGeometry(2.1, 2.4, 7);
+    crownGeo.translate(0, 5.8, 0);
 
-    const palmTrunkInst = new THREE.InstancedMesh(palmTrunkGeo, palmTrunkMat, palmCoords.length);
-    const palmFrondInst = new THREE.InstancedMesh(frondGeo, frondMat, palmCoords.length * 8);
-    palmTrunkInst.castShadow = true;
-    palmFrondInst.castShadow = true;
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 });
+    const crownMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.78 });
 
-    const pDummy = new THREE.Object3D();
-    const pCol = new THREE.Color();
-    const frondGreens = [0x2d7a47, 0x358f54, 0x256d3d, 0x40916c];
+    const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, palmCoords.length);
+    const crownInst = new THREE.InstancedMesh(crownGeo, crownMat, palmCoords.length);
+    const dummy = new THREE.Object3D();
 
-    palmCoords.forEach(([px, pz], idx) => {
-      const s = 0.88 + ((idx * 13) % 25) / 100;
-      const lean = ((idx % 3) - 1) * 0.04;
-      pDummy.position.set(px, 0, pz);
-      pDummy.rotation.set(lean, (idx * 0.9) % (Math.PI * 2), -lean);
-      pDummy.scale.set(s, s, s);
-      pDummy.updateMatrix();
-      palmTrunkInst.setMatrixAt(idx, pDummy.matrix);
-
-      for (let f = 0; f < 8; f++) {
-        pDummy.position.set(px, 5.45 * s, pz);
-        pDummy.rotation.set(0, (f / 8) * Math.PI * 2 + idx * 0.4, 0.14);
-        pDummy.scale.set(s, s, s);
-        pDummy.updateMatrix();
-        const fIdx = idx * 8 + f;
-        palmFrondInst.setMatrixAt(fIdx, pDummy.matrix);
-        pCol.setHex(frondGreens[(idx + f) % frondGreens.length]);
-        palmFrondInst.setColorAt(fIdx, pCol);
-      }
-      colliders.push({ x: px, z: pz, halfW: 0.5, halfD: 0.5, kind: 'tree' });
+    palmCoords.forEach(([px, pz], i) => {
+      dummy.position.set(px, 0, pz);
+      dummy.rotation.y = (i * 1.3) % (Math.PI * 2);
+      dummy.scale.setScalar(0.9 + (i % 3) * 0.12);
+      dummy.updateMatrix();
+      trunkInst.setMatrixAt(i, dummy.matrix);
+      crownInst.setMatrixAt(i, dummy.matrix);
+      colliders.push({ x: px, z: pz, halfW: 0.35, halfD: 0.35, kind: 'tree' });
     });
-
-    palmTrunkInst.instanceMatrix.needsUpdate = true;
-    palmFrondInst.instanceMatrix.needsUpdate = true;
-    if (palmFrondInst.instanceColor) palmFrondInst.instanceColor.needsUpdate = true;
-    palmTrunkInst.computeBoundingSphere();
-    palmFrondInst.computeBoundingSphere();
-    worldGroup.add(palmTrunkInst, palmFrondInst);
+    trunkInst.instanceMatrix.needsUpdate = true;
+    crownInst.instanceMatrix.needsUpdate = true;
+    worldGroup.add(trunkInst, crownInst);
   }
 
-  const treeCoords: [number, number][] = [];
-  for (let i = 0; i < 180; i++) {
-    const angle = i * 2.39996;
-    const rad = 40 + (i * 2.1);
-    const tx = Math.cos(angle) * Math.min(WORLD_HALF_SIZE - 20, rad);
-    const tz = Math.sin(angle) * Math.min(WORLD_HALF_SIZE - 20, rad);
-    if (!isPointOnRoad(tx, tz, 13)) {
-      treeCoords.push([tx, tz]);
-    }
-  }
-
-  const trunkGeo = new THREE.CylinderGeometry(0.28, 0.42, 3.2, 7);
-  trunkGeo.translate(0, 1.6, 0);
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c4033, roughness: 0.92 });
-  const canopyGeo = new THREE.DodecahedronGeometry(2.3, 1);
-  canopyGeo.translate(0, 4.2, 0);
-  const canopyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82 });
-
-  const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCoords.length);
-  const canopyInst = new THREE.InstancedMesh(canopyGeo, canopyMat, treeCoords.length);
-  trunkInst.castShadow = true;
-  canopyInst.castShadow = true;
-
-  const dummy = new THREE.Object3D();
-  const cColor = new THREE.Color();
-  const greens = [0x2d6a4f, 0x40916c, 0x52b788, 0x386641, 0x6a994e];
-
-  treeCoords.forEach(([tx, tz], idx) => {
-    const s = 0.85 + ((idx * 17) % 30) / 100;
-    dummy.position.set(tx, 0, tz);
-    dummy.rotation.y = (idx * 1.1) % (Math.PI * 2);
-    dummy.scale.set(s, s * (0.9 + ((idx % 5) * 0.08)), s);
-    dummy.updateMatrix();
-    trunkInst.setMatrixAt(idx, dummy.matrix);
-    canopyInst.setMatrixAt(idx, dummy.matrix);
-    cColor.setHex(greens[idx % greens.length]);
-    canopyInst.setColorAt(idx, cColor);
-    colliders.push({ x: tx, z: tz, halfW: 0.7, halfD: 0.7, kind: 'tree' });
-  });
-
-  trunkInst.instanceMatrix.needsUpdate = true;
-  canopyInst.instanceMatrix.needsUpdate = true;
-  if (canopyInst.instanceColor) canopyInst.instanceColor.needsUpdate = true;
-  trunkInst.computeBoundingSphere();
-  canopyInst.computeBoundingSphere();
-
-  worldGroup.add(trunkInst, canopyInst);
-
-  // 11. Dusk Starfield Dome (shown in Dusk mode)
-  const starCount = 420;
-  const starPositions = new Float32Array(starCount * 3);
+  // 11. Night Sky Starfield
+  const starCount = 900;
+  const starPos = new Float32Array(starCount * 3);
   for (let i = 0; i < starCount; i++) {
-    const theta = Math.random() * Math.PI * 2;
-    const phi = Math.random() * Math.PI * 0.42;
-    const r = 680;
-    starPositions[i * 3] = Math.cos(theta) * Math.cos(phi) * r;
-    starPositions[i * 3 + 1] = 110 + Math.sin(phi) * r;
-    starPositions[i * 3 + 2] = Math.sin(theta) * Math.cos(phi) * r;
+    starPos[i * 3] = (Math.random() - 0.5) * WORLD_HALF_SIZE * 4.5;
+    starPos[i * 3 + 1] = 140 + Math.random() * 240;
+    starPos[i * 3 + 2] = (Math.random() - 0.5) * WORLD_HALF_SIZE * 4.5;
   }
   const starGeo = new THREE.BufferGeometry();
-  starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+  starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
   const starField = new THREE.Points(
     starGeo,
-    new THREE.PointsMaterial({ color: 0xf8fafc, size: 2.2, transparent: true, opacity: 0.0, fog: false })
+    new THREE.PointsMaterial({ color: 0xf8fafc, size: 1.4, transparent: true, opacity: 0 })
   );
   worldGroup.add(starField);
 
