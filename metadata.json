@@ -1,0 +1,6 @@
+{
+  "name": "Mzansi Taxi Evo: Cape Town",
+  "description": "Realistic 3D Cape Town minibus taxi driving simulator featuring Toyota Hiace Ses'fikile fleets, Gaardjie fare collection, SAPS & Metro Police roadblocks, manual transmission, SA radio stations, and live multiplayer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

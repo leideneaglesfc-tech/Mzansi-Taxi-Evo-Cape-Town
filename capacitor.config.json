@@ -1,0 +1,12 @@
+{
+  "appId": "com.mzansitaxievo.capetown",
+  "appName": "Mzansi Taxi Evo: Cape Town",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": true,
+    "captureInput": true
+  }
+}
