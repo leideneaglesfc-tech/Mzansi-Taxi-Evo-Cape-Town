@@ -41,7 +41,7 @@ export interface WorldRefs {
   colliders: StaticCollider[];
   starField: THREE.Points;
   lampGlowMats: THREE.MeshStandardMaterial[];
-  lampPools: THREE.Mesh[];
+  lampPools: (THREE.Mesh | THREE.InstancedMesh)[];
 }
 
 function makeAsphaltTexture(): THREE.CanvasTexture {
