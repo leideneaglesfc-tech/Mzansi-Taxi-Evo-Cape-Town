@@ -8,6 +8,7 @@ import {
   ChevronUp,
   CloudLightning,
   CloudRain,
+  Crosshair,
   Download,
   Droplets,
   Footprints,
@@ -18,6 +19,8 @@ import {
   Minimize2,
   Moon,
   Radio,
+  RotateCcw,
+  Shield,
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
@@ -41,14 +44,19 @@ import { InstallExportModal } from './components/InstallExportModal';
 import { ObjectSpawnerModal } from './components/ObjectSpawnerModal';
 import { FullscreenMapModal } from './components/FullscreenMapModal';
 import { GlbDiagnosticBadge } from './components/GlbDiagnosticBadge';
+import { HomeMenu } from './components/HomeMenu';
+import { GameOverlayModal } from './components/GameOverlayModal';
 import { audioEngine } from './game/audioEngine';
 import { resolveGraphicsProfile } from './game/graphicsProfile';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import {
+  ActiveIncident,
   CameraMode,
   ChatMessage,
   CheckpointEncounter,
   ControlScheme,
+  GameOverState,
+  GameRole,
   GraphicsQualitySetting,
   HudTelemetry,
   PlacedObject3D,
@@ -144,6 +152,9 @@ export default function App() {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [pedalsActive, setPedalsActive] = useState({ gas: false, brake: false, park: false });
   const [fullscreenMapOpen, setFullscreenMapOpen] = useState(false);
+  const [homeMenuOpen, setHomeMenuOpen] = useState(true);
+  const [selectedRole, setSelectedRole] = useState<GameRole>('taxi');
+  const [gameOverState, setGameOverState] = useState<GameOverState | null>(null);
 
   const [garageOpen, setGarageOpen] = useState(false);
   const [radioOpen, setRadioOpen] = useState(false);
@@ -202,6 +213,7 @@ export default function App() {
     traffic: { x: number; z: number; type: string }[];
     peds: { x: number; z: number; waving: boolean }[];
     jobTarget?: { x: number; z: number; color: string; label: string } | null;
+    activeIncident?: ActiveIncident | null;
   }>({
     px: -450,
     pz: -435,
@@ -209,6 +221,7 @@ export default function App() {
     traffic: [],
     peds: [],
     jobTarget: null,
+    activeIncident: null,
   });
 
   const [toasts, setToasts] = useState<VoiceToast[]>([]);
@@ -584,6 +597,8 @@ export default function App() {
         onCheckpointTrigger={setCheckpoint}
         onStateBroadcast={handleStateBroadcast}
         onMinimapUpdate={setMinimapData}
+        homeMenuOpen={homeMenuOpen}
+        onGameOver={setGameOverState}
       />
 
       {/* Cockpit Windshield Raindrop Overlay (lightweight SVG, zero backdrop-filter) */}
@@ -740,6 +755,14 @@ export default function App() {
           <div className="hidden lg:flex items-center gap-1.5 bg-slate-950/88 border border-white/15 rounded-xl p-1.5 pointer-events-auto shadow-lg">
             <button
               type="button"
+              onClick={() => setHomeMenuOpen(true)}
+              className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-display font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              title="Return to Role Selection Home Menu"
+            >
+              <RotateCcw className="w-3.5 h-3.5" /> Roles
+            </button>
+            <button
+              type="button"
               onClick={() => setGarageOpen(true)}
               className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-xs font-medium text-white flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
@@ -846,6 +869,7 @@ export default function App() {
                 remotePlayers={remotePlayersList}
                 collisionStrikes={telemetry.collisionStrikes}
                 jobTarget={minimapData.jobTarget}
+                activeIncident={minimapData.activeIncident}
                 isCompact={isShortLandscape}
                 onSelectRank={(rx, rz, name) => {
                   actionsRef.current?.teleportToRank(rx, rz);
@@ -890,6 +914,16 @@ export default function App() {
               </button>
             </div>
             <div className="grid grid-cols-3 gap-2 text-xs font-medium">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setHomeMenuOpen(true);
+                }}
+                className="min-h-[44px] px-2 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-300 font-bold flex items-center justify-center gap-1.5"
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-amber-400" /> Roles
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -1148,12 +1182,89 @@ export default function App() {
             <button
               type="button"
               onClick={() => actionsRef.current?.repairVehicle()}
-              className="pointer-events-auto mt-1 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-2 shadow-xl"
+              className="pointer-events-auto mt-1 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-2 shadow-xl cursor-pointer"
             >
               <Wrench className="w-4 h-4" /> Quick Repair &amp; Reset Strikes ({telemetry.collisionStrikes}/5)
             </button>
           )}
+
+          {/* Officer Firearms Action Dock (Usable on-foot and while pursuing/driving) */}
+          {telemetry.canUseWeapon && !homeMenuOpen && (
+            <div className="pointer-events-auto mt-1 flex items-center gap-1 sm:gap-2 bg-slate-950/94 border border-red-500/50 rounded-2xl px-2.5 py-1.5 shadow-2xl">
+              <button
+                type="button"
+                onClick={() => actionsRef.current?.toggleWeapon()}
+                className={`min-h-[40px] px-2.5 py-1 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                  telemetry.weaponDrawn
+                    ? 'bg-red-500 text-white shadow-[0_0_12px_rgba(239,68,68,0.7)]'
+                    : 'bg-slate-900 hover:bg-slate-800 text-slate-200 border border-white/15'
+                }`}
+                title="Draw or Holster Weapon (C)"
+              >
+                <Crosshair className="w-3.5 h-3.5" />
+                <span>{telemetry.weaponDrawn ? 'Holster (C)' : 'Draw (C)'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => actionsRef.current?.switchWeapon()}
+                className="min-h-[40px] px-2.5 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 border border-white/15 text-xs font-semibold cursor-pointer whitespace-nowrap"
+                title="Switch Weapon (B)"
+              >
+                {telemetry.weaponKind === 'rifle' ? 'R5 Tactical' : '9mm Pistol'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => actionsRef.current?.reloadWeapon()}
+                disabled={telemetry.reloading || (telemetry.ammo ?? 0) >= (telemetry.maxAmmo ?? 15)}
+                className="min-h-[40px] px-2.5 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-slate-300 border border-white/15 text-xs font-mono-tabular cursor-pointer whitespace-nowrap"
+                title="Reload (R)"
+              >
+                {telemetry.reloading ? 'Reloading…' : `${telemetry.ammo}/${telemetry.maxAmmo} (R)`}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.vibrate?.(18);
+                  actionsRef.current?.fireWeapon();
+                }}
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 active:bg-red-700 text-white font-display font-bold text-xs sm:text-sm shadow-xl flex items-center gap-1.5 cursor-pointer"
+                title="Fire Weapon at Suspects or Vehicle Tires (V or J)"
+              >
+                FIRE
+              </button>
+            </div>
+          )}
         </div>
+
+        {/* BUSTED Meter Bar Overlay */}
+        {(telemetry.bustProgress ?? 0) > 0 && (
+          <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 pointer-events-none w-72 max-w-[88vw] bg-slate-950/95 border border-red-500/80 rounded-2xl p-2.5 shadow-2xl flex flex-col items-center">
+            <div className="flex items-center justify-between w-full text-xs font-display font-bold text-red-400 mb-1">
+              <span className="flex items-center gap-1.5">
+                <ShieldAlert className="w-3.5 h-3.5" /> ARREST IN PROGRESS
+              </span>
+              <span className="font-mono-tabular">{telemetry.bustProgress}%</span>
+            </div>
+            <div className="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden border border-white/10">
+              <div
+                className="h-full bg-gradient-to-r from-red-600 via-amber-500 to-red-500 transition-all duration-100"
+                style={{ width: `${Math.min(100, telemetry.bustProgress || 0)}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Center Crosshair Reticle when weapon drawn */}
+        {telemetry.weaponDrawn && !homeMenuOpen && (
+          <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-15">
+            <div className="w-8 h-8 border border-red-400/80 rounded-full flex items-center justify-center shadow-[0_0_12px_rgba(239,68,68,0.6)]">
+              <div className="w-1.5 h-1.5 bg-red-400 rounded-full" />
+            </div>
+          </div>
+        )}
 
         {/* BOTTOM CONTROL DOCK */}
         <div className={`flex flex-col items-center ${isShortLandscape ? 'gap-1' : 'gap-1.5 sm:gap-2'}`}>
@@ -1862,11 +1973,41 @@ export default function App() {
         remotePlayers={remotePlayersList}
         collisionStrikes={telemetry.collisionStrikes}
         jobTarget={minimapData.jobTarget}
+        activeIncident={minimapData.activeIncident}
+        onRespondToIncident={() => actionsRef.current?.respondToIncidentScene()}
         onSelectRank={(x, z, name) => {
           actionsRef.current?.teleportToRank(x, z);
           addVoiceToast('Dispatch', `Jumped to ${name} Rank`, 'radio');
         }}
         onClose={() => setFullscreenMapOpen(false)}
+      />
+
+      {/* Role Selection Home Launch Menu */}
+      {homeMenuOpen && (
+        <HomeMenu
+          selectedRole={selectedRole}
+          onSelectRole={setSelectedRole}
+          onStart={(role) => {
+            audioEngine.init();
+            setSelectedRole(role);
+            setHomeMenuOpen(false);
+            setGameOverState(null);
+            actionsRef.current?.startRole(role);
+          }}
+          driverName={profile.driverName}
+          money={profile.money}
+        />
+      )}
+
+      {/* Busted, Job Failed & Job Complete Outcome Overlays */}
+      <GameOverlayModal
+        state={gameOverState}
+        onRestart={() => actionsRef.current?.restartCurrentRoleOrJob()}
+        onNextJob={() => actionsRef.current?.nextResponderJob()}
+        onBackToMenu={() => {
+          setGameOverState(null);
+          setHomeMenuOpen(true);
+        }}
       />
     </div>
   );

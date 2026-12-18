@@ -31,7 +31,6 @@ import {
   CAPE_TOWN_RANKS,
   EMERGENCY_GLB_MODELS,
   INTERSECTION_CURVE_RADIUS,
-  LANE_CENTER_OFFSET,
   PARKING_LOTS,
   PETROL_STATIONS,
   POTHOLES,
@@ -2254,8 +2253,9 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         let hitSuspectIdx = -1;
 
         // 1. Check armed robbery suspects (generous aim-assist for Android & PC!)
-        if (activeIncidentRig && activeIncidentRig.suspects.length > 0) {
-          activeIncidentRig.suspects.forEach((s, i) => {
+        const curIncident = activeIncidentRig;
+        if (curIncident && curIncident.suspects.length > 0) {
+          curIncident.suspects.forEach((s, i) => {
             if (s.neutralized) return;
             const d = Math.hypot(s.x - phys.x, s.z - phys.z);
             if (d < bestDist) {
@@ -2270,7 +2270,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         }
 
         // 2. Check fleeing suspect vehicle / minibus taxi (available even while chasing in patrol car!)
-        if (hitKind === 'none' && phys.suspectAgentIdx >= 0) {
+        if (hitSuspectIdx < 0 && phys.suspectAgentIdx >= 0) {
           const sus = trafficAgents[phys.suspectAgentIdx];
           if (sus) {
             const sx = sus.group.position.x;
@@ -2297,7 +2297,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         impactSparkMesh.visible = hitKind !== 'none';
         muzzleFlashTimer = 0.085;
 
-        if (hitKind === 'suspect' && activeIncidentRig && hitSuspectIdx >= 0) {
+        if (hitSuspectIdx >= 0 && activeIncidentRig) {
           const s = activeIncidentRig.suspects[hitSuspectIdx];
           s.hp -= damage;
           if (s.hp <= 0 && !s.neutralized) {
@@ -2575,6 +2575,90 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       }
       audioEngine.updateRain(rInt);
 
+      // Weapon timers & VFX decay
+      if (muzzleFlashTimer > 0) {
+        muzzleFlashTimer -= dt;
+        if (muzzleFlashTimer <= 0) {
+          muzzleFlashMesh.visible = false;
+          tracerLine.visible = false;
+          impactSparkMesh.visible = false;
+        }
+      }
+      if (phys.fireCooldown > 0) phys.fireCooldown -= dt;
+      if (phys.reloading) {
+        phys.reloadTimer -= dt;
+        if (phys.reloadTimer <= 0) {
+          phys.ammo = phys.maxAmmo;
+          phys.reloading = false;
+        }
+      }
+
+      // Animate active 3D incident scene
+      if (activeIncidentRig) {
+        activeIncidentRig.smokePuffs.forEach((p) => {
+          p.phase += dt * 2.2;
+          p.mesh.position.y = p.baseY + (p.phase % 2.5);
+          const sc = 1 + (p.phase % 2.5) * 0.45;
+          p.mesh.scale.set(sc, sc, sc);
+          (p.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.65 - (p.phase % 2.5) * 0.24);
+        });
+        const hazBlink = Math.sin(elapsed * 9) > 0;
+        activeIncidentRig.hazardLights.forEach((m) => {
+          (m.material as THREE.MeshBasicMaterial).opacity = hazBlink ? 1.0 : 0.2;
+        });
+        const alarmBlink = Math.sin(elapsed * 14) > 0;
+        activeIncidentRig.alarmLightMeshes.forEach((m) => {
+          (m.material as THREE.MeshBasicMaterial).opacity = alarmBlink ? 1.0 : 0.2;
+        });
+
+        if (activeIncidentRig.suspects.length > 0) {
+          activeIncidentRig.suspects.forEach((s) => {
+            if (s.neutralized) return;
+            const dToPlayer = Math.hypot(s.x - phys.x, s.z - phys.z);
+            if (dToPlayer < 48) {
+              const targetAngle = Math.atan2(phys.x - s.x, phys.z - s.z);
+              s.rig.group.rotation.y = targetAngle;
+              if (phys.activeIncident?.arrived && dToPlayer < 32 && !propsRef.current.homeMenuOpen && !phys.gameOver) {
+                s.fireCooldown -= dt;
+                if (s.fireCooldown <= 0) {
+                  s.fireCooldown = 2.2 + Math.random() * 1.6;
+                  audioEngine.playGunshot('pistol');
+                  if (Math.random() < 0.38) {
+                    phys.health = Math.max(0, phys.health - 12);
+                    propsRef.current.onVoiceToast('Tactical', 'Officer under fire! Neutralize suspects!', 'police');
+                    if (phys.health <= 0) {
+                      triggerGameOverState(
+                        'job_failed',
+                        'Officer Down',
+                        'You were neutralized by armed suspects on scene.'
+                      );
+                    }
+                  }
+                }
+              }
+            }
+          });
+        }
+      }
+
+      // Sync pursuit beacon & active incident coordinates to live fleeing vehicle
+      if (pursuitBeacon.visible && phys.suspectAgentIdx >= 0) {
+        const sus = trafficAgents[phys.suspectAgentIdx];
+        if (sus) {
+          pursuitBeacon.position.set(sus.group.position.x, 0, sus.group.position.z);
+          pursuitBeacon.rotation.y += dt * 3.5;
+          if (phys.activeIncident) {
+            phys.activeIncident.x = sus.group.position.x;
+            phys.activeIncident.z = sus.group.position.z;
+            phys.jobTargetX = sus.group.position.x;
+            phys.jobTargetZ = sus.group.position.z;
+          }
+        }
+      }
+
+      const isHomeMenu = Boolean(propsRef.current.homeMenuOpen);
+      const isControlsLocked = isHomeMenu || Boolean(phys.gameOver);
+
       const playerRig = sceneRefs.current.playerRig;
       const spec = TAXI_MODELS.find((m) => m.id === sceneRefs.current.taxiId) || TAXI_MODELS[0];
       const vProfile = getVehicleProfile(phys.vehicleKind, spec);
@@ -2587,10 +2671,10 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       const kbSteer = (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0) - (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0);
       const kbHandbrake = Boolean(keys['Space']);
 
-      const throttle = Math.max(hudCtrl.throttle, kbThrottle);
-      const brake = Math.max(hudCtrl.brake, kbBrake);
-      const targetSteer = Math.abs(kbSteer) > 0.01 ? kbSteer : -hudCtrl.steer; // +1 = left in Three.js Y-rotation
-      const handbrake = hudCtrl.handbrake || kbHandbrake;
+      const throttle = isControlsLocked ? 0 : Math.max(hudCtrl.throttle, kbThrottle);
+      const brake = isControlsLocked ? 1 : Math.max(hudCtrl.brake, kbBrake);
+      const targetSteer = isControlsLocked ? 0 : Math.abs(kbSteer) > 0.01 ? kbSteer : -hudCtrl.steer;
+      const handbrake = isControlsLocked ? true : hudCtrl.handbrake || kbHandbrake;
 
       phys.steerAngle = THREE.MathUtils.damp(phys.steerAngle, targetSteer, 8.5, dt);
 
@@ -3402,21 +3486,45 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           }
         }
 
-        agent.curSpeed = THREE.MathUtils.damp(agent.curSpeed, targetV, phys.onFoot && mustSlow ? 12 : 4.5, dt);
-        agent.posAlong += agent.curSpeed * agent.dir * dt;
-        const minBound = agent.axis === 'x' ? -585 : -550;
-        const maxBound = agent.axis === 'x' ? 585 : 570;
-        if (agent.posAlong > maxBound) agent.posAlong = minBound;
-        if (agent.posAlong < minBound) agent.posAlong = maxBound;
+        let swerve = 0;
+        if (agent.chasingPlayer && phys.policeChase && phys.role === 'taxi') {
+            if (agent.chaseX === undefined) agent.chaseX = agent.group.position.x;
+            if (agent.chaseZ === undefined) agent.chaseZ = agent.group.position.z;
+            if (agent.chaseHeading === undefined) agent.chaseHeading = agent.group.rotation.y;
 
-        const swerve = agent.aggressive && agent.rageTimer > 0 ? Math.sin(elapsed * 8) * 1.4 : 0;
-        if (agent.axis === 'x') {
-          agent.group.position.set(agent.posAlong, 0, agent.laneCoord + swerve);
-          agent.group.rotation.y = agent.dir === 1 ? Math.PI / 2 : -Math.PI / 2;
-        } else {
-          agent.group.position.set(agent.laneCoord + swerve, 0, agent.posAlong);
-          agent.group.rotation.y = agent.dir === 1 ? 0 : Math.PI;
-        }
+            const toPlayerX = phys.x - agent.chaseX;
+            const toPlayerZ = phys.z - agent.chaseZ;
+            const targetHeading = Math.atan2(toPlayerX, toPlayerZ);
+
+            let diff = targetHeading - agent.chaseHeading;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            agent.chaseHeading += THREE.MathUtils.clamp(diff, -2.6 * dt, 2.6 * dt);
+
+            const chaseSpeed = 22.5; // ~81 km/h pursuit intercept speed
+            agent.curSpeed = chaseSpeed;
+            agent.chaseX += Math.sin(agent.chaseHeading) * chaseSpeed * dt;
+            agent.chaseZ += Math.cos(agent.chaseHeading) * chaseSpeed * dt;
+
+            agent.group.position.set(agent.chaseX, 0, agent.chaseZ);
+            agent.group.rotation.y = agent.chaseHeading;
+          } else {
+            agent.curSpeed = THREE.MathUtils.damp(agent.curSpeed, targetV, phys.onFoot && mustSlow ? 12 : 4.5, dt);
+            agent.posAlong += agent.curSpeed * agent.dir * dt;
+            const minBound = agent.axis === 'x' ? -585 : -550;
+            const maxBound = agent.axis === 'x' ? 585 : 570;
+            if (agent.posAlong > maxBound) agent.posAlong = minBound;
+            if (agent.posAlong < minBound) agent.posAlong = maxBound;
+
+            swerve = agent.aggressive && agent.rageTimer > 0 ? Math.sin(elapsed * 8) * 1.4 : 0;
+            if (agent.axis === 'x') {
+              agent.group.position.set(agent.posAlong, 0, agent.laneCoord + swerve);
+              agent.group.rotation.y = agent.dir === 1 ? Math.PI / 2 : -Math.PI / 2;
+            } else {
+              agent.group.position.set(agent.laneCoord + swerve, 0, agent.posAlong);
+              agent.group.rotation.y = agent.dir === 1 ? 0 : Math.PI;
+            }
+          }
 
         const inDrawDist = distPlayer < quality.trafficCullDist;
         if (agent.group.visible !== inDrawDist) {
@@ -3451,6 +3559,42 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
             });
           }
         }
+      }
+
+      // Check police chase proximity to player and calculate bustProgress
+      if (phys.policeChase && phys.role === 'taxi' && !phys.gameOver) {
+        const chasingUnits = trafficAgents.filter((a) => a.chasingPlayer);
+        let minChaseDist = 999;
+        chasingUnits.forEach((u) => {
+          const d = Math.hypot(u.group.position.x - phys.x, u.group.position.z - phys.z);
+          if (d < minChaseDist) minChaseDist = d;
+        });
+
+        const playerSpeedKmh = Math.hypot(phys.vx, phys.vz) * 3.6;
+        const isPinned = minChaseDist < 6.8;
+        const isCornered = minChaseDist < 11.0 && playerSpeedKmh < 28;
+
+        if (isPinned || isCornered) {
+          phys.bustProgress = Math.min(100, phys.bustProgress + dt * (isPinned ? 65 : 45));
+          if (phys.bustProgress >= 100) {
+            triggerGameOverState(
+              'busted',
+              'BUSTED!',
+              'Cape Town SAPS & Metro Police stopped and arrested you.'
+            );
+          }
+        } else if (minChaseDist > 140) {
+          phys.escapeTimer += dt;
+          if (phys.escapeTimer > 6.0) {
+            actionsRef.current?.clearPoliceChase();
+            propsRef.current.onVoiceToast('Dispatch', 'You lost the police! Stay low.', 'gaardjie');
+          }
+        } else {
+          phys.bustProgress = Math.max(0, phys.bustProgress - dt * 16);
+          phys.escapeTimer = 0;
+        }
+      } else {
+        phys.bustProgress = 0;
       }
 
       // 5a. Pulse SAPS Roadblock Patrol Lightbars & Animate Roadblock Officers
@@ -3766,22 +3910,87 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         }
       }
 
+      // Active Incident Scene Handling (Robbery, Accident, Pursuit)
+      if (phys.activeIncident) {
+        const dInc = Math.hypot(phys.activeIncident.x - phys.x, phys.activeIncident.z - phys.z);
+        if (dInc < 42 && !phys.activeIncident.arrived) {
+          phys.activeIncident.arrived = true;
+          propsRef.current.onVoiceToast(
+            'Dispatch',
+            `On scene at ${phys.activeIncident.locationName}!`,
+            'police'
+          );
+        }
+
+        // Accident scene resolution (SAPS / Metro)
+        if (phys.activeIncident.kind === 'accident' && (phys.vehicleKind === 'saps' || phys.vehicleKind === 'metro')) {
+          if (dInc < 16 && totalSpeed < 7.5) {
+            phys.activeIncident.progress = Math.min(100, phys.activeIncident.progress + dt * 42);
+            if (phys.activeIncident.progress >= 100) {
+              const reward = phys.activeIncident.reward;
+              phys.jobsCompleted += 1;
+              audioEngine.playFareCollect();
+              propsRef.current.onEarnMoney(reward, phys.activeIncident.title);
+              triggerGameOverState(
+                'job_complete',
+                'Accident Scene Secured',
+                `Crash site at ${phys.activeIncident.locationName} cleared and traffic flow restored.`,
+                reward
+              );
+            }
+          }
+        }
+
+        // Close-range suspect apprehension during Robbery scene
+        if (phys.activeIncident.kind === 'robbery' && activeIncidentRig) {
+          activeIncidentRig.suspects.forEach((s) => {
+            if (s.neutralized) return;
+            const dSus = Math.hypot(s.x - phys.x, s.z - phys.z);
+            if (dSus < 4.8 && totalSpeed < 6.0) {
+              s.neutralized = true;
+              s.rig.group.rotation.x = -Math.PI / 2;
+              s.rig.group.position.y = 0.16;
+              const rem = activeIncidentRig?.suspects.filter((x) => !x.neutralized).length ?? 0;
+              if (phys.activeIncident) {
+                phys.activeIncident.suspectsRemaining = rem;
+                phys.activeIncident.progress = Math.round(
+                  ((phys.activeIncident.suspectsTotal - rem) / Math.max(1, phys.activeIncident.suspectsTotal)) * 100
+                );
+              }
+              propsRef.current.onVoiceToast('Arrest', 'Suspect handcuffed and secured!', 'police');
+              if (rem === 0 && phys.activeIncident) {
+                const reward = phys.activeIncident.reward;
+                phys.jobsCompleted += 1;
+                audioEngine.playFareCollect();
+                propsRef.current.onEarnMoney(reward, phys.activeIncident.title);
+                triggerGameOverState(
+                  'job_complete',
+                  'Robbery Stopped',
+                  `All suspects at ${phys.activeIncident.locationName} arrested and stolen property recovered.`,
+                  reward
+                );
+              }
+            }
+          });
+        }
+      }
+
       // Police SAPS / Metro Intercept Job
       if (!phys.onFoot && (phys.vehicleKind === 'saps' || phys.vehicleKind === 'metro') && phys.suspectAgentIdx >= 0) {
         const suspect = trafficAgents[phys.suspectAgentIdx];
         if (suspect) {
           const dSus = Math.hypot(suspect.group.position.x - phys.x, suspect.group.position.z - phys.z);
-          if (dSus < 11.5 && totalSpeed < 20) {
+          if (dSus < 11.5 && totalSpeed < 22) {
+            const reward = phys.activeIncident?.reward ?? 520;
             phys.jobsCompleted += 1;
             audioEngine.playFareCollect();
-            propsRef.current.onEarnMoney(420, `${phys.vehicleKind === 'saps' ? 'SAPS' : 'Metro'} Suspect Arrest`);
-            propsRef.current.onVoiceToast(
-              phys.vehicleKind === 'saps' ? 'SAPS 10111' : 'Metro Dispatch',
-              'Suspect boxed in & arrested! +R420 patrol bounty!',
-              'police'
+            propsRef.current.onEarnMoney(reward, `${phys.vehicleKind === 'saps' ? 'SAPS' : 'Metro'} Suspect Arrest`);
+            triggerGameOverState(
+              'job_complete',
+              'Suspect Busted',
+              'Fleeing vehicle intercepted and driver taken into custody.',
+              reward
             );
-            suspect.posAlong = suspect.posAlong > 0 ? suspect.posAlong - 480 : suspect.posAlong + 480;
-            assignJobForVehicle(phys.vehicleKind);
           }
         }
       }
@@ -3824,31 +4033,57 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       // Ambulance EMS 10177 Rescue Job
       if (!phys.onFoot && phys.vehicleKind === 'ambulance') {
         const dTarget = Math.hypot(phys.x - phys.jobTargetX, phys.z - phys.jobTargetZ);
-        if (phys.jobStage === 'pickup' && dTarget < 13.5 && totalSpeed < 7.5) {
+        if (phys.jobStage === 'pickup' && dTarget < 14.5 && totalSpeed < 7.5) {
+          clearActiveIncidentScene();
           phys.jobStage = 'dropoff';
           phys.passengers = 1;
           const hospital = CAPE_TOWN_RANKS[0];
           phys.jobTargetX = hospital.plazaX;
           phys.jobTargetZ = hospital.plazaZ;
           phys.jobTargetName = 'Cape Town CBD Hospital';
+          phys.activeIncident = {
+            id: `inc_ems_drop_${Date.now()}`,
+            kind: 'accident',
+            title: 'Rush Patient to Trauma Bay',
+            locationName: 'Cape Town CBD Hospital',
+            description: 'Patient stabilized and onboard. Rush Code Red to CBD Hospital Trauma Bay!',
+            x: hospital.plazaX,
+            z: hospital.plazaZ,
+            priority: 'CRITICAL',
+            reward: 600,
+            arrived: false,
+            progress: 50,
+            suspectsRemaining: 0,
+            suspectsTotal: 0,
+          };
           audioEngine.playFareCollect();
           propsRef.current.onVoiceToast(
             'EMS 10177',
             'Patient stabilized & loaded! Rush Code Red to Cape Town CBD Hospital!',
             'radio'
           );
-        } else if (phys.jobStage === 'dropoff' && dTarget < 14.5 && totalSpeed < 7.5) {
+        } else if (phys.jobStage === 'dropoff' && dTarget < 15.5 && totalSpeed < 7.5) {
           phys.passengers = 0;
           phys.jobsCompleted += 1;
+          const reward = phys.activeIncident?.reward ?? 600;
           audioEngine.playFareCollect();
-          propsRef.current.onEarnMoney(550, 'EMS 10177 Rescue Complete');
-          propsRef.current.onVoiceToast(
-            'Trauma Unit',
-            'Patient safely handed over to Trauma Bay! +R550 EMS payout!',
-            'passenger'
+          propsRef.current.onEarnMoney(reward, 'EMS 10177 Rescue Complete');
+          triggerGameOverState(
+            'job_complete',
+            'Patient Delivered',
+            'Patient safely admitted to Trauma Bay. Outstanding response!',
+            reward
           );
-          assignJobForVehicle('ambulance');
         }
+      }
+
+      // Check unit damage state for non-taxi responder roles
+      if (phys.role !== 'taxi' && phys.collisionStrikes >= 5 && phys.health <= 15 && !phys.gameOver) {
+        triggerGameOverState(
+          'job_failed',
+          'Patrol Unit Totalled',
+          'Your vehicle sustained catastrophic damage in the line of duty.'
+        );
       }
 
       // Bakkie / SRG Everest Cargo Run Job
@@ -4029,7 +4264,15 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         camera.updateProjectionMatrix();
       }
 
-      if (phys.onFoot && camMode !== 'overhead') {
+      if (isHomeMenu) {
+        const orbitR = 36;
+        const orbitH = 14;
+        const orbitAngle = elapsed * 0.14;
+        const focalX = -450;
+        const focalZ = -435;
+        camera.position.set(focalX + Math.sin(orbitAngle) * orbitR, orbitH, focalZ + Math.cos(orbitAngle) * orbitR);
+        camera.lookAt(focalX, 2.2, focalZ);
+      } else if (phys.onFoot && camMode !== 'overhead') {
         const orbitAngle = phys.heading + camOrbit.yaw;
         const distBack = 4.6;
         const camH = 2.05 + camOrbit.pitch * 3.8;
@@ -4157,7 +4400,23 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       let activeJobProgress = `${phys.passengers}/${maxSeatCap} Pax`;
       let minimapJobTarget: { x: number; z: number; color: string; label: string } | null = null;
 
-      if (phys.onFoot) {
+      if (phys.activeIncident) {
+        const inc = phys.activeIncident;
+        activeJobTitle = inc.title;
+        activeJobObjective = `${inc.description} (${distJobM}m)`;
+        activeJobProgress =
+          inc.kind === 'robbery'
+            ? `${inc.suspectsRemaining} Suspects Left`
+            : inc.kind === 'accident'
+              ? `${Math.round(inc.progress)}% Secured`
+              : `${distJobM}m to Target`;
+        minimapJobTarget = {
+          x: phys.jobTargetX,
+          z: phys.jobTargetZ,
+          color: inc.kind === 'robbery' ? '#ef4444' : inc.kind === 'accident' ? '#f59e0b' : '#38bdf8',
+          label: inc.kind.toUpperCase(),
+        };
+      } else if (phys.onFoot) {
         activeJobTitle = 'On Foot · Free Roam';
         activeJobObjective = phys.nearbyVehicleLabel
           ? `Press G / Enter to drive ${phys.nearbyVehicleLabel}`
@@ -4272,6 +4531,24 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           sirenActive: phys.sirenActive,
           indicatorMode: phys.indicatorMode,
           indicatorBlinkOn: phys.indicatorBlinkOn,
+          role: phys.role,
+          wantedLevel: phys.wantedLevel,
+          bustProgress: Math.round(phys.bustProgress),
+          weaponDrawn: phys.weaponDrawn,
+          weaponKind: phys.weaponKind,
+          ammo: phys.ammo,
+          maxAmmo: phys.maxAmmo,
+          reloading: phys.reloading,
+          canUseWeapon:
+            phys.role === 'saps' ||
+            phys.role === 'metro' ||
+            phys.vehicleKind === 'saps' ||
+            phys.vehicleKind === 'metro' ||
+            phys.vehicleKind === 'security',
+          activeIncident: phys.activeIncident ? { ...phys.activeIncident } : null,
+          incidentDistM: phys.activeIncident
+            ? Math.round(Math.hypot(phys.activeIncident.x - phys.x, phys.activeIncident.z - phys.z))
+            : undefined,
         });
       }
 
@@ -4290,6 +4567,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
             .filter((p) => p.boardedCooldown <= 0)
             .map((p) => ({ x: p.x, z: p.z, waving: p.waving })),
           jobTarget: minimapJobTarget,
+          activeIncident: phys.activeIncident ? { ...phys.activeIncident } : null,
         });
       }
 
