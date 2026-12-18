@@ -606,6 +606,7 @@ interface NormalizedGlbBuildOptions {
   outWheels: THREE.Group[];
   outFrontPivots: THREE.Group[];
   castShadow?: boolean;
+  headingOffset?: number;
 }
 
 function buildNormalizedVehicleFromRaw(
@@ -617,6 +618,10 @@ function buildNormalizedVehicleFromRaw(
   const clone = raw.clone(true);
 
   orientVehicleForwardPlusZ(clone);
+  if (opts.headingOffset) {
+    clone.rotation.y += opts.headingOffset;
+    clone.updateMatrixWorld(true);
+  }
 
   const fullBox = new THREE.Box3().setFromObject(clone);
   const fullSize = new THREE.Vector3();
@@ -1989,6 +1994,7 @@ export function createPoliceVehicle(
     wheelDetail,
     rimColor: 0xcbd5e1,
     castShadow: wheelDetail === 'hero',
+    headingOffset: entry.headingOffset,
   });
 
   const { redLights, blueLights } = attachEmergencyGlowSprites(g, 'saps', entry.targetLength);
@@ -2037,6 +2043,7 @@ export function createSecuritySuv(
     wheelDetail,
     rimColor: 0x334155,
     castShadow: wheelDetail === 'hero',
+    headingOffset: entry.headingOffset,
   });
 
   const { redLights, blueLights } = attachEmergencyGlowSprites(g, 'security', entry.targetLength);
@@ -2085,6 +2092,7 @@ export function createMetroAmbulance(
     wheelDetail,
     rimColor: 0xcbd5e1,
     castShadow: wheelDetail === 'hero',
+    headingOffset: entry.headingOffset,
   });
 
   const { redLights, blueLights } = attachEmergencyGlowSprites(g, 'ambulance', entry.targetLength);
@@ -2148,6 +2156,7 @@ export function createCivilianVehicle(
     wheelDetail,
     rimColor: entry.hasSaRibbon ? 0xf8fafc : 0xcbd5e1,
     castShadow: wheelDetail === 'hero',
+    headingOffset: entry.headingOffset,
   });
 
   addContactShadow(g, 2.35, entry.targetLength + 0.25);

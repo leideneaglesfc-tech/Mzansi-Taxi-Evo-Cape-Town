@@ -8,6 +8,7 @@ interface SteeringControlsProps {
   visualSteerAngle: number;
   controlInputRef: React.MutableRefObject<ControlInputState>;
   isCssRotated?: boolean;
+  isCompact?: boolean;
   onToggleScheme: () => void;
 }
 
@@ -16,6 +17,7 @@ export const SteeringControls: React.FC<SteeringControlsProps> = ({
   visualSteerAngle,
   controlInputRef,
   isCssRotated = false,
+  isCompact = false,
   onToggleScheme,
 }) => {
   const wheelRef = useRef<HTMLDivElement | null>(null);
@@ -171,14 +173,16 @@ export const SteeringControls: React.FC<SteeringControlsProps> = ({
           onPointerUp={(e) => resetWheel(e.pointerId)}
           onPointerCancel={(e) => resetWheel(e.pointerId)}
           onLostPointerCapture={(e) => resetWheel(e.pointerId)}
-          className={`w-36 h-36 sm:w-40 sm:h-40 rounded-full bg-slate-950/85 border-2 flex items-center justify-center cursor-grab active:cursor-grabbing relative shadow-xl touch-none select-none transition-colors ${
-            dragging ? 'border-amber-400/80' : 'border-slate-700'
-          }`}
+          className={`rounded-full bg-slate-950/85 border-2 flex items-center justify-center cursor-grab active:cursor-grabbing relative shadow-xl touch-none select-none transition-colors ${
+            isCompact ? 'w-24 h-24' : 'w-36 h-36 sm:w-40 sm:h-40'
+          } ${dragging ? 'border-amber-400/80' : 'border-slate-700'}`}
           title="Drag steering wheel or use A/D or Arrow keys"
         >
           <div
             style={{ transform: `rotate(${activeDeg}deg)` }}
-            className="w-30 h-30 sm:w-34 sm:h-34 rounded-full border-[11px] border-slate-800 relative flex items-center justify-center pointer-events-none"
+            className={`rounded-full border-slate-800 relative flex items-center justify-center pointer-events-none ${
+              isCompact ? 'w-20 h-20 border-[8px]' : 'w-30 h-30 sm:w-34 sm:h-34 border-[11px]'
+            }`}
           >
             {/* Top Center Marker */}
             <div className="absolute -top-2.5 left-1/2 -translate-x-1/2 w-3.5 h-3 bg-amber-400 rounded-xs" />
@@ -186,7 +190,11 @@ export const SteeringControls: React.FC<SteeringControlsProps> = ({
             <div className="w-full h-3 bg-slate-700 absolute top-1/2 -translate-y-1/2" />
             <div className="w-3.5 h-1/2 bg-slate-700 absolute bottom-0 left-1/2 -translate-x-1/2" />
             {/* Horn Hub */}
-            <div className="w-11 h-11 rounded-full bg-slate-900 border border-amber-500/60 z-10 flex items-center justify-center text-[10px] font-display font-bold text-amber-400">
+            <div
+              className={`rounded-full bg-slate-900 border border-amber-500/60 z-10 flex items-center justify-center font-display font-bold text-amber-400 ${
+                isCompact ? 'w-8 h-8 text-[9px]' : 'w-11 h-11 text-[10px]'
+              }`}
+            >
               TAXI
             </div>
           </div>

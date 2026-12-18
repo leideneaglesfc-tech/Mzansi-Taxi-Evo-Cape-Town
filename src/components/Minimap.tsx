@@ -11,6 +11,7 @@ interface MinimapProps {
   remotePlayers: RemotePlayer[];
   collisionStrikes?: number;
   jobTarget?: { x: number; z: number; color: string; label: string } | null;
+  isCompact?: boolean;
   onSelectRank: (x: number, z: number, name: string) => void;
 }
 
@@ -28,15 +29,24 @@ export const Minimap: React.FC<MinimapProps> = ({
   remotePlayers,
   collisionStrikes = 0,
   jobTarget = null,
+  isCompact = false,
   onSelectRank,
 }) => {
   return (
-    <div className="bg-slate-950/88 border border-white/15 rounded-xl p-1.5 sm:p-2 pointer-events-auto shadow-xl w-[124px] sm:w-[172px]">
+    <div
+      className={`bg-slate-950/88 border border-white/15 rounded-xl p-1.5 sm:p-2 pointer-events-auto shadow-xl ${
+        isCompact ? 'w-[105px]' : 'w-[124px] sm:w-[172px]'
+      }`}
+    >
       <div className="flex items-center justify-between text-[10px] sm:text-[11px] text-slate-300 font-medium mb-1 px-0.5">
         <span>Cape Town</span>
-        <span className="text-amber-400">7 Ranks</span>
+        <span className="text-amber-400">Map</span>
       </div>
-      <div className="relative w-[110px] h-[110px] sm:w-[152px] sm:h-[152px] bg-slate-900 rounded-lg overflow-hidden border border-slate-800">
+      <div
+        className={`relative bg-slate-900 rounded-lg overflow-hidden border border-slate-800 ${
+          isCompact ? 'w-[93px] h-[93px]' : 'w-[110px] h-[110px] sm:w-[152px] sm:h-[152px]'
+        }`}
+      >
         <svg className="w-full h-full" viewBox="0 0 152 152">
           {/* Roads */}
           {X_ROADS.map((rx) => (

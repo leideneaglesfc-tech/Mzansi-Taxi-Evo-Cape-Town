@@ -35,6 +35,7 @@ import { RoadblockModal } from './components/RoadblockModal';
 import { MultiplayerModal } from './components/MultiplayerModal';
 import { InstallExportModal } from './components/InstallExportModal';
 import { ObjectSpawnerModal } from './components/ObjectSpawnerModal';
+import { FullscreenMapModal } from './components/FullscreenMapModal';
 import { audioEngine } from './game/audioEngine';
 import { resolveGraphicsProfile } from './game/graphicsProfile';
 import { usePWAInstall } from './hooks/usePWAInstall';
@@ -137,6 +138,7 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [pedalsActive, setPedalsActive] = useState({ gas: false, brake: false, park: false });
+  const [fullscreenMapOpen, setFullscreenMapOpen] = useState(false);
 
   const [garageOpen, setGarageOpen] = useState(false);
   const [radioOpen, setRadioOpen] = useState(false);
@@ -232,6 +234,8 @@ export default function App() {
       stageHeight: isPortrait ? window.innerWidth : window.innerHeight,
     };
   });
+
+  const isShortLandscape = !viewportMetrics.isPortrait && viewportMetrics.stageHeight < 500;
 
   const { isInstallable, install } = usePWAInstall();
 
@@ -612,45 +616,61 @@ export default function App() {
         <div className="flex items-start justify-between gap-2 sm:gap-3">
           {/* Top-Left District & Route Strip */}
           <div className="flex flex-col gap-1.5 items-start max-w-[218px] sm:max-w-md">
-            <div className="bg-slate-950/88 border border-white/15 rounded-xl px-2.5 py-2 sm:px-3.5 sm:py-2.5 pointer-events-auto shadow-lg w-full">
-              <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-slate-400">
-                <span className="font-display font-bold text-amber-400 text-xs sm:text-sm whitespace-nowrap">
-                  Mzansi Taxi
-                </span>
+            {isShortLandscape ? (
+              <div
+                onClick={() => setFullscreenMapOpen(true)}
+                className="bg-slate-950/90 border border-white/15 rounded-xl px-2.5 py-1.5 pointer-events-auto shadow-lg cursor-pointer flex items-center gap-1.5 text-[11px] font-mono-tabular"
+                title="Tap to open Full-Screen Cape Town Map"
+              >
+                <span className="text-emerald-400 font-bold">R {profile.money.toLocaleString()}</span>
                 <span>·</span>
-                <span className="text-slate-200 truncate">{telemetry.currentArea}</span>
+                <span className="text-slate-200">Pax {telemetry.passengers}/{telemetry.maxPassengers}</span>
+                <span>·</span>
+                <span className="text-sky-300">Fuel {telemetry.fuel}%</span>
+                <span>·</span>
+                <span className="text-amber-300 truncate max-w-[95px]">{telemetry.nearestRankName || 'Gugulethu'}</span>
               </div>
-              <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] sm:text-xs font-mono-tabular">
-                <span className="text-emerald-400 font-bold sm:text-sm">R {profile.money.toLocaleString()}</span>
-                <span className="text-slate-500">·</span>
-                <span className="text-slate-200">
-                  Pax {telemetry.passengers}/{telemetry.maxPassengers}
-                </span>
-                <span className="text-slate-500">·</span>
-                <span className={telemetry.fuel < 20 ? 'text-red-400 font-bold' : 'text-sky-300'}>
-                  Fuel {telemetry.fuel}%
-                </span>
-                <span className="hidden sm:inline text-slate-500">·</span>
-                <span className={`hidden sm:inline ${telemetry.health < 45 ? 'text-amber-400' : 'text-slate-300'}`}>
-                  Shocks {telemetry.health}%
-                </span>
-              </div>
-              <div className="mt-0.5 text-[10px] sm:text-[11px] text-slate-400 flex items-center gap-2 truncate">
-                <span className="truncate">Rank: {telemetry.nearestRankName} ({telemetry.nearestRankDist}m)</span>
-                {telemetry.policeChaseActive && (
-                  <span className="text-red-400 font-bold flex items-center gap-1 shrink-0">
-                    <ShieldAlert className="w-3 h-3" /> SAPS
+            ) : (
+              <div className="bg-slate-950/88 border border-white/15 rounded-xl px-2.5 py-2 sm:px-3.5 sm:py-2.5 pointer-events-auto shadow-lg w-full">
+                <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-slate-400">
+                  <span className="font-display font-bold text-amber-400 text-xs sm:text-sm whitespace-nowrap">
+                    Mzansi Taxi
                   </span>
-                )}
-              </div>
-              <div className="mt-1.5 pt-1.5 border-t border-white/10 text-[10px] sm:text-[11px] leading-snug">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-amber-300 truncate">{telemetry.vehicleLabel}</span>
-                  <span className="text-emerald-300 font-mono-tabular shrink-0">{telemetry.activeJobProgress}</span>
+                  <span>·</span>
+                  <span className="text-slate-200 truncate">{telemetry.currentArea}</span>
                 </div>
-                <div className="text-slate-300 truncate mt-0.5">{telemetry.activeJobObjective}</div>
+                <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] sm:text-xs font-mono-tabular">
+                  <span className="text-emerald-400 font-bold sm:text-sm">R {profile.money.toLocaleString()}</span>
+                  <span className="text-slate-500">·</span>
+                  <span className="text-slate-200">
+                    Pax {telemetry.passengers}/{telemetry.maxPassengers}
+                  </span>
+                  <span className="text-slate-500">·</span>
+                  <span className={telemetry.fuel < 20 ? 'text-red-400 font-bold' : 'text-sky-300'}>
+                    Fuel {telemetry.fuel}%
+                  </span>
+                  <span className="hidden sm:inline text-slate-500">·</span>
+                  <span className={`hidden sm:inline ${telemetry.health < 45 ? 'text-amber-400' : 'text-slate-300'}`}>
+                    Shocks {telemetry.health}%
+                  </span>
+                </div>
+                <div className="mt-0.5 text-[10px] sm:text-[11px] text-slate-400 flex items-center gap-2 truncate">
+                  <span className="truncate">Rank: {telemetry.nearestRankName} ({telemetry.nearestRankDist}m)</span>
+                  {telemetry.policeChaseActive && (
+                    <span className="text-red-400 font-bold flex items-center gap-1 shrink-0">
+                      <ShieldAlert className="w-3 h-3" /> SAPS
+                    </span>
+                  )}
+                </div>
+                <div className="mt-1.5 pt-1.5 border-t border-white/10 text-[10px] sm:text-[11px] leading-snug">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-amber-300 truncate">{telemetry.vehicleLabel}</span>
+                    <span className="text-emerald-300 font-mono-tabular shrink-0">{telemetry.activeJobProgress}</span>
+                  </div>
+                  <div className="text-slate-300 truncate mt-0.5">{telemetry.activeJobObjective}</div>
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Android Quick Drawer + Fullscreen Strip */}
             <div className="flex lg:hidden items-center gap-1.5 pointer-events-auto">
@@ -784,20 +804,23 @@ export default function App() {
 
           {/* Top-Right Minimap + Tachometer Gauge */}
           <div className="flex flex-col items-end gap-2">
-            <Minimap
-              px={minimapData.px}
-              pz={minimapData.pz}
-              pHeading={minimapData.pHeading}
-              traffic={minimapData.traffic}
-              peds={minimapData.peds}
-              remotePlayers={remotePlayersList}
-              collisionStrikes={telemetry.collisionStrikes}
-              jobTarget={minimapData.jobTarget}
-              onSelectRank={(rx, rz, name) => {
-                actionsRef.current?.teleportToRank(rx, rz);
-                addVoiceToast('Dispatch', `Jumped to ${name} Rank`, 'radio');
-              }}
-            />
+            <div onClick={() => setFullscreenMapOpen(true)} className="cursor-pointer" title="Tap to open Full-Screen Cape Town Map">
+              <Minimap
+                px={minimapData.px}
+                pz={minimapData.pz}
+                pHeading={minimapData.pHeading}
+                traffic={minimapData.traffic}
+                peds={minimapData.peds}
+                remotePlayers={remotePlayersList}
+                collisionStrikes={telemetry.collisionStrikes}
+                jobTarget={minimapData.jobTarget}
+                isCompact={isShortLandscape}
+                onSelectRank={(rx, rz, name) => {
+                  actionsRef.current?.teleportToRank(rx, rz);
+                  addVoiceToast('Dispatch', `Jumped to ${name} Rank`, 'radio');
+                }}
+              />
+            </div>
             {viewportMetrics.stageHeight >= 470 && (
               <div className="hidden md:block">
                 <TachometerDial
@@ -1075,6 +1098,7 @@ export default function App() {
                 visualSteerAngle={telemetry.steeringAngle}
                 controlInputRef={controlInputRef}
                 isCssRotated={viewportMetrics.isPortrait}
+                isCompact={isShortLandscape}
                 onToggleScheme={() =>
                   setControlScheme((s) => (s === 'wheel' ? 'arrows' : s === 'arrows' ? 'tilt' : 'wheel'))
                 }
@@ -1577,6 +1601,23 @@ export default function App() {
           actionsRef.current?.clearProps();
           setPlacedObjects([]);
         }}
+      />
+
+      <FullscreenMapModal
+        open={fullscreenMapOpen}
+        px={minimapData.px}
+        pz={minimapData.pz}
+        pHeading={minimapData.pHeading}
+        traffic={minimapData.traffic}
+        peds={minimapData.peds}
+        remotePlayers={remotePlayersList}
+        collisionStrikes={telemetry.collisionStrikes}
+        jobTarget={minimapData.jobTarget}
+        onSelectRank={(x, z, name) => {
+          actionsRef.current?.teleportToRank(x, z);
+          addVoiceToast('Dispatch', `Jumped to ${name} Rank`, 'radio');
+        }}
+        onClose={() => setFullscreenMapOpen(false)}
       />
     </div>
   );

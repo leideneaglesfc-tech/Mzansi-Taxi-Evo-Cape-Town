@@ -23,6 +23,7 @@ export interface GlbVehicleRosterEntry {
   sirenStyle?: 'saps' | 'security' | 'ambulance' | 'none';
   allowBodyTint?: boolean;
   defaultColor?: string;
+  headingOffset?: number;
 }
 
 export interface PlacedObject3D {
