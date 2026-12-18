@@ -285,6 +285,24 @@ class TaxiAudioEngine {
     osc.stop(now + 0.07);
   }
 
+  public playIndicatorTick(high = true) {
+    this.init();
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    const baseFreq = high ? 760 : 560;
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.62, now + 0.022);
+    g.gain.setValueAtTime(0.065, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.028);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.032);
+  }
+
   public updateRain(intensity01: number) {
     if (!this.ctx || !this.rainGain) return;
     const clamped = Math.max(0, Math.min(1, intensity01));

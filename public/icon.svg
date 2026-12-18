@@ -1,26 +1,73 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#0f172a" />
-      <stop offset="100%" stop-color="#1e293b" />
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#071022"/>
+      <stop offset="46%" stop-color="#172554"/>
+      <stop offset="72%" stop-color="#d97706"/>
+      <stop offset="90%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#071022"/>
     </linearGradient>
-    <linearGradient id="stripe" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#f59e0b" />
-      <stop offset="50%" stop-color="#fbbf24" />
-      <stop offset="100%" stop-color="#ef4444" />
+    <linearGradient id="vanBody" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="68%" stop-color="#f1f5f9"/>
+      <stop offset="100%" stop-color="#cbd5e1"/>
     </linearGradient>
+    <linearGradient id="road" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1e293b"/>
+      <stop offset="100%" stop-color="#020617"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="56%" r="48%">
+      <stop offset="0%" stop-color="#fbbf24" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#071022" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="clip">
+      <rect x="0" y="0" width="512" height="512" rx="108"/>
+    </clipPath>
   </defs>
-  <rect width="512" height="512" rx="96" fill="url(#bg)" />
-  <path d="M88 336 L144 218 L214 236 L278 190 L348 228 L424 336 Z" fill="#334155" opacity="0.55" />
-  <rect x="76" y="316" width="360" height="18" rx="9" fill="url(#stripe)" />
-  <g transform="translate(96, 152)">
-    <rect x="20" y="34" width="280" height="128" rx="28" fill="#f8fafc" />
-    <rect x="44" y="54" width="66" height="44" rx="8" fill="#0f172a" />
-    <rect x="122" y="54" width="66" height="44" rx="8" fill="#0f172a" />
-    <rect x="200" y="54" width="76" height="44" rx="8" fill="#0f172a" />
-    <rect x="20" y="112" width="280" height="16" fill="#f59e0b" />
-    <rect x="116" y="14" width="88" height="22" rx="6" fill="#f59e0b" />
-    <circle cx="78" cy="164" r="26" fill="#0f172a" stroke="#94a3b8" stroke-width="6" />
-    <circle cx="242" cy="164" r="26" fill="#0f172a" stroke="#94a3b8" stroke-width="6" />
+  <g clip-path="url(#clip)">
+    <rect width="512" height="512" fill="url(#sky)"/>
+    <circle cx="256" cy="245" r="220" fill="url(#glow)"/>
+    <!-- Iconic Table Mountain Silhouette -->
+    <path d="M0 326 L62 246 L94 252 L116 202 L144 212 L166 198 L194 202 L322 202 L348 214 L388 264 L418 228 L446 268 L512 292 L512 512 L0 512 Z" fill="#0f172a"/>
+    <path d="M0 340 L108 266 L190 250 L328 248 L412 280 L512 315 L512 512 L0 512 Z" fill="#09111f"/>
+    <!-- Curved Cape Town Asphalt Road -->
+    <path d="M180 352 Q290 365 385 512 L90 512 Q180 412 180 352 Z" fill="url(#road)"/>
+    <path d="M236 376 L220 412 M268 430 L282 478" stroke="#f59e0b" stroke-width="8" stroke-linecap="round" opacity="0.88"/>
+    <!-- Shadow under Hiace -->
+    <ellipse cx="256" cy="404" rx="176" ry="22" fill="#020617" opacity="0.72"/>
+    <!-- Toyota Hiace Ses'fikile Body -->
+    <path d="M104 364 L104 282 Q106 250 138 238 L224 228 Q266 226 300 232 L386 244 Q414 250 420 278 L428 338 Q428 362 406 366 L124 370 Q106 368 104 364 Z" fill="url(#vanBody)"/>
+    <!-- Roof highlight -->
+    <path d="M142 241 Q228 226 372 247 L356 257 Q226 241 142 252 Z" fill="#ffffff" opacity="0.9"/>
+    <!-- Windshield -->
+    <path d="M126 286 L154 248 Q166 239 186 240 L236 243 L228 292 Z" fill="#0f172a" stroke="#334155" stroke-width="4"/>
+    <!-- Side passenger windows -->
+    <path d="M248 245 L302 248 L298 294 L240 293 Z" fill="#1e293b"/>
+    <path d="M312 249 L358 253 L358 296 L308 294 Z" fill="#1e293b"/>
+    <path d="M366 254 L402 259 Q412 264 414 280 L414 297 L366 296 Z" fill="#1e293b"/>
+    <!-- SA Flag / Amber Ribbon Stripe -->
+    <path d="M106 312 L426 316 L427 328 L106 326 Z" fill="#f59e0b"/>
+    <path d="M236 315 L292 325 L426 325 L426 334 L288 334 L236 325 Z" fill="#059669"/>
+    <!-- Grille & LED Headlights -->
+    <rect x="114" y="316" width="84" height="14" rx="5" fill="#1e293b"/>
+    <rect x="116" y="338" width="82" height="14" rx="5" fill="#0f172a"/>
+    <path d="M106 296 L124 296 Q130 296 130 304 L130 314 L106 314 Z" fill="#fef08a"/>
+    <path d="M196 298 L228 299 Q234 301 234 309 L232 318 L196 316 Z" fill="#e0f2fe"/>
+    <!-- Wheels -->
+    <g transform="translate(262,368)">
+      <circle r="34" fill="#0f172a"/>
+      <circle r="19" fill="#f59e0b"/>
+      <circle r="11" fill="#1e293b"/>
+    </g>
+    <g transform="translate(376,362)">
+      <circle r="29" fill="#0f172a"/>
+      <circle r="16" fill="#f59e0b"/>
+      <circle r="9" fill="#1e293b"/>
+    </g>
+    <!-- Front glowing wheel hint -->
+    <g transform="translate(154,366)">
+      <circle r="28" fill="#0f172a"/>
+      <circle r="14" fill="#94a3b8"/>
+    </g>
   </g>
 </svg>

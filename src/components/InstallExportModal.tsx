@@ -16,9 +16,13 @@ export const InstallExportModal: React.FC<InstallExportModalProps> = ({ open, on
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
       <div className="w-full max-w-xl bg-slate-950 border border-white/15 rounded-2xl p-6 shadow-2xl">
         <div className="flex items-center justify-between border-b border-white/10 pb-3 mb-4">
-          <h2 className="text-lg font-display font-bold text-white flex items-center gap-2">
-            <Download className="w-5 h-5 text-amber-400" />
-            Install App · Android APK &amp; Windows PC
+          <h2 className="text-lg font-display font-bold text-white flex items-center gap-2.5">
+            <img
+              src="/pwa-192x192.png"
+              alt="Mzansi Taxi Evo App Icon"
+              className="w-8 h-8 rounded-lg border border-amber-400/40 shadow"
+            />
+            <span>Install App · Android APK &amp; Windows PC</span>
           </h2>
           <button
             type="button"

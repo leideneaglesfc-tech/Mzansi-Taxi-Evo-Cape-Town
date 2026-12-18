@@ -3,11 +3,14 @@ import {
   Box,
   Camera,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   CloudLightning,
   CloudRain,
   Download,
   Droplets,
+  Footprints,
   Fuel,
   Lightbulb,
   Maximize2,
@@ -19,6 +22,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Sun,
+  TriangleAlert,
   Users,
   Volume2,
   VolumeX,
@@ -36,6 +40,7 @@ import { MultiplayerModal } from './components/MultiplayerModal';
 import { InstallExportModal } from './components/InstallExportModal';
 import { ObjectSpawnerModal } from './components/ObjectSpawnerModal';
 import { FullscreenMapModal } from './components/FullscreenMapModal';
+import { GlbDiagnosticBadge } from './components/GlbDiagnosticBadge';
 import { audioEngine } from './game/audioEngine';
 import { resolveGraphicsProfile } from './game/graphicsProfile';
 import { usePWAInstall } from './hooks/usePWAInstall';
@@ -186,6 +191,8 @@ export default function App() {
     activeJobObjective: 'Stop by waving commuters along curbs',
     activeJobProgress: '2/15 Pax',
     sirenActive: false,
+    indicatorMode: 'off',
+    indicatorBlinkOn: false,
   });
 
   const [minimapData, setMinimapData] = useState<{
@@ -235,7 +242,7 @@ export default function App() {
     };
   });
 
-  const isShortLandscape = !viewportMetrics.isPortrait && viewportMetrics.stageHeight < 500;
+  const isShortLandscape = viewportMetrics.stageHeight < 500;
 
   const { isInstallable, install } = usePWAInstall();
 
@@ -619,16 +626,16 @@ export default function App() {
             {isShortLandscape ? (
               <div
                 onClick={() => setFullscreenMapOpen(true)}
-                className="bg-slate-950/90 border border-white/15 rounded-xl px-2.5 py-1.5 pointer-events-auto shadow-lg cursor-pointer flex items-center gap-1.5 text-[11px] font-mono-tabular"
+                className="bg-slate-950/90 border border-white/15 rounded-lg px-2 py-1 pointer-events-auto shadow-lg cursor-pointer flex items-center gap-1 text-[10px] font-mono-tabular whitespace-nowrap"
                 title="Tap to open Full-Screen Cape Town Map"
               >
-                <span className="text-emerald-400 font-bold">R {profile.money.toLocaleString()}</span>
-                <span>·</span>
-                <span className="text-slate-200">Pax {telemetry.passengers}/{telemetry.maxPassengers}</span>
-                <span>·</span>
-                <span className="text-sky-300">Fuel {telemetry.fuel}%</span>
-                <span>·</span>
-                <span className="text-amber-300 truncate max-w-[95px]">{telemetry.nearestRankName || 'Gugulethu'}</span>
+                <span className="text-emerald-400 font-bold">R{profile.money.toLocaleString()}</span>
+                <span className="text-slate-500">·</span>
+                <span className="text-slate-200">{telemetry.passengers}/{telemetry.maxPassengers}</span>
+                <span className="text-slate-500">·</span>
+                <span className="text-sky-300">{telemetry.fuel}%</span>
+                <span className="text-slate-500">·</span>
+                <span className="text-amber-300 truncate max-w-[78px]">{telemetry.nearestRankName || 'CBD'}</span>
               </div>
             ) : (
               <div className="bg-slate-950/88 border border-white/15 rounded-xl px-2.5 py-2 sm:px-3.5 sm:py-2.5 pointer-events-auto shadow-lg w-full">
@@ -673,13 +680,19 @@ export default function App() {
             )}
 
             {/* Android Quick Drawer + Fullscreen Strip */}
-            <div className="flex lg:hidden items-center gap-1.5 pointer-events-auto">
+            <div className="flex lg:hidden items-center gap-1 pointer-events-auto">
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen((v) => !v)}
-                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-slate-950/90 border border-white/15 text-xs font-semibold text-white flex items-center gap-1.5 shadow-lg active:bg-slate-800"
+                className={`rounded-lg bg-slate-950/90 border border-white/15 font-semibold text-white flex items-center gap-1 shadow-lg active:bg-slate-800 ${
+                  isShortLandscape ? 'min-h-[30px] px-2 py-0.5 text-[10px]' : 'min-h-[40px] px-3 py-1.5 text-xs'
+                }`}
               >
-                {mobileMenuOpen ? <X className="w-4 h-4 text-amber-400" /> : <Menu className="w-4 h-4 text-amber-400" />}
+                {mobileMenuOpen ? (
+                  <X className={`${isShortLandscape ? 'w-3.5 h-3.5' : 'w-4 h-4'} text-amber-400`} />
+                ) : (
+                  <Menu className={`${isShortLandscape ? 'w-3.5 h-3.5' : 'w-4 h-4'} text-amber-400`} />
+                )}
                 Menu
               </button>
               <button
@@ -687,21 +700,40 @@ export default function App() {
                 onClick={() =>
                   setCameraMode((prev) => CAMERA_ORDER[(CAMERA_ORDER.indexOf(prev) + 1) % CAMERA_ORDER.length])
                 }
-                className="min-h-[40px] px-2.5 py-1.5 rounded-xl bg-slate-950/90 border border-white/15 text-xs font-medium text-sky-300 flex items-center gap-1 shadow-lg active:bg-slate-800"
+                className={`rounded-lg bg-slate-950/90 border border-white/15 font-medium text-sky-300 flex items-center gap-1 shadow-lg active:bg-slate-800 ${
+                  isShortLandscape ? 'min-h-[30px] px-2 py-0.5 text-[10px]' : 'min-h-[40px] px-2.5 py-1.5 text-xs'
+                }`}
               >
-                <Camera className="w-3.5 h-3.5" />
-                <span className="hidden xs:inline">{CAMERA_LABELS[cameraMode].split(' ')[0]}</span>
+                <Camera className={isShortLandscape ? 'w-3 h-3' : 'w-3.5 h-3.5'} />
+                <span>{CAMERA_LABELS[cameraMode].split(' ')[0]}</span>
               </button>
               <button
                 type="button"
                 onClick={toggleFullscreen}
-                className="min-h-[40px] min-w-[40px] px-2 rounded-xl bg-slate-950/90 border border-white/15 text-slate-200 flex items-center justify-center shadow-lg active:bg-slate-800"
+                className={`rounded-lg bg-slate-950/90 border border-white/15 text-slate-200 flex items-center gap-1 justify-center shadow-lg active:bg-slate-800 ${
+                  isShortLandscape ? 'min-h-[30px] px-2 py-0.5 text-[10px]' : 'min-h-[40px] min-w-[40px] px-2'
+                }`}
                 title="Toggle Fullscreen"
                 aria-label="Toggle Fullscreen"
               >
-                {isFullscreen ? <Minimize2 className="w-4 h-4 text-amber-400" /> : <Maximize2 className="w-4 h-4" />}
+                {isFullscreen ? (
+                  <Minimize2 className={`${isShortLandscape ? 'w-3 h-3' : 'w-4 h-4'} text-amber-400`} />
+                ) : (
+                  <Maximize2 className={isShortLandscape ? 'w-3 h-3' : 'w-4 h-4'} />
+                )}
+                {isShortLandscape && <span>{isFullscreen ? 'Exit' : 'Full'}</span>}
               </button>
+              {hudCollapsed && (
+                <button
+                  type="button"
+                  onClick={() => setHudCollapsed(false)}
+                  className="min-h-[30px] px-2 py-0.5 rounded-lg bg-amber-500 text-slate-950 text-[10px] font-bold flex items-center gap-1 shadow-lg"
+                >
+                  <ChevronUp className="w-3 h-3" /> Controls
+                </button>
+              )}
             </div>
+            <GlbDiagnosticBadge isCompact={isShortLandscape} />
           </div>
 
           {/* Top-Center Action Buttons */}
@@ -1010,9 +1042,31 @@ export default function App() {
                   if (isInstallable) void install();
                   else setInstallOpen(true);
                 }}
-                className="min-h-[44px] px-2 rounded-xl bg-amber-500 text-slate-950 font-bold flex items-center justify-center gap-1"
+                className="min-h-[38px] px-2 rounded-xl bg-amber-500 text-slate-950 font-bold flex items-center justify-center gap-1"
               >
                 <Download className="w-3.5 h-3.5" /> APK
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setHudCollapsed((v) => !v);
+                  setMobileMenuOpen(false);
+                }}
+                className="min-h-[38px] px-2 rounded-xl bg-slate-900 text-slate-200 flex items-center justify-center gap-1"
+              >
+                {hudCollapsed ? <ChevronUp className="w-3.5 h-3.5 text-amber-400" /> : <ChevronDown className="w-3.5 h-3.5 text-amber-400" />}
+                {hudCollapsed ? 'Show HUD' : 'Hide HUD'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  toggleFullscreen();
+                }}
+                className="min-h-[38px] px-2 rounded-xl bg-slate-900 text-sky-300 flex items-center justify-center gap-1"
+              >
+                {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+                {isFullscreen ? 'Exit Full' : 'Full View'}
               </button>
             </div>
           </div>
@@ -1042,20 +1096,42 @@ export default function App() {
             </div>
           ))}
 
-          {telemetry.onFoot && telemetry.nearbyVehicleLabel && (
+          {telemetry.onFoot && telemetry.nearbyVehicleLabel ? (
             <button
               type="button"
               onClick={() => {
                 navigator.vibrate?.(14);
                 actionsRef.current?.toggleEnterExitVehicle();
               }}
-              className="pointer-events-auto mt-2 px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs flex flex-col items-center shadow-2xl border border-white/40"
+              className={`pointer-events-auto mt-1 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold flex flex-col items-center shadow-2xl border border-white/40 ${
+                isShortLandscape ? 'px-3 py-1.5 text-[11px]' : 'px-4 py-2.5 text-xs'
+              }`}
             >
               <span>Enter {telemetry.nearbyVehicleLabel} (G)</span>
-              {telemetry.nearbyVehicleJobHint && (
+              {telemetry.nearbyVehicleJobHint && !isShortLandscape && (
                 <span className="text-[10px] font-semibold text-slate-900">{telemetry.nearbyVehicleJobHint}</span>
               )}
             </button>
+          ) : (
+            telemetry.onFoot && (
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.vibrate?.(14);
+                  actionsRef.current?.walkToNearestVehicle();
+                }}
+                className={`pointer-events-auto mt-1 rounded-xl font-bold flex items-center gap-1.5 shadow-2xl border border-white/30 ${
+                  telemetry.autoWalkingToVehicle
+                    ? 'bg-emerald-500 text-slate-950'
+                    : 'bg-sky-500 hover:bg-sky-400 text-slate-950'
+                } ${isShortLandscape ? 'px-3 py-1.5 text-[11px]' : 'px-4 py-2 text-xs'}`}
+              >
+                <Footprints className="w-3.5 h-3.5" />
+                {telemetry.autoWalkingToVehicle
+                  ? 'Walking… (Tap to Stop)'
+                  : `Walk to Vehicle${telemetry.nearestVehicleDist ? ` (${telemetry.nearestVehicleDist}m)` : ''}`}
+              </button>
+            )
           )}
 
           {telemetry.isAtPetrolStation && (
@@ -1080,15 +1156,79 @@ export default function App() {
         </div>
 
         {/* BOTTOM CONTROL DOCK */}
-        <div className="flex flex-col items-center gap-1.5 sm:gap-2">
-          <button
-            type="button"
-            onClick={() => setHudCollapsed((v) => !v)}
-            className="pointer-events-auto min-h-[34px] px-3 py-1 rounded-t-lg bg-slate-950/90 border border-b-0 border-white/15 text-[11px] text-slate-300 hover:text-white flex items-center gap-1"
-          >
-            {hudCollapsed ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            {hudCollapsed ? 'Show Controls' : 'Hide Controls'}
-          </button>
+        <div className={`flex flex-col items-center ${isShortLandscape ? 'gap-1' : 'gap-1.5 sm:gap-2'}`}>
+          {!isShortLandscape && (
+            <button
+              type="button"
+              onClick={() => setHudCollapsed((v) => !v)}
+              className="pointer-events-auto min-h-[32px] px-3 py-1 rounded-t-lg bg-slate-950/90 border border-b-0 border-white/15 text-[11px] text-slate-300 hover:text-white flex items-center gap-1"
+            >
+              {hudCollapsed ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              {hudCollapsed ? 'Show Controls' : 'Hide Controls'}
+            </button>
+          )}
+
+          {!hudCollapsed && !telemetry.onFoot && (
+            <div className="flex lg:hidden pointer-events-auto items-center gap-1 bg-slate-950/88 border border-white/15 rounded-full px-1.5 py-0.5 shadow-lg">
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.vibrate?.(8);
+                  actionsRef.current?.toggleIndicator('left');
+                }}
+                aria-label="Left Indicator"
+                className={`flex items-center justify-center rounded-full border transition-colors ${
+                  isShortLandscape ? 'w-8 h-6' : 'w-10 h-8'
+                } ${
+                  telemetry.indicatorMode === 'left' || telemetry.indicatorMode === 'hazard'
+                    ? telemetry.indicatorBlinkOn
+                      ? 'bg-amber-400 border-amber-200 text-slate-950 shadow-[0_0_10px_rgba(251,191,36,0.75)]'
+                      : 'bg-amber-500/25 border-amber-400/60 text-amber-300'
+                    : 'bg-slate-900/90 border-white/10 text-slate-400 active:bg-slate-800'
+                }`}
+              >
+                <ChevronLeft className={isShortLandscape ? 'w-4 h-4' : 'w-5 h-5'} />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.vibrate?.(10);
+                  actionsRef.current?.toggleIndicator('hazard');
+                }}
+                aria-label="Hazard Lights"
+                className={`flex items-center justify-center rounded-full border transition-colors ${
+                  isShortLandscape ? 'w-8 h-6' : 'w-10 h-8'
+                } ${
+                  telemetry.indicatorMode === 'hazard'
+                    ? telemetry.indicatorBlinkOn
+                      ? 'bg-red-500 border-red-200 text-white shadow-[0_0_10px_rgba(239,68,68,0.8)]'
+                      : 'bg-red-500/25 border-red-400/60 text-red-300'
+                    : 'bg-slate-900/90 border-white/10 text-red-400/80 active:bg-slate-800'
+                }`}
+              >
+                <TriangleAlert className={isShortLandscape ? 'w-3.5 h-3.5' : 'w-4 h-4'} />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.vibrate?.(8);
+                  actionsRef.current?.toggleIndicator('right');
+                }}
+                aria-label="Right Indicator"
+                className={`flex items-center justify-center rounded-full border transition-colors ${
+                  isShortLandscape ? 'w-8 h-6' : 'w-10 h-8'
+                } ${
+                  telemetry.indicatorMode === 'right' || telemetry.indicatorMode === 'hazard'
+                    ? telemetry.indicatorBlinkOn
+                      ? 'bg-amber-400 border-amber-200 text-slate-950 shadow-[0_0_10px_rgba(251,191,36,0.75)]'
+                      : 'bg-amber-500/25 border-amber-400/60 text-amber-300'
+                    : 'bg-slate-900/90 border-white/10 text-slate-400 active:bg-slate-800'
+                }`}
+              >
+                <ChevronRight className={isShortLandscape ? 'w-4 h-4' : 'w-5 h-5'} />
+              </button>
+            </div>
+          )}
 
           {!hudCollapsed && (
             <div className="w-full flex items-end justify-between gap-2 sm:gap-3">
@@ -1104,47 +1244,71 @@ export default function App() {
                 }
               />
 
-              {/* Compact Mobile Speed + Gear + Hoot/Door Cluster (prevents horizontal squeeze on 360px phones) */}
-              <div className="flex lg:hidden flex-col items-center gap-1.5 pointer-events-auto mb-1">
-                <div className="bg-slate-950/90 border border-white/15 rounded-xl px-2.5 py-1.5 flex items-center gap-2 shadow-xl">
-                  <div className="text-center leading-none">
-                    <div className="font-display font-bold text-xl text-white font-mono-tabular">
+              {/* Ultra-Compact Mobile Single-Row Control Bar (fits cleanly on short Android landscape screens) */}
+              <div
+                className={`flex lg:hidden pointer-events-auto items-center justify-center ${
+                  isShortLandscape ? 'flex-row gap-1 bg-slate-950/88 border border-white/15 rounded-xl px-1.5 py-1 shadow-xl' : 'flex-col gap-1.5 mb-1'
+                }`}
+              >
+                <div
+                  className={`flex items-center ${
+                    isShortLandscape
+                      ? 'gap-1 pr-1 border-r border-white/10'
+                      : 'bg-slate-950/90 border border-white/15 rounded-xl px-2.5 py-1.5 gap-2 shadow-xl'
+                  }`}
+                >
+                  <div className="text-center leading-none min-w-[28px]">
+                    <div
+                      className={`font-display font-bold text-white font-mono-tabular ${
+                        isShortLandscape ? 'text-sm' : 'text-xl'
+                      }`}
+                    >
                       {telemetry.speedKmh}
                     </div>
-                    <div className="text-[9px] text-slate-400">KM/H</div>
+                    <div className="text-[8px] text-slate-400">KMH</div>
                   </div>
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-0.5">
                     {transmission === 'manual' && (
                       <button
                         type="button"
                         onClick={() => actionsRef.current?.shiftDown()}
-                        className="w-8 h-8 rounded-lg bg-slate-800 active:bg-slate-700 text-white font-bold text-sm"
+                        className={`rounded-md bg-slate-800 active:bg-slate-700 text-white font-bold ${
+                          isShortLandscape ? 'w-6 h-6 text-xs' : 'w-8 h-8 text-sm'
+                        }`}
                       >
                         -
                       </button>
                     )}
-                    <div className="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-400/60 flex items-center justify-center font-display font-bold text-sm text-amber-400">
+                    <div
+                      className={`rounded-md bg-amber-500/15 border border-amber-400/60 flex items-center justify-center font-display font-bold text-amber-400 ${
+                        isShortLandscape ? 'w-6 h-6 text-xs' : 'w-8 h-8 text-sm'
+                      }`}
+                    >
                       {gearLabel}
                     </div>
                     {transmission === 'manual' && (
                       <button
                         type="button"
                         onClick={() => actionsRef.current?.shiftUp()}
-                        className="w-8 h-8 rounded-lg bg-slate-800 active:bg-slate-700 text-white font-bold text-sm"
+                        className={`rounded-md bg-slate-800 active:bg-slate-700 text-white font-bold ${
+                          isShortLandscape ? 'w-6 h-6 text-xs' : 'w-8 h-8 text-sm'
+                        }`}
                       >
                         +
                       </button>
                     )}
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1">
                   <button
                     type="button"
                     onClick={() => {
                       navigator.vibrate?.(16);
                       actionsRef.current?.honk();
                     }}
-                    className={`min-h-[42px] px-2.5 rounded-xl text-xs font-bold shadow-lg ${
+                    className={`rounded-lg font-bold shadow ${
+                      isShortLandscape ? 'min-h-[30px] px-2 text-[10px]' : 'min-h-[42px] px-2.5 rounded-xl text-xs'
+                    } ${
                       telemetry.sirenActive
                         ? 'bg-red-500 text-white'
                         : 'bg-amber-500 active:bg-amber-400 text-slate-950'
@@ -1152,13 +1316,13 @@ export default function App() {
                   >
                     {telemetry.vehicleKind === 'security'
                       ? telemetry.sirenActive
-                        ? 'Strobe ON'
+                        ? 'Strobe'
                         : 'Strobe'
                       : telemetry.vehicleKind === 'saps' ||
                           telemetry.vehicleKind === 'metro' ||
                           telemetry.vehicleKind === 'ambulance'
                         ? telemetry.sirenActive
-                          ? 'Siren ON'
+                          ? 'Siren!'
                           : 'Siren'
                         : 'Hoot'}
                   </button>
@@ -1168,7 +1332,9 @@ export default function App() {
                       navigator.vibrate?.(10);
                       actionsRef.current?.toggleDoorPickup();
                     }}
-                    className={`min-h-[42px] px-2.5 rounded-xl border text-xs font-semibold shadow-lg ${
+                    className={`rounded-lg border font-semibold shadow ${
+                      isShortLandscape ? 'min-h-[30px] px-2 text-[10px]' : 'min-h-[42px] px-2.5 rounded-xl text-xs'
+                    } ${
                       telemetry.doorOpen
                         ? 'bg-emerald-500 border-emerald-300 text-slate-950 font-bold'
                         : 'bg-slate-900/92 border-white/15 text-slate-200'
@@ -1176,13 +1342,34 @@ export default function App() {
                   >
                     Door
                   </button>
+                  {telemetry.onFoot && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.vibrate?.(12);
+                        actionsRef.current?.walkToNearestVehicle();
+                      }}
+                      className={`rounded-lg border font-bold shadow flex items-center gap-0.5 ${
+                        isShortLandscape ? 'min-h-[30px] px-2 text-[10px]' : 'min-h-[42px] px-2.5 rounded-xl text-xs'
+                      } ${
+                        telemetry.autoWalkingToVehicle
+                          ? 'bg-emerald-500 border-emerald-300 text-slate-950'
+                          : 'bg-sky-600 border-sky-300 text-white'
+                      }`}
+                    >
+                      <Footprints className="w-3 h-3" />
+                      {telemetry.autoWalkingToVehicle ? 'Stop' : 'Walk'}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
                       navigator.vibrate?.(14);
                       actionsRef.current?.toggleEnterExitVehicle();
                     }}
-                    className={`min-h-[42px] px-2.5 rounded-xl border text-xs font-bold shadow-lg ${
+                    className={`rounded-lg border font-bold shadow ${
+                      isShortLandscape ? 'min-h-[30px] px-2 text-[10px]' : 'min-h-[42px] px-2.5 rounded-xl text-xs'
+                    } ${
                       telemetry.onFoot
                         ? 'bg-sky-500 border-sky-300 text-slate-950'
                         : 'bg-slate-900/92 border-white/15 text-sky-300'
@@ -1190,6 +1377,16 @@ export default function App() {
                   >
                     {telemetry.onFoot ? 'Enter' : 'Exit'}
                   </button>
+                  {isShortLandscape && (
+                    <button
+                      type="button"
+                      onClick={() => setHeadlightsOn((v) => !v)}
+                      className="min-h-[30px] w-7 rounded-lg bg-slate-900/92 border border-white/15 flex items-center justify-center"
+                      aria-label="Toggle Headlights"
+                    >
+                      <Lightbulb className={`w-3.5 h-3.5 ${headlightsOn ? 'text-yellow-300' : 'text-slate-500'}`} />
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -1344,6 +1541,52 @@ export default function App() {
                     <ShieldCheck className="w-3 h-3" />
                     {seatbeltOn ? 'Belt On' : 'No Belt'}
                   </button>
+                  {!telemetry.onFoot && (
+                    <div className="flex items-center gap-0.5 px-0.5 py-0.5 rounded-md bg-slate-900/90 border border-white/10">
+                      <button
+                        type="button"
+                        onClick={() => actionsRef.current?.toggleIndicator('left')}
+                        className={`p-1 rounded transition-colors ${
+                          telemetry.indicatorMode === 'left' || telemetry.indicatorMode === 'hazard'
+                            ? telemetry.indicatorBlinkOn
+                              ? 'bg-amber-400 text-slate-950'
+                              : 'bg-amber-500/25 text-amber-300'
+                            : 'text-slate-400 hover:bg-slate-800 hover:text-amber-300'
+                        }`}
+                        title="Left Indicator ([)"
+                      >
+                        <ChevronLeft className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => actionsRef.current?.toggleIndicator('hazard')}
+                        className={`p-1 rounded transition-colors ${
+                          telemetry.indicatorMode === 'hazard'
+                            ? telemetry.indicatorBlinkOn
+                              ? 'bg-red-500 text-white'
+                              : 'bg-red-500/25 text-red-300'
+                            : 'text-red-400/80 hover:bg-slate-800 hover:text-red-300'
+                        }`}
+                        title="Hazard Lights (X)"
+                      >
+                        <TriangleAlert className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => actionsRef.current?.toggleIndicator('right')}
+                        className={`p-1 rounded transition-colors ${
+                          telemetry.indicatorMode === 'right' || telemetry.indicatorMode === 'hazard'
+                            ? telemetry.indicatorBlinkOn
+                              ? 'bg-amber-400 text-slate-950'
+                              : 'bg-amber-500/25 text-amber-300'
+                            : 'text-slate-400 hover:bg-slate-800 hover:text-amber-300'
+                        }`}
+                        title="Right Indicator (])"
+                      >
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
                   <button
                     type="button"
                     onClick={() => setHeadlightsOn((v) => !v)}
@@ -1377,7 +1620,7 @@ export default function App() {
               </div>
 
               {/* Right: Multi-Touch Captured Gas, Brake & Handbrake Pedals */}
-              <div className="flex items-end gap-1.5 sm:gap-2 pointer-events-auto touch-none">
+              <div className={`flex items-end pointer-events-auto touch-none ${isShortLandscape ? 'gap-1' : 'gap-1.5 sm:gap-2'}`}>
                 <button
                   type="button"
                   onPointerDown={(e) => {
@@ -1399,13 +1642,15 @@ export default function App() {
                     controlInputRef.current.handbrake = false;
                     setPedalsActive((p) => ({ ...p, park: false }));
                   }}
-                  className={`w-12 h-16 sm:w-14 sm:h-18 rounded-xl border text-[11px] font-display font-bold shadow-lg touch-none transition-transform ${
+                  className={`rounded-xl border font-display font-bold shadow-lg touch-none transition-transform ${
+                    isShortLandscape ? 'w-11 h-12 text-[10px]' : 'w-12 h-16 sm:w-14 sm:h-18 text-[11px]'
+                  } ${
                     pedalsActive.park
                       ? 'bg-amber-500 border-amber-300 text-slate-950 scale-95'
                       : 'bg-slate-900/92 border-white/15 text-amber-300'
                   }`}
                 >
-                  PARK
+                  {isShortLandscape ? 'P' : 'PARK'}
                 </button>
                 <button
                   type="button"
@@ -1428,7 +1673,9 @@ export default function App() {
                     controlInputRef.current.brake = 0;
                     setPedalsActive((p) => ({ ...p, brake: false }));
                   }}
-                  className={`w-14 h-22 sm:w-16 sm:h-24 rounded-xl border text-xs font-display font-bold shadow-lg touch-none transition-transform ${
+                  className={`rounded-xl border font-display font-bold shadow-lg touch-none transition-transform ${
+                    isShortLandscape ? 'w-12 h-16 text-[10px]' : 'w-14 h-22 sm:w-16 sm:h-24 text-xs'
+                  } ${
                     pedalsActive.brake
                       ? 'bg-red-500 border-red-300 text-white scale-95'
                       : 'bg-red-950/92 border-red-400/35 text-red-200'
@@ -1457,7 +1704,9 @@ export default function App() {
                     controlInputRef.current.throttle = 0;
                     setPedalsActive((p) => ({ ...p, gas: false }));
                   }}
-                  className={`w-16 h-28 sm:w-18 sm:h-32 rounded-xl border text-xs font-display font-bold shadow-lg touch-none transition-transform ${
+                  className={`rounded-xl border font-display font-bold shadow-lg touch-none transition-transform ${
+                    isShortLandscape ? 'w-[52px] h-[72px] text-[10px]' : 'w-16 h-28 sm:w-18 sm:h-32 text-xs'
+                  } ${
                     pedalsActive.gas
                       ? 'bg-emerald-500 border-emerald-300 text-slate-950 scale-95'
                       : 'bg-emerald-950/92 border-emerald-400/45 text-emerald-200'

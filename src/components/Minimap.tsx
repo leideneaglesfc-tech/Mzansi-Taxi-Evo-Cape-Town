@@ -189,18 +189,29 @@ export const Minimap: React.FC<MinimapProps> = ({
 
         {/* 50 km/h Urban Speed Limit Sign Badge */}
         <div
-          className="absolute bottom-1.5 left-1.5 w-7 h-7 rounded-full bg-white border-[2.5px] border-red-600 flex items-center justify-center font-display font-bold text-[10px] text-slate-950 shadow"
+          className={`absolute bottom-1 left-1 rounded-full bg-white border-[2px] border-red-600 flex items-center justify-center font-display font-bold text-slate-950 shadow ${
+            isCompact ? 'w-5 h-5 text-[8px]' : 'w-7 h-7 text-[10px] border-[2.5px] bottom-1.5 left-1.5'
+          }`}
           title="Cape Town Urban Speed Limit: 50 km/h"
         >
           50
         </div>
       </div>
-      <div className="mt-1.5 flex items-center justify-between text-[10px] text-slate-400">
-        <span>Drag 3D view · Dbl-click reset</span>
-        <span className={collisionStrikes >= 4 ? 'text-red-400 font-bold' : 'text-emerald-400'}>
-          Hits {collisionStrikes}/5
-        </span>
-      </div>
+      {isCompact ? (
+        <div className="mt-0.5 flex items-center justify-between text-[9px] text-slate-300 px-0.5">
+          <span>Tap Map</span>
+          <span className={collisionStrikes >= 4 ? 'text-red-400 font-bold' : 'text-emerald-400'}>
+            {collisionStrikes}/5
+          </span>
+        </div>
+      ) : (
+        <div className="mt-1.5 flex items-center justify-between text-[10px] text-slate-400">
+          <span>Drag 3D view · Dbl-click reset</span>
+          <span className={collisionStrikes >= 4 ? 'text-red-400 font-bold' : 'text-emerald-400'}>
+            Hits {collisionStrikes}/5
+          </span>
+        </div>
+      )}
     </div>
   );
 };

@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { Box, CarFront, Download, Plus, Shield, Trash2, Upload, X } from 'lucide-react';
 import { CustomPropKind, PlacedObject3D } from '../types/game';
-import { GlbImportRole } from '../game/models';
+import { GlbImportRole, resolveGlbAssetUrl } from '../game/models';
 
 interface ObjectSpawnerModalProps {
   open: boolean;
@@ -37,7 +37,7 @@ interface BuiltinGlbItem {
 
 const BUILTIN_GLB_CATALOG: BuiltinGlbItem[] = [
   {
-    url: '/Saps_GTI-Update4.glb',
+    url: resolveGlbAssetUrl('Saps_GTI-Update4.glb'),
     filename: 'Saps_GTI-Update4.glb',
     label: 'SAPS Highway GTI Unit',
     desc: 'Police Patrol hatchback with flashing red/blue emergency beacons',
@@ -45,7 +45,7 @@ const BUILTIN_GLB_CATALOG: BuiltinGlbItem[] = [
     vehicleRole: 'police',
   },
   {
-    url: '/Saps_GTI-Update5.glb',
+    url: resolveGlbAssetUrl('Saps_GTI-Update5.glb'),
     filename: 'Saps_GTI-Update5.glb',
     label: 'SAPS Interceptor GTI',
     desc: 'Fast Metro/SAPS interceptor patrol car on Cape Town arterials',
@@ -53,7 +53,7 @@ const BUILTIN_GLB_CATALOG: BuiltinGlbItem[] = [
     vehicleRole: 'police',
   },
   {
-    url: '/Saps_Hilux-Update3.glb',
+    url: resolveGlbAssetUrl('Saps_Hilux-Update3.glb'),
     filename: 'Saps_Hilux-Update3.glb',
     label: 'SAPS Hilux Patrol Van',
     desc: 'SAPS double-cab canopy patrol & prisoner transporter',
@@ -61,7 +61,31 @@ const BUILTIN_GLB_CATALOG: BuiltinGlbItem[] = [
     vehicleRole: 'police',
   },
   {
-    url: '/2015_toyota_fortuner.glb',
+    url: resolveGlbAssetUrl('2014_volkswagen_golf_gti_mk7.glb'),
+    filename: '2014_volkswagen_golf_gti_mk7.glb',
+    label: 'SAPS / Metro Golf GTI Mk7',
+    desc: 'Civilian base Golf GTI Mk7 converted with SAPS livery & lightbar',
+    rosterId: 'saps-gti-mk7',
+    vehicleRole: 'police',
+  },
+  {
+    url: resolveGlbAssetUrl('nissan_navara_2021_calibre_e.glb'),
+    filename: 'nissan_navara_2021_calibre_e.glb',
+    label: 'SAPS / Metro Nissan Navara 2021',
+    desc: 'Tactical response double-cab bakkie with SAPS/Metro livery',
+    rosterId: 'saps-navara-2021',
+    vehicleRole: 'police',
+  },
+  {
+    url: resolveGlbAssetUrl('2014_toyota_corolla_e180_eu_with_interior.glb'),
+    filename: '2014_toyota_corolla_e180_eu_with_interior.glb',
+    label: '2014 Toyota Corolla E180 (Civilian/SAPS)',
+    desc: 'Detailed sedan used in both SAPS visible policing & civilian traffic',
+    rosterId: 'corolla-e180-2014',
+    vehicleRole: 'traffic',
+  },
+  {
+    url: resolveGlbAssetUrl('2015_toyota_fortuner.glb'),
     filename: '2015_toyota_fortuner.glb',
     label: '2015 Toyota Fortuner',
     desc: 'Civilian traffic SUV cruising Cape Town roads & parking bays',
@@ -69,7 +93,7 @@ const BUILTIN_GLB_CATALOG: BuiltinGlbItem[] = [
     vehicleRole: 'traffic',
   },
   {
-    url: encodeURI('/Ford Ranger 2023 Sport.glb'),
+    url: resolveGlbAssetUrl('Ford Ranger 2023 Sport.glb'),
     filename: 'Ford Ranger 2023 Sport.glb',
     label: 'Ford Ranger 2023 Sport',
     desc: 'Civilian traffic 4x4 bakkie cruising Cape Town arterials',
@@ -77,7 +101,7 @@ const BUILTIN_GLB_CATALOG: BuiltinGlbItem[] = [
     vehicleRole: 'traffic',
   },
   {
-    url: '/toyota_hiace_passenger_van_l2h3_glx_2020.glb',
+    url: resolveGlbAssetUrl('toyota_hiace_passenger_van_l2h3_glx_2020.glb'),
     filename: 'toyota_hiace_passenger_van_l2h3_glx_2020.glb',
     label: 'Toyota Quantum GLX Minibus',
     desc: 'AI commuter minibus taxi with South African flag side ribbon',
@@ -85,7 +109,7 @@ const BUILTIN_GLB_CATALOG: BuiltinGlbItem[] = [
     vehicleRole: 'traffic',
   },
   {
-    url: '/ambulance_with_interior.glb',
+    url: resolveGlbAssetUrl('ambulance_with_interior.glb'),
     filename: 'ambulance_with_interior.glb',
     label: 'WC EMS Ambulance (.GLB)',
     desc: 'Detailed EMS ambulance .glb model with interior cabin',
@@ -93,7 +117,7 @@ const BUILTIN_GLB_CATALOG: BuiltinGlbItem[] = [
     vehicleRole: 'police',
   },
   {
-    url: '/SRG_security_Everest_2023.glb',
+    url: resolveGlbAssetUrl('SRG_security_Everest_2023.glb'),
     filename: 'SRG_security_Everest_2023.glb',
     label: 'SRG Security Everest 2023',
     desc: 'Armed response security patrol SUV integrated into traffic',
@@ -101,31 +125,31 @@ const BUILTIN_GLB_CATALOG: BuiltinGlbItem[] = [
     vehicleRole: 'police',
   },
   {
-    url: '/models/sesfikile_wheel.glb',
+    url: resolveGlbAssetUrl('models/sesfikile_wheel.glb'),
     filename: 'sesfikile_wheel.glb',
     label: "Ses'fikile Detailed Wheel",
     desc: '14-tread tire, 6-spoke alloy rim, lug nuts, rotor & caliper',
   },
   {
-    url: '/models/sesfikile_mirrors.glb',
+    url: resolveGlbAssetUrl('models/sesfikile_mirrors.glb'),
     filename: 'sesfikile_mirrors.glb',
     label: "Ses'fikile Side Mirrors",
     desc: 'Dual A-pillar stalks, sculpted housings & mirror glass',
   },
   {
-    url: '/models/cape_palm_tree.glb',
+    url: resolveGlbAssetUrl('models/cape_palm_tree.glb'),
     filename: 'cape_palm_tree.glb',
     label: 'Cape Palm Tree',
     desc: 'Roadside palm tree .glb asset',
   },
   {
-    url: '/models/road_streetlight.glb',
+    url: resolveGlbAssetUrl('models/road_streetlight.glb'),
     filename: 'road_streetlight.glb',
     label: 'Road Streetlight',
     desc: 'Curved boulevard lamp post .glb asset',
   },
   {
-    url: '/models/traffic_light.glb',
+    url: resolveGlbAssetUrl('models/traffic_light.glb'),
     filename: 'traffic_light.glb',
     label: 'Traffic Light Robot',
     desc: 'Cantilevered intersection robot signal .glb asset',

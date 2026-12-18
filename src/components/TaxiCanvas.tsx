@@ -10,6 +10,7 @@ import {
   GlbVehicleRosterEntry,
   GraphicsQualitySetting,
   HudTelemetry,
+  IndicatorMode,
   PlacedObject3D,
   RemotePlayer,
   SLANG_VOICE_LINES,
@@ -46,6 +47,7 @@ import {
   TaxiRig,
   animateHumanWalk,
   animateHumanWave,
+  computeVisibleVehicleBounds,
   createCapeTownProp,
   createCivilianVehicle,
   createDrivableVehicleRig,
@@ -56,8 +58,10 @@ import {
   createSesfikileTaxi,
   getSharedGltfLoader,
   makeHiaceLiveryMaterial,
+  preloadAllRosterGlbs,
   registerCustomVehicleGlb,
   resetHumanPose,
+  resolveGlbAssetUrl,
   resolveRosterEntryForUpload,
   setLightFlareIntensity,
 } from '../game/models';
@@ -77,6 +81,9 @@ export interface SimulatorActions {
   shiftDown: () => void;
   toggleDoorPickup: () => void;
   toggleEnterExitVehicle: () => void;
+  walkToNearestVehicle: () => void;
+  toggleIndicator: (target: 'left' | 'right' | 'hazard') => void;
+  setIndicator: (mode: IndicatorMode) => void;
   honk: () => void;
   refuel: () => void;
   repairVehicle: () => void;
@@ -550,7 +557,11 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
     jobBeaconGroup.visible = false;
     scene.add(jobBeaconGroup);
 
+    // Audit & preload every vehicle roster .glb immediately so diagnostics report loaded vs missing files
+    preloadAllRosterGlbs();
+
     const parkedVehicles: ParkedVehicleEntry[] = [];
+    // Showcase one of each SAPS/Emergency and Traffic .glb near the CBD starting rank (open lane at x = -450)
     const starterFleet: {
       kind: DrivableVehicleKind;
       rosterId: string;
@@ -559,12 +570,24 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       z: number;
       heading: number;
     }[] = [
-      { kind: 'metro', rosterId: 'saps-gti-5', colorHex: '#e2e8f0', x: -492, z: -404, heading: Math.PI },
-      { kind: 'security', rosterId: 'srg-security-everest', colorHex: '#f97316', x: -480, z: -404, heading: Math.PI },
-      { kind: 'saps', rosterId: 'saps-hilux-3', colorHex: '#e2e8f0', x: -468, z: -404, heading: Math.PI },
-      { kind: 'ambulance', rosterId: 'wc-ems-ambulance', colorHex: '#f8fafc', x: -456, z: -404, heading: Math.PI },
-      { kind: 'bakkie', rosterId: 'ford-ranger-2023', colorHex: '#b91c1c', x: -444, z: -404, heading: Math.PI },
-      { kind: 'sedan', rosterId: 'corolla-e180-2014', colorHex: '#0369a1', x: -432, z: -404, heading: Math.PI },
+      // Front row (z = -416): Traffic vehicles
+      { kind: 'sedan', rosterId: 'corolla-e180-2014', colorHex: '#f1f5f9', x: -475, z: -416, heading: Math.PI },
+      { kind: 'bakkie', rosterId: 'fortuner-2015', colorHex: '#475569', x: -466.5, z: -416, heading: Math.PI },
+      { kind: 'bakkie', rosterId: 'ford-ranger-2023', colorHex: '#b91c1c', x: -458, z: -416, heading: Math.PI },
+      { kind: 'taxi', rosterId: 'toyota-hiace-glx-2020', colorHex: '#f8fafc', x: -441, z: -416, heading: Math.PI },
+      { kind: 'bakkie', rosterId: 'ford-everest-2018', colorHex: '#334155', x: -432.5, z: -416, heading: Math.PI },
+      { kind: 'taxi', rosterId: 'ford-transit-l2h2', colorHex: '#fef08a', x: -424, z: -416, heading: Math.PI },
+      // Second row (z = -402): SAPS, Metro Police, EMS & Security vehicles
+      { kind: 'saps', rosterId: 'saps-gti-4', colorHex: '#f8fafc', x: -486, z: -402, heading: Math.PI },
+      { kind: 'metro', rosterId: 'saps-gti-5', colorHex: '#f8fafc', x: -478.8, z: -402, heading: Math.PI },
+      { kind: 'saps', rosterId: 'saps-hilux-3', colorHex: '#f8fafc', x: -471.6, z: -402, heading: Math.PI },
+      { kind: 'saps', rosterId: 'saps-gti-mk7', colorHex: '#f8fafc', x: -464.4, z: -402, heading: Math.PI },
+      { kind: 'saps', rosterId: 'saps-navara-2021', colorHex: '#f8fafc', x: -457.2, z: -402, heading: Math.PI },
+      { kind: 'saps', rosterId: 'saps-corolla-e180', colorHex: '#f8fafc', x: -442.8, z: -402, heading: Math.PI },
+      { kind: 'metro', rosterId: 'metro-navara-2021', colorHex: '#f8fafc', x: -435.6, z: -402, heading: Math.PI },
+      { kind: 'ambulance', rosterId: 'wc-ems-ambulance', colorHex: '#f8fafc', x: -428.4, z: -402, heading: Math.PI },
+      { kind: 'security', rosterId: 'srg-security-everest', colorHex: '#f97316', x: -421.2, z: -402, heading: Math.PI },
+      { kind: 'metro', rosterId: 'metro-hilux-prisoner', colorHex: '#e2e8f0', x: -414, z: -402, heading: Math.PI },
     ];
     const allRosterEntries = [...TRAFFIC_GLB_MODELS, ...EMERGENCY_GLB_MODELS];
     starterFleet.forEach((sf, sIdx) => {
@@ -609,30 +632,30 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       color?: string;
       aggressive: boolean;
     }[] = [
-      { rosterId: 'saps-gti-4', aggressive: false },
-      { rosterId: 'saps-hilux-3', aggressive: false },
+      { rosterId: 'saps-gti-mk7', aggressive: false },
+      { rosterId: 'saps-navara-2021', aggressive: false },
+      { rosterId: 'saps-corolla-e180', aggressive: false },
+      { rosterId: 'metro-navara-2021', aggressive: false },
+      { rosterId: 'metro-gti-mk7', aggressive: false },
       { rosterId: 'fortuner-2015', color: '#475569', aggressive: false },
       { rosterId: 'ford-ranger-2023', color: '#b91c1c', aggressive: true },
-      { rosterId: 'saps-gti-5', aggressive: false },
       { rosterId: 'toyota-hiace-glx-2020', color: '#f8fafc', aggressive: true },
-      { rosterId: 'fortuner-2015', color: '#15803d', aggressive: false },
-      { rosterId: 'ford-ranger-2023', color: '#2563eb', aggressive: true },
       { rosterId: 'corolla-e180-2014', color: '#0369a1', aggressive: false },
-      { rosterId: 'toyota-hiace-glx-2020', color: '#fef08a', aggressive: true },
       { rosterId: 'wc-ems-ambulance', aggressive: false },
       { rosterId: 'srg-security-everest', color: '#f97316', aggressive: false },
-      { rosterId: 'saps-gti-4', aggressive: false },
       { rosterId: 'saps-hilux-3', aggressive: false },
+      { rosterId: 'saps-gti-4', aggressive: false },
+      { rosterId: 'saps-gti-5', aggressive: false },
+      { rosterId: 'saps-corolla-e180', aggressive: false },
+      { rosterId: 'metro-hilux-prisoner', aggressive: false },
       { rosterId: 'fortuner-2015', color: '#1e293b', aggressive: false },
       { rosterId: 'ford-ranger-2023', color: '#334155', aggressive: false },
       { rosterId: 'ford-transit-l2h2', color: '#e2e8f0', aggressive: true },
       { rosterId: 'corolla-e180-2014', color: '#f1f5f9', aggressive: true },
-      { rosterId: 'saps-gti-5', aggressive: false },
+      { rosterId: 'saps-navara-2021', aggressive: false },
+      { rosterId: 'saps-gti-mk7', aggressive: false },
       { rosterId: 'ford-everest-2018', color: '#0f766e', aggressive: false },
       { rosterId: 'toyota-hiace-glx-2020', color: '#f8fafc', aggressive: true },
-      { rosterId: 'fortuner-2015', color: '#f8fafc', aggressive: false },
-      { rosterId: 'ford-ranger-2023', color: '#f59e0b', aggressive: true },
-      { rosterId: 'corolla-e180-2014', color: '#be123c', aggressive: false },
       { rosterId: 'wc-ems-ambulance', aggressive: false },
       { rosterId: 'saps-hilux-3', aggressive: false },
     ];
@@ -955,6 +978,15 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       nearWaving: false,
       nearbyVehicleLabel: null as string | null,
       nearbyVehicleJobHint: null as string | null,
+      autoWalkingToVehicle: false,
+      autoWalkTargetX: 0,
+      autoWalkTargetZ: 0,
+      autoWalkTargetLabel: '',
+      nearestVehicleDist: null as number | null,
+      indicatorMode: 'off' as IndicatorMode,
+      indicatorTimer: 0,
+      indicatorBlinkOn: false,
+      indicatorAutoCancelArmed: false,
     };
 
     const assignJobForVehicle = (kind: DrivableVehicleKind) => {
@@ -1167,6 +1199,9 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       if (e.code === 'KeyH') actionsRef.current?.honk();
       if (e.code === 'KeyF') actionsRef.current?.toggleDoorPickup();
       if (e.code === 'KeyG') actionsRef.current?.toggleEnterExitVehicle();
+      if (e.code === 'BracketLeft') actionsRef.current?.toggleIndicator('left');
+      if (e.code === 'BracketRight') actionsRef.current?.toggleIndicator('right');
+      if (e.code === 'KeyX') actionsRef.current?.toggleIndicator('hazard');
     };
     const onKeyUp = (e: KeyboardEvent) => {
       keys[e.code] = false;
@@ -1193,7 +1228,89 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         phys.doorTimer = phys.doorOpen ? 4.2 : 0;
         audioEngine.playDoorSlide();
       },
+      setIndicator: (mode: IndicatorMode) => {
+        if (phys.onFoot && mode !== 'off') return;
+        if (phys.indicatorMode === mode) return;
+        phys.indicatorMode = mode;
+        phys.indicatorTimer = 0;
+        phys.indicatorAutoCancelArmed = false;
+        if (mode === 'off') {
+          phys.indicatorBlinkOn = false;
+          audioEngine.playIndicatorTick(false);
+        } else {
+          phys.indicatorBlinkOn = true;
+          audioEngine.playIndicatorTick(true);
+        }
+      },
+      toggleIndicator: (target: 'left' | 'right' | 'hazard') => {
+        if (phys.onFoot) return;
+        const next: IndicatorMode = phys.indicatorMode === target ? 'off' : target;
+        actionsRef.current?.setIndicator(next);
+      },
+      walkToNearestVehicle: () => {
+        if (!phys.onFoot) {
+          propsRef.current.onVoiceToast('Driver', 'Exit your vehicle first to walk to another one.', 'radio');
+          return;
+        }
+        if (phys.autoWalkingToVehicle) {
+          phys.autoWalkingToVehicle = false;
+          propsRef.current.onVoiceToast('On Foot', 'Stopped walking to vehicle.', 'radio');
+          return;
+        }
+        let bestX = 0;
+        let bestZ = 0;
+        let bestLabel = '';
+        let bestDist = Infinity;
+
+        for (const pv of parkedVehicles) {
+          const d = Math.hypot(pv.x - phys.x, pv.z - phys.z);
+          if (d < bestDist) {
+            bestDist = d;
+            bestX = pv.x;
+            bestZ = pv.z;
+            bestLabel = pv.label;
+          }
+        }
+        for (const sp of worldRefs.parkedSpots) {
+          const d = Math.hypot(sp.x - phys.x, sp.z - phys.z);
+          if (d < bestDist) {
+            bestDist = d;
+            bestX = sp.x;
+            bestZ = sp.z;
+            const curSpec = TAXI_MODELS.find((m) => m.id === sceneRefs.current.taxiId) || TAXI_MODELS[0];
+            bestLabel = getVehicleProfile(sp.kind, curSpec).label;
+          }
+        }
+        for (const ag of trafficAgents) {
+          const ax = ag.group.position.x;
+          const az = ag.group.position.z;
+          const d = Math.hypot(ax - phys.x, az - phys.z);
+          if (d < bestDist) {
+            bestDist = d;
+            bestX = ax;
+            bestZ = az;
+            const curSpec = TAXI_MODELS.find((m) => m.id === sceneRefs.current.taxiId) || TAXI_MODELS[0];
+            const mappedKind: DrivableVehicleKind = ag.kind === 'rival-taxi' ? 'taxi' : ag.kind;
+            bestLabel = getVehicleProfile(mappedKind, curSpec).label;
+          }
+        }
+
+        if (!Number.isFinite(bestDist)) {
+          propsRef.current.onVoiceToast('On Foot', 'No nearby vehicles found.', 'radio');
+          return;
+        }
+        if (bestDist <= 5.4) {
+          actionsRef.current?.toggleEnterExitVehicle();
+          return;
+        }
+        phys.autoWalkingToVehicle = true;
+        phys.autoWalkTargetX = bestX;
+        phys.autoWalkTargetZ = bestZ;
+        phys.autoWalkTargetLabel = bestLabel;
+        propsRef.current.onVoiceToast('On Foot', `Walking to ${bestLabel} (${Math.round(bestDist)}m)...`, 'radio');
+      },
       toggleEnterExitVehicle: () => {
+        phys.autoWalkingToVehicle = false;
         const curSpec = TAXI_MODELS.find((m) => m.id === sceneRefs.current.taxiId) || TAXI_MODELS[0];
         if (!phys.onFoot) {
           if (Math.hypot(phys.vx, phys.vz) > 8.5) {
@@ -1205,6 +1322,8 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
             currentRig.headlightSpot.intensity = 0;
             currentRig.headlights.forEach((hl) => setLightFlareIntensity(hl, false, 0.9, 0.1));
             currentRig.brakeLights.forEach((bl) => setLightFlareIntensity(bl, false, 0.88, 0.1));
+            currentRig.indicatorLeft?.forEach((il) => setLightFlareIntensity(il, false, 0.95, 0.0));
+            currentRig.indicatorRight?.forEach((ir) => setLightFlareIntensity(ir, false, 0.95, 0.0));
             currentRig.headlightBeams.forEach((b) => {
               b.visible = false;
             });
@@ -1230,6 +1349,10 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           phys.yawRate = 0;
           phys.onFoot = true;
           phys.sirenActive = false;
+          phys.indicatorMode = 'off';
+          phys.indicatorBlinkOn = false;
+          phys.indicatorTimer = 0;
+          phys.indicatorAutoCancelArmed = false;
           sceneRefs.current.playerRig = null;
           driverWalkRig.group.position.set(phys.x, 0, phys.z);
           driverWalkRig.group.rotation.y = phys.heading;
@@ -1494,13 +1617,13 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
               child.receiveShadow = true;
             }
           });
-          const box = new THREE.Box3().setFromObject(model);
+          const box = computeVisibleVehicleBounds(model);
           const size = new THREE.Vector3();
           const center = new THREE.Vector3();
           box.getSize(size);
           box.getCenter(center);
           const maxDim = Math.max(size.x, size.y, size.z, 0.001);
-          const normScale = (3.8 / maxDim) * scale;
+          const normScale = THREE.MathUtils.clamp((3.8 / maxDim) * scale, 0.0005, 500);
           model.scale.setScalar(normScale);
           model.position.set(px - center.x * normScale, -box.min.y * normScale, pz - center.z * normScale);
           model.rotation.y = headingSnap;
@@ -1577,13 +1700,13 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
               child.receiveShadow = true;
             }
           });
-          const box = new THREE.Box3().setFromObject(model);
+          const box = computeVisibleVehicleBounds(model);
           const size = new THREE.Vector3();
           const center = new THREE.Vector3();
           box.getSize(size);
           box.getCenter(center);
           const maxDim = Math.max(size.x, size.y, size.z, 0.001);
-          const normScale = (4.85 / maxDim) * scale;
+          const normScale = THREE.MathUtils.clamp((4.85 / maxDim) * scale, 0.0005, 500);
           model.scale.setScalar(normScale);
           model.position.set(px - center.x * normScale, -box.min.y * normScale, pz - center.z * normScale);
           model.rotation.y = headingSnap;
@@ -1617,11 +1740,12 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           return;
         }
 
+        const safeUrl = resolveGlbAssetUrl(url);
         gltfLoader.load(
-          encodeURI(url),
+          safeUrl,
           (gltf) => placeLoaded(gltf.scene),
           undefined,
-          () => onError(`Could not load ${label} (.glb). Import the .glb file above to register it live!`)
+          () => onError(`Could not load ${label} (${safeUrl}). Place it in public/ or import it live above.`)
         );
       },
       spawnRosterVehicle: (rosterId, onDone) => {
@@ -1900,9 +2024,66 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       const gearRatios = [0, 1.38, 1.08, 0.88, 0.75, 0.64];
 
       if (phys.onFoot) {
-        const sprint = handbrake || Boolean(keys['ShiftLeft']) || Boolean(keys['ShiftRight']);
-        const walkSpeed = (sprint ? 9.6 : 5.4) * (throttle - brake * 0.75);
-        phys.heading += phys.steerAngle * 3.1 * dt;
+        const manualMove = throttle > 0.08 || brake > 0.08 || Math.abs(phys.steerAngle) > 0.14;
+        if (phys.autoWalkingToVehicle && manualMove) {
+          phys.autoWalkingToVehicle = false;
+        }
+
+        let walkSpeed = 0;
+        let autoSprint = false;
+        if (phys.autoWalkingToVehicle) {
+          // Track closest vehicle live so moving traffic stays accurate
+          let tX = phys.autoWalkTargetX;
+          let tZ = phys.autoWalkTargetZ;
+          let bestDist = Infinity;
+          for (const pv of parkedVehicles) {
+            const d = Math.hypot(pv.x - phys.x, pv.z - phys.z);
+            if (d < bestDist) {
+              bestDist = d;
+              tX = pv.x;
+              tZ = pv.z;
+            }
+          }
+          for (const sp of worldRefs.parkedSpots) {
+            const d = Math.hypot(sp.x - phys.x, sp.z - phys.z);
+            if (d < bestDist) {
+              bestDist = d;
+              tX = sp.x;
+              tZ = sp.z;
+            }
+          }
+          for (const ag of trafficAgents) {
+            const ax = ag.group.position.x;
+            const az = ag.group.position.z;
+            const d = Math.hypot(ax - phys.x, az - phys.z);
+            if (d < bestDist) {
+              bestDist = d;
+              tX = ax;
+              tZ = az;
+            }
+          }
+          phys.autoWalkTargetX = tX;
+          phys.autoWalkTargetZ = tZ;
+
+          if (bestDist <= 5.2) {
+            phys.autoWalkingToVehicle = false;
+            actionsRef.current?.toggleEnterExitVehicle();
+          } else {
+            const desiredHeading = Math.atan2(tX - phys.x, tZ - phys.z);
+            let hDiff = desiredHeading - phys.heading;
+            while (hDiff > Math.PI) hDiff -= Math.PI * 2;
+            while (hDiff < -Math.PI) hDiff += Math.PI * 2;
+            phys.heading += Math.sign(hDiff) * Math.min(Math.abs(hDiff), 6.5 * dt);
+            walkSpeed = bestDist > 12 ? 8.2 : 6.4;
+            autoSprint = bestDist > 12;
+          }
+        } else {
+          const sprint = handbrake || Boolean(keys['ShiftLeft']) || Boolean(keys['ShiftRight']);
+          autoSprint = sprint;
+          walkSpeed = (sprint ? 9.6 : 5.4) * (throttle - brake * 0.75);
+          phys.heading += phys.steerAngle * 3.1 * dt;
+        }
+
         const wfx = Math.sin(phys.heading);
         const wfz = Math.cos(phys.heading);
         phys.vx = wfx * walkSpeed;
@@ -1922,8 +2103,8 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         phys.gear = 0;
 
         if (Math.abs(walkSpeed) > 0.35) {
-          phys.walkPhase += dt * (sprint ? 12 : 7.5);
-          animateHumanWalk(driverWalkRig, phys.walkPhase, sprint ? 1.15 : 0.88);
+          phys.walkPhase += dt * (autoSprint ? 12 : 7.5);
+          animateHumanWalk(driverWalkRig, phys.walkPhase, autoSprint ? 1.15 : 0.88);
         } else {
           resetHumanPose(driverWalkRig, dt);
         }
@@ -2455,6 +2636,49 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         playerRig.brakeLights.forEach((bl) => {
           setLightFlareIntensity(bl, brakingNow, 0.92, 0.16);
         });
+
+        // Turn indicators & hazard lights
+        if (phys.indicatorMode !== 'off') {
+          phys.indicatorTimer += dt;
+          if (phys.indicatorTimer >= 0.42) {
+            phys.indicatorTimer -= 0.42;
+            phys.indicatorBlinkOn = !phys.indicatorBlinkOn;
+            audioEngine.playIndicatorTick(phys.indicatorBlinkOn);
+          }
+          // Auto-cancel left/right indicator after completing a turn
+          if (phys.indicatorMode === 'left') {
+            if (phys.steerAngle > 0.35 && speedKmh > 10) {
+              phys.indicatorAutoCancelArmed = true;
+            } else if (phys.indicatorAutoCancelArmed && Math.abs(phys.steerAngle) < 0.08) {
+              phys.indicatorMode = 'off';
+              phys.indicatorBlinkOn = false;
+              phys.indicatorTimer = 0;
+              phys.indicatorAutoCancelArmed = false;
+            }
+          } else if (phys.indicatorMode === 'right') {
+            if (phys.steerAngle < -0.35 && speedKmh > 10) {
+              phys.indicatorAutoCancelArmed = true;
+            } else if (phys.indicatorAutoCancelArmed && Math.abs(phys.steerAngle) < 0.08) {
+              phys.indicatorMode = 'off';
+              phys.indicatorBlinkOn = false;
+              phys.indicatorTimer = 0;
+              phys.indicatorAutoCancelArmed = false;
+            }
+          }
+        } else {
+          phys.indicatorBlinkOn = false;
+        }
+        const leftActive =
+          phys.indicatorBlinkOn && (phys.indicatorMode === 'left' || phys.indicatorMode === 'hazard');
+        const rightActive =
+          phys.indicatorBlinkOn && (phys.indicatorMode === 'right' || phys.indicatorMode === 'hazard');
+        playerRig.indicatorLeft?.forEach((il) => {
+          setLightFlareIntensity(il, leftActive, 0.96, 0.0);
+        });
+        playerRig.indicatorRight?.forEach((ir) => {
+          setLightFlareIntensity(ir, rightActive, 0.96, 0.0);
+        });
+
         playerRig.wiperLeft.rotation.z = weatherState.wiperAngle;
         playerRig.wiperRight.rotation.z = weatherState.wiperAngle;
 
@@ -2688,8 +2912,10 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         let bestLabel: string | null = null;
         let bestHint: string | null = null;
         let bestDist = 7.2;
+        let anyDist = Infinity;
         for (const pv of parkedVehicles) {
           const d = Math.hypot(pv.x - phys.x, pv.z - phys.z);
+          if (d < anyDist) anyDist = d;
           if (d < bestDist) {
             bestDist = d;
             bestLabel = pv.label;
@@ -2698,6 +2924,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         }
         for (const sp of worldRefs.parkedSpots) {
           const d = Math.hypot(sp.x - phys.x, sp.z - phys.z);
+          if (d < anyDist) anyDist = d;
           if (d < bestDist) {
             bestDist = d;
             const prof = getVehicleProfile(sp.kind, spec);
@@ -2707,6 +2934,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         }
         for (const ag of trafficAgents) {
           const d = Math.hypot(ag.group.position.x - phys.x, ag.group.position.z - phys.z);
+          if (d < anyDist) anyDist = d;
           if (d < bestDist) {
             bestDist = d;
             const mappedKind: DrivableVehicleKind = ag.kind === 'rival-taxi' ? 'taxi' : ag.kind;
@@ -2717,9 +2945,11 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         }
         phys.nearbyVehicleLabel = bestLabel;
         phys.nearbyVehicleJobHint = bestHint;
+        phys.nearestVehicleDist = Number.isFinite(anyDist) ? Math.round(anyDist) : null;
       } else {
         phys.nearbyVehicleLabel = null;
         phys.nearbyVehicleJobHint = null;
+        phys.nearestVehicleDist = null;
       }
 
       // 6. Pedestrians, Commuter Hailing & Climbing-Into-Minibus Boarding Sequence
@@ -3441,10 +3671,14 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           onFoot: phys.onFoot,
           nearbyVehicleLabel: phys.nearbyVehicleLabel,
           nearbyVehicleJobHint: phys.nearbyVehicleJobHint,
+          autoWalkingToVehicle: phys.autoWalkingToVehicle,
+          nearestVehicleDist: phys.nearestVehicleDist,
           activeJobTitle,
           activeJobObjective,
           activeJobProgress,
           sirenActive: phys.sirenActive,
+          indicatorMode: phys.indicatorMode,
+          indicatorBlinkOn: phys.indicatorBlinkOn,
         });
       }
 

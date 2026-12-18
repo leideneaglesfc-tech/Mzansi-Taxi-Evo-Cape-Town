@@ -10,6 +10,7 @@ export type TimeOfDay = 'day' | 'dusk';
 export type DrivableVehicleKind = 'taxi' | 'saps' | 'metro' | 'ambulance' | 'security' | 'bakkie' | 'sedan';
 export type GraphicsTier = 'low' | 'medium' | 'high';
 export type GraphicsQualitySetting = 'auto' | GraphicsTier;
+export type IndicatorMode = 'off' | 'left' | 'right' | 'hazard';
 
 export interface GlbVehicleRosterEntry {
   id: string;
@@ -21,6 +22,7 @@ export interface GlbVehicleRosterEntry {
   trafficKind: 'sedan' | 'bakkie' | 'rival-taxi' | 'saps' | 'metro' | 'ambulance' | 'security';
   hasSaRibbon?: boolean;
   sirenStyle?: 'saps' | 'security' | 'ambulance' | 'none';
+  sapsLivery?: 'saps' | 'metro';
   allowBodyTint?: boolean;
   defaultColor?: string;
   headingOffset?: number;
@@ -145,10 +147,14 @@ export interface HudTelemetry {
   onFoot: boolean;
   nearbyVehicleLabel: string | null;
   nearbyVehicleJobHint: string | null;
+  autoWalkingToVehicle?: boolean;
+  nearestVehicleDist?: number | null;
   activeJobTitle: string;
   activeJobObjective: string;
   activeJobProgress: string;
   sirenActive: boolean;
+  indicatorMode?: IndicatorMode;
+  indicatorBlinkOn?: boolean;
 }
 
 export interface VoiceToast {
