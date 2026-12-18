@@ -66,7 +66,7 @@ export interface WorldRefs {
   buildingEmissiveMats: THREE.MeshStandardMaterial[];
   colliders: StaticCollider[];
   parkedSpots: WorldParkedSpot[];
-  roadblockUnits: { rig: EmergencyRig; x: number; z: number }[];
+  roadblockUnits: { rig: EmergencyRig; x: number; z: number; rosterId: string; agency: 'SAPS' | 'Metro Police' }[];
   roadblockOfficers: { rig: PedestrianRig; x: number; z: number; phase: number }[];
   starField: THREE.Points;
   lampGlowMats: THREE.MeshStandardMaterial[];
@@ -1316,7 +1316,7 @@ export function buildCapeTownWorld(
   const coneGeo = new THREE.ConeGeometry(0.28, 0.72, 10);
   const coneMat = new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 0.25 });
   const barrierMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.5 });
-  const roadblockUnits: { rig: EmergencyRig; x: number; z: number }[] = [];
+  const roadblockUnits: { rig: EmergencyRig; x: number; z: number; rosterId: string; agency: 'SAPS' | 'Metro Police' }[] = [];
   const roadblockOfficers: { rig: PedestrianRig; x: number; z: number; phase: number }[] = [];
 
   ROADBLOCKS.forEach((rb, rbIdx) => {
@@ -1336,13 +1336,13 @@ export function buildCapeTownWorld(
     g.add(barrier);
 
     // Park a real GLB SAPS / Metro Police patrol unit angled beside the roadblock shoulder
-    const sapsEntries = EMERGENCY_GLB_MODELS.filter((e) => e.kind === 'saps');
-    const metroEntry = EMERGENCY_GLB_MODELS.find((e) => e.kind === 'metro');
+    const policePool = EMERGENCY_GLB_MODELS.filter((e) => e.kind === 'saps' || e.kind === 'metro');
     const patrolEntry =
-      rb.agency === 'Metro Police' && metroEntry
-        ? metroEntry
-        : sapsEntries[rbIdx % Math.max(1, sapsEntries.length)] || EMERGENCY_GLB_MODELS[0];
-    const patrolRig = createPoliceVehicle(rb.agency, patrolEntry?.id || 'saps-hilux-3', 'lod', patrolEntry);
+      rb.agency === 'Metro Police'
+        ? EMERGENCY_GLB_MODELS.find((e) => e.id === 'saps-gti-5') || policePool[0]
+        : policePool[rbIdx % Math.max(1, policePool.length)] || EMERGENCY_GLB_MODELS[0];
+    const patrolRosterId = patrolEntry?.id || 'saps-hilux-3';
+    const patrolRig = createPoliceVehicle(rb.agency, patrolRosterId, 'lod', patrolEntry);
     patrolRig.group.position.set(-6.4, 0, -2.4);
     patrolRig.group.rotation.y = 0.38;
     g.add(patrolRig.group);
@@ -1356,7 +1356,7 @@ export function buildCapeTownWorld(
     });
 
     const unitPos = toWorld(-6.4, -2.4);
-    roadblockUnits.push({ rig: patrolRig, x: unitPos.wx, z: unitPos.wz });
+    roadblockUnits.push({ rig: patrolRig, x: unitPos.wx, z: unitPos.wz, rosterId: patrolRosterId, agency: rb.agency });
     colliders.push({ x: unitPos.wx, z: unitPos.wz, halfW: 1.35, halfD: 2.35, kind: 'car' });
 
     // Spawn 2 articulated SAPS officers in uniform beside the barrier and patrol bay

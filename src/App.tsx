@@ -1528,13 +1528,22 @@ export default function App() {
             addVoiceToast('Builder', `Placed ${label} ahead of your Ses'fikile!`, 'radio');
           }
         }}
-        onUploadGlb={(file, scale) => {
+        onUploadGlb={(file, scale, role) => {
           actionsRef.current?.uploadGlb(
             file,
             scale,
-            (obj) => {
-              setPlacedObjects((prev) => [obj, ...prev]);
-              addVoiceToast('Builder', `Loaded 3D model: ${obj.name}`, 'radio');
+            role,
+            (obj, matchedVehicleLabel) => {
+              if (matchedVehicleLabel) {
+                addVoiceToast(
+                  'Dispatch',
+                  `Activated ${matchedVehicleLabel} in live patrols & Cape Town traffic!`,
+                  'police'
+                );
+              } else {
+                setPlacedObjects((prev) => [obj, ...prev]);
+                addVoiceToast('Builder', `Loaded 3D model: ${obj.name}`, 'radio');
+              }
             },
             (err) => addVoiceToast('Builder', err, 'rage')
           );
@@ -1550,6 +1559,15 @@ export default function App() {
             },
             (err) => addVoiceToast('Builder', err, 'rage')
           );
+        }}
+        onSpawnRosterVehicle={(rosterId) => {
+          actionsRef.current?.spawnRosterVehicle(rosterId, (label, isPolice) => {
+            addVoiceToast(
+              isPolice ? 'Metro Dispatch' : 'Traffic',
+              `Spawned ${label} onto the road ahead!`,
+              isPolice ? 'police' : 'radio'
+            );
+          });
         }}
         onRemoveObject={(id) => {
           actionsRef.current?.removeProp(id);

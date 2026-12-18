@@ -170,6 +170,79 @@ function getCachedGlbSync(path: string, fallbackPath?: string): { raw: THREE.Gro
   return null;
 }
 
+export type GlbImportRole = 'auto' | 'police' | 'traffic' | 'prop';
+
+export function getSharedGltfLoader(): GLTFLoader {
+  return gltfLoader;
+}
+
+export function registerCustomVehicleGlb(targetPath: string, sceneGroup: THREE.Group) {
+  const safePath = safeGlbUrl(targetPath);
+  failedGlbPaths.delete(safePath);
+  rawGlbPromises.delete(safePath);
+  rawGlbCache.set(safePath, sceneGroup);
+  for (const key of Array.from(recessedMergedGeoCache.keys())) {
+    if (key.startsWith(`${safePath}_`)) {
+      recessedMergedGeoCache.delete(key);
+    }
+  }
+}
+
+export function resolveRosterEntryForUpload(
+  fileName: string,
+  role: GlbImportRole = 'auto'
+): GlbVehicleRosterEntry | null {
+  if (role === 'prop') return null;
+  const lower = fileName.toLowerCase();
+
+  if (role === 'auto' || role === 'police') {
+    if (/saps.*gti.*5|gti.*5/.test(lower)) {
+      return EMERGENCY_GLB_MODELS.find((e) => e.id === 'saps-gti-5') || null;
+    }
+    if (/saps.*gti|\bgti\b|gti[-_\s]?update/.test(lower)) {
+      return EMERGENCY_GLB_MODELS.find((e) => e.id === 'saps-gti-4') || null;
+    }
+    if (/saps.*hilux|hilux/.test(lower)) {
+      return EMERGENCY_GLB_MODELS.find((e) => e.id === 'saps-hilux-3') || null;
+    }
+    if (role === 'police') {
+      return EMERGENCY_GLB_MODELS.find((e) => e.id === 'saps-gti-4') || EMERGENCY_GLB_MODELS[0];
+    }
+  }
+
+  if (role === 'auto' || role === 'traffic') {
+    if (/fortuner/.test(lower)) {
+      return TRAFFIC_GLB_MODELS.find((e) => e.id === 'fortuner-2015') || null;
+    }
+    if (/ranger/.test(lower)) {
+      return TRAFFIC_GLB_MODELS.find((e) => e.id === 'ford-ranger-2023') || null;
+    }
+    if (/corolla/.test(lower)) {
+      return TRAFFIC_GLB_MODELS.find((e) => e.id === 'corolla-e180-2014') || null;
+    }
+    if (/hiace|quantum/.test(lower)) {
+      return TRAFFIC_GLB_MODELS.find((e) => e.id === 'toyota-hiace-glx-2020') || null;
+    }
+    if (/transit/.test(lower)) {
+      return TRAFFIC_GLB_MODELS.find((e) => e.id === 'ford-transit-l2h2') || null;
+    }
+    if (/ambulance/.test(lower) && role === 'auto') {
+      return EMERGENCY_GLB_MODELS.find((e) => e.id === 'wc-ems-ambulance') || null;
+    }
+    if (/srg|security/.test(lower) && role === 'auto') {
+      return EMERGENCY_GLB_MODELS.find((e) => e.id === 'srg-security-everest') || null;
+    }
+    if (/everest|endeavour/.test(lower)) {
+      return TRAFFIC_GLB_MODELS.find((e) => e.id === 'ford-everest-2018') || null;
+    }
+    if (role === 'traffic') {
+      return TRAFFIC_GLB_MODELS.find((e) => e.id === 'fortuner-2015') || TRAFFIC_GLB_MODELS[0];
+    }
+  }
+
+  return null;
+}
+
 // Preload verified bundled GLB assets in background so spawns are instantaneous
 void loadRawGlbOnce(QUANTUM_GLX_2020_GLB_PATH);
 void loadRawGlbOnce(EVEREST_SECURITY_GLB_PATH);

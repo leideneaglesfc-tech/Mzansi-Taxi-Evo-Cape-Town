@@ -1,14 +1,16 @@
 import React, { useRef, useState } from 'react';
-import { Box, Download, Plus, Trash2, Upload, X } from 'lucide-react';
+import { Box, CarFront, Download, Plus, Shield, Trash2, Upload, X } from 'lucide-react';
 import { CustomPropKind, PlacedObject3D } from '../types/game';
+import { GlbImportRole } from '../game/models';
 
 interface ObjectSpawnerModalProps {
   open: boolean;
   placedObjects: PlacedObject3D[];
   onClose: () => void;
   onSpawnProp: (kind: Exclude<CustomPropKind, 'glb'>, label: string, scale: number) => void;
-  onUploadGlb: (file: File, scale: number) => void;
+  onUploadGlb: (file: File, scale: number, role: GlbImportRole) => void;
   onSpawnGlbUrl: (url: string, label: string, scale: number) => void;
+  onSpawnRosterVehicle: (rosterId: string) => void;
   onRemoveObject: (id: string) => void;
   onClearAll: () => void;
 }
@@ -24,18 +26,79 @@ const PROP_CATALOG: { kind: Exclude<CustomPropKind, 'glb'>; label: string; desc:
   { kind: 'ramp', label: 'Speed Bump / Ramp', desc: 'Drivable yellow/black ramp that bounces shocks' },
 ];
 
-const BUILTIN_GLB_CATALOG: { url: string; filename: string; label: string; desc: string }[] = [
+interface BuiltinGlbItem {
+  url: string;
+  filename: string;
+  label: string;
+  desc: string;
+  rosterId?: string;
+  vehicleRole?: 'police' | 'traffic';
+}
+
+const BUILTIN_GLB_CATALOG: BuiltinGlbItem[] = [
+  {
+    url: '/Saps_GTI-Update4.glb',
+    filename: 'Saps_GTI-Update4.glb',
+    label: 'SAPS Highway GTI Unit',
+    desc: 'Police Patrol hatchback with flashing red/blue emergency beacons',
+    rosterId: 'saps-gti-4',
+    vehicleRole: 'police',
+  },
+  {
+    url: '/Saps_GTI-Update5.glb',
+    filename: 'Saps_GTI-Update5.glb',
+    label: 'SAPS Interceptor GTI',
+    desc: 'Fast Metro/SAPS interceptor patrol car on Cape Town arterials',
+    rosterId: 'saps-gti-5',
+    vehicleRole: 'police',
+  },
+  {
+    url: '/Saps_Hilux-Update3.glb',
+    filename: 'Saps_Hilux-Update3.glb',
+    label: 'SAPS Hilux Patrol Van',
+    desc: 'SAPS double-cab canopy patrol & prisoner transporter',
+    rosterId: 'saps-hilux-3',
+    vehicleRole: 'police',
+  },
+  {
+    url: '/2015_toyota_fortuner.glb',
+    filename: '2015_toyota_fortuner.glb',
+    label: '2015 Toyota Fortuner',
+    desc: 'Civilian traffic SUV cruising Cape Town roads & parking bays',
+    rosterId: 'fortuner-2015',
+    vehicleRole: 'traffic',
+  },
+  {
+    url: encodeURI('/Ford Ranger 2023 Sport.glb'),
+    filename: 'Ford Ranger 2023 Sport.glb',
+    label: 'Ford Ranger 2023 Sport',
+    desc: 'Civilian traffic 4x4 bakkie cruising Cape Town arterials',
+    rosterId: 'ford-ranger-2023',
+    vehicleRole: 'traffic',
+  },
+  {
+    url: '/toyota_hiace_passenger_van_l2h3_glx_2020.glb',
+    filename: 'toyota_hiace_passenger_van_l2h3_glx_2020.glb',
+    label: 'Toyota Quantum GLX Minibus',
+    desc: 'AI commuter minibus taxi with South African flag side ribbon',
+    rosterId: 'toyota-hiace-glx-2020',
+    vehicleRole: 'traffic',
+  },
   {
     url: '/ambulance_with_interior.glb',
     filename: 'ambulance_with_interior.glb',
-    label: 'Metro Ambulance w/ Interior (.GLB)',
+    label: 'WC EMS Ambulance (.GLB)',
     desc: 'Detailed EMS ambulance .glb model with interior cabin',
+    rosterId: 'wc-ems-ambulance',
+    vehicleRole: 'police',
   },
   {
     url: '/SRG_security_Everest_2023.glb',
     filename: 'SRG_security_Everest_2023.glb',
-    label: 'SRG Security Everest 2023 (.GLB)',
-    desc: 'Patrol & SUV .glb model integrated into Cape Town traffic',
+    label: 'SRG Security Everest 2023',
+    desc: 'Armed response security patrol SUV integrated into traffic',
+    rosterId: 'srg-security-everest',
+    vehicleRole: 'police',
   },
   {
     url: '/models/sesfikile_wheel.glb',
@@ -48,12 +111,6 @@ const BUILTIN_GLB_CATALOG: { url: string; filename: string; label: string; desc:
     filename: 'sesfikile_mirrors.glb',
     label: "Ses'fikile Side Mirrors",
     desc: 'Dual A-pillar stalks, sculpted housings & mirror glass',
-  },
-  {
-    url: '/models/sesfikile_minibus.glb',
-    filename: 'sesfikile_minibus.glb',
-    label: "Ses'fikile Minibus Taxi",
-    desc: 'Complete 3D minibus with detailed wheels, mirrors & wipers',
   },
   {
     url: '/models/cape_palm_tree.glb',
@@ -82,11 +139,13 @@ export const ObjectSpawnerModal: React.FC<ObjectSpawnerModalProps> = ({
   onSpawnProp,
   onUploadGlb,
   onSpawnGlbUrl,
+  onSpawnRosterVehicle,
   onRemoveObject,
   onClearAll,
 }) => {
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [scale, setScale] = useState(1);
+  const [importRole, setImportRole] = useState<GlbImportRole>('auto');
 
   if (!open) return null;
 
@@ -97,10 +156,10 @@ export const ObjectSpawnerModal: React.FC<ObjectSpawnerModalProps> = ({
           <div>
             <h2 className="text-lg font-display font-bold text-white flex items-center gap-2">
               <Box className="w-5 h-5 text-amber-400" />
-              Add 3D Objects to Cape Town Map
+              Add 3D Objects &amp; Vehicles to Cape Town Map
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Spawn Cape Town street props, built-in .GLB models, or import your own .GLB / .GLTF files
+              Spawn SAPS GTI &amp; Hilux Police Patrols, Fortuner &amp; Ranger Traffic, or import custom .GLB models
             </p>
           </div>
           <button
@@ -112,10 +171,10 @@ export const ObjectSpawnerModal: React.FC<ObjectSpawnerModalProps> = ({
           </button>
         </div>
 
-        <div className="mb-4 flex items-center justify-between gap-4 bg-slate-900/80 border border-white/10 rounded-xl p-3">
+        <div className="mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-900/80 border border-white/10 rounded-xl p-3">
           <div className="flex-1">
             <div className="flex justify-between text-xs text-slate-300 mb-1">
-              <span>Object Scale</span>
+              <span>Prop Scale</span>
               <span className="font-mono-tabular text-amber-400">{scale.toFixed(1)}x</span>
             </div>
             <input
@@ -128,7 +187,18 @@ export const ObjectSpawnerModal: React.FC<ObjectSpawnerModalProps> = ({
               className="w-full accent-amber-400"
             />
           </div>
-          <div>
+          <div className="flex items-center gap-2">
+            <select
+              value={importRole}
+              onChange={(e) => setImportRole(e.target.value as GlbImportRole)}
+              aria-label="Import model role"
+              className="px-2.5 py-2 rounded-lg bg-slate-950 border border-white/15 text-xs text-slate-200 focus:outline-none focus:border-amber-400"
+            >
+              <option value="auto">Auto-Detect Role</option>
+              <option value="police">Police Patrol Unit</option>
+              <option value="traffic">Traffic Vehicle</option>
+              <option value="prop">Static Map Prop</option>
+            </select>
             <input
               ref={fileRef}
               type="file"
@@ -137,7 +207,7 @@ export const ObjectSpawnerModal: React.FC<ObjectSpawnerModalProps> = ({
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 if (file) {
-                  onUploadGlb(file, scale);
+                  onUploadGlb(file, scale, importRole);
                   e.target.value = '';
                 }
               }}
@@ -154,7 +224,7 @@ export const ObjectSpawnerModal: React.FC<ObjectSpawnerModalProps> = ({
 
         <div className="mb-5">
           <div className="text-xs font-semibold text-amber-400 uppercase tracking-wider mb-2">
-            Built-in .GLB 3D Assets (Spawn or Download)
+            Police Patrols, Traffic Vehicles &amp; Built-in .GLB Assets
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {BUILTIN_GLB_CATALOG.map((item) => (
@@ -165,17 +235,44 @@ export const ObjectSpawnerModal: React.FC<ObjectSpawnerModalProps> = ({
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-white truncate">{item.label}</div>
                   <div className="text-[11px] text-slate-400 truncate">{item.desc}</div>
-                  <div className="text-[10px] font-mono-tabular text-emerald-400 mt-0.5">{item.filename}</div>
+                  <div className="text-[10px] font-mono-tabular text-emerald-400 mt-0.5 truncate">{item.filename}</div>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => onSpawnGlbUrl(item.url, item.label, scale)}
-                    className="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 text-amber-300 text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0"
-                    title="Spawn .GLB in front of taxi"
-                  >
-                    <Plus className="w-3.5 h-3.5" /> Spawn
-                  </button>
+                  {item.rosterId ? (
+                    <button
+                      type="button"
+                      onClick={() => onSpawnRosterVehicle(item.rosterId!)}
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 ${
+                        item.vehicleRole === 'police'
+                          ? 'bg-blue-500/20 hover:bg-blue-500/35 text-sky-300 border border-sky-400/25'
+                          : 'bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-300 border border-emerald-400/25'
+                      }`}
+                      title={
+                        item.vehicleRole === 'police'
+                          ? 'Spawn as moving Police / Emergency Patrol on road'
+                          : 'Spawn as moving Traffic Vehicle on road'
+                      }
+                    >
+                      {item.vehicleRole === 'police' ? (
+                        <>
+                          <Shield className="w-3.5 h-3.5" /> Patrol
+                        </>
+                      ) : (
+                        <>
+                          <CarFront className="w-3.5 h-3.5" /> Traffic
+                        </>
+                      )}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onSpawnGlbUrl(item.url, item.label, scale)}
+                      className="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 text-amber-300 text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0"
+                      title="Spawn .GLB in front of taxi"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Spawn
+                    </button>
+                  )}
                   <a
                     href={item.url}
                     download={item.filename}

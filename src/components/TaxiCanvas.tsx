@@ -1,13 +1,13 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import {
   CameraMode,
   CheckpointEncounter,
   CustomPropKind,
   DrivableVehicleKind,
+  GlbVehicleRosterEntry,
   GraphicsQualitySetting,
   HudTelemetry,
   PlacedObject3D,
@@ -41,6 +41,7 @@ import {
 } from '../game/mapData';
 import {
   EmergencyRig,
+  GlbImportRole,
   PedestrianRig,
   TaxiRig,
   animateHumanWalk,
@@ -53,8 +54,11 @@ import {
   createPoliceVehicle,
   createSecuritySuv,
   createSesfikileTaxi,
+  getSharedGltfLoader,
   makeHiaceLiveryMaterial,
+  registerCustomVehicleGlb,
   resetHumanPose,
+  resolveRosterEntryForUpload,
   setLightFlareIntensity,
 } from '../game/models';
 import { buildCapeTownWorld } from '../game/worldBuilder';
@@ -80,8 +84,15 @@ export interface SimulatorActions {
   triggerPoliceChase: () => void;
   clearPoliceChase: () => void;
   spawnProp: (kind: Exclude<CustomPropKind, 'glb'>, label: string, scale: number) => PlacedObject3D;
-  uploadGlb: (file: File, scale: number, onDone: (obj: PlacedObject3D) => void, onError: (msg: string) => void) => void;
+  uploadGlb: (
+    file: File,
+    scale: number,
+    role: GlbImportRole,
+    onDone: (obj: PlacedObject3D, matchedVehicleLabel?: string) => void,
+    onError: (msg: string) => void
+  ) => void;
   spawnGlbFromUrl: (url: string, label: string, scale: number, onDone: (obj: PlacedObject3D) => void, onError: (msg: string) => void) => void;
+  spawnRosterVehicle: (rosterId: string, onDone?: (label: string, isPolice: boolean) => void) => void;
   removeProp: (id: string) => void;
   clearProps: () => void;
 }
@@ -132,6 +143,7 @@ interface TrafficAgent {
   wheels: THREE.Group[];
   frontWheelPivots: THREE.Group[];
   kind: 'sedan' | 'bakkie' | 'rival-taxi' | 'saps' | 'metro' | 'ambulance' | 'security';
+  rosterId?: string;
   colorHex: string;
   glbPath?: string;
   targetLength?: number;
@@ -590,6 +602,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
     });
 
     // Spawn AI Traffic strictly from real .glb vehicle rosters (TRAFFIC_GLB_MODELS & EMERGENCY_GLB_MODELS)
+    // Prioritizes SAPS GTI + SAPS Hilux patrols and 2015 Toyota Fortuner + Ford Ranger 2023 Sport traffic even on low-end mobile (12 slots)
     const trafficAgents: TrafficAgent[] = [];
     const trafficSpecs: {
       rosterId: string;
@@ -598,41 +611,55 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
     }[] = [
       { rosterId: 'saps-gti-4', aggressive: false },
       { rosterId: 'saps-hilux-3', aggressive: false },
-      { rosterId: 'saps-gti-5', aggressive: false },
-      { rosterId: 'wc-ems-ambulance', aggressive: false },
-      { rosterId: 'toyota-hiace-glx-2020', color: '#f8fafc', aggressive: true },
-      { rosterId: 'toyota-hiace-glx-2020', color: '#fef08a', aggressive: true },
-      { rosterId: 'ford-transit-l2h2', color: '#e2e8f0', aggressive: true },
-      { rosterId: 'corolla-e180-2014', color: '#0369a1', aggressive: false },
       { rosterId: 'fortuner-2015', color: '#475569', aggressive: false },
       { rosterId: 'ford-ranger-2023', color: '#b91c1c', aggressive: true },
-      { rosterId: 'ford-everest-2018', color: '#0f766e', aggressive: false },
-      { rosterId: 'srg-security-everest', color: '#f97316', aggressive: false },
-      { rosterId: 'corolla-e180-2014', color: '#f1f5f9', aggressive: true },
+      { rosterId: 'saps-gti-5', aggressive: false },
       { rosterId: 'toyota-hiace-glx-2020', color: '#f8fafc', aggressive: true },
       { rosterId: 'fortuner-2015', color: '#15803d', aggressive: false },
-      { rosterId: 'ford-ranger-2023', color: '#334155', aggressive: false },
-      { rosterId: 'corolla-e180-2014', color: '#eab308', aggressive: false },
-      { rosterId: 'saps-gti-4', aggressive: false },
-      { rosterId: 'saps-gti-5', aggressive: false },
+      { rosterId: 'ford-ranger-2023', color: '#2563eb', aggressive: true },
+      { rosterId: 'corolla-e180-2014', color: '#0369a1', aggressive: false },
+      { rosterId: 'toyota-hiace-glx-2020', color: '#fef08a', aggressive: true },
       { rosterId: 'wc-ems-ambulance', aggressive: false },
       { rosterId: 'srg-security-everest', color: '#f97316', aggressive: false },
-      { rosterId: 'ford-everest-2018', color: '#1e293b', aggressive: false },
-      { rosterId: 'toyota-hiace-glx-2020', color: '#fef08a', aggressive: true },
+      { rosterId: 'saps-gti-4', aggressive: false },
+      { rosterId: 'saps-hilux-3', aggressive: false },
+      { rosterId: 'fortuner-2015', color: '#1e293b', aggressive: false },
+      { rosterId: 'ford-ranger-2023', color: '#334155', aggressive: false },
+      { rosterId: 'ford-transit-l2h2', color: '#e2e8f0', aggressive: true },
+      { rosterId: 'corolla-e180-2014', color: '#f1f5f9', aggressive: true },
+      { rosterId: 'saps-gti-5', aggressive: false },
+      { rosterId: 'ford-everest-2018', color: '#0f766e', aggressive: false },
+      { rosterId: 'toyota-hiace-glx-2020', color: '#f8fafc', aggressive: true },
+      { rosterId: 'fortuner-2015', color: '#f8fafc', aggressive: false },
+      { rosterId: 'ford-ranger-2023', color: '#f59e0b', aggressive: true },
       { rosterId: 'corolla-e180-2014', color: '#be123c', aggressive: false },
-      { rosterId: 'ford-ranger-2023', color: '#2563eb', aggressive: true },
+      { rosterId: 'wc-ems-ambulance', aggressive: false },
       { rosterId: 'saps-hilux-3', aggressive: false },
     ];
+
+    const buildTrafficMeshForRoster = (roster: GlbVehicleRosterEntry, colorHex: string) => {
+      const kind: TrafficAgent['kind'] = roster.trafficKind;
+      if (kind === 'saps' || kind === 'metro') {
+        const rigEmergency = createPoliceVehicle(kind === 'metro' ? 'Metro Police' : 'SAPS', roster.id, 'lod', roster);
+        return { kind, group: rigEmergency.group, wheels: rigEmergency.wheels, frontWheelPivots: rigEmergency.frontWheelPivots, rigEmergency };
+      }
+      if (kind === 'ambulance') {
+        const rigEmergency = createMetroAmbulance('lod', false, roster);
+        return { kind, group: rigEmergency.group, wheels: rigEmergency.wheels, frontWheelPivots: rigEmergency.frontWheelPivots, rigEmergency };
+      }
+      if (kind === 'security') {
+        const rigEmergency = createSecuritySuv('lod', false, roster);
+        return { kind, group: rigEmergency.group, wheels: rigEmergency.wheels, frontWheelPivots: rigEmergency.frontWheelPivots, rigEmergency };
+      }
+      const civ = createCivilianVehicle(kind, colorHex, 'lod', roster);
+      return { kind, group: civ.group, wheels: civ.wheels, frontWheelPivots: civ.frontWheelPivots, rigEmergency: undefined };
+    };
 
     trafficSpecs.slice(0, quality.trafficCount).forEach((ts, idx) => {
       const roster =
         allRosterEntries.find((e) => e.id === ts.rosterId) ||
         TRAFFIC_GLB_MODELS[idx % TRAFFIC_GLB_MODELS.length];
       const kind: TrafficAgent['kind'] = roster.trafficKind;
-      let group: THREE.Group;
-      let wheels: THREE.Group[];
-      let frontWheelPivots: THREE.Group[];
-      let rigEmergency: EmergencyRig | undefined;
       const colorHex =
         ts.color ||
         roster.defaultColor ||
@@ -641,28 +668,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           : kind === 'security'
             ? '#f97316'
             : '#f8fafc');
-
-      if (kind === 'saps' || kind === 'metro') {
-        rigEmergency = createPoliceVehicle(kind === 'metro' ? 'Metro Police' : 'SAPS', roster.id, 'lod', roster);
-        group = rigEmergency.group;
-        wheels = rigEmergency.wheels;
-        frontWheelPivots = rigEmergency.frontWheelPivots;
-      } else if (kind === 'ambulance') {
-        rigEmergency = createMetroAmbulance('lod', false, roster);
-        group = rigEmergency.group;
-        wheels = rigEmergency.wheels;
-        frontWheelPivots = rigEmergency.frontWheelPivots;
-      } else if (kind === 'security') {
-        rigEmergency = createSecuritySuv('lod', false, roster);
-        group = rigEmergency.group;
-        wheels = rigEmergency.wheels;
-        frontWheelPivots = rigEmergency.frontWheelPivots;
-      } else {
-        const civ = createCivilianVehicle(kind, colorHex, 'lod', roster);
-        group = civ.group;
-        wheels = civ.wheels;
-        frontWheelPivots = civ.frontWheelPivots;
-      }
+      const built = buildTrafficMeshForRoster(roster, colorHex);
 
       const axis: 'x' | 'z' = idx % 2 === 0 ? 'x' : 'z';
       const dir: 1 | -1 = idx % 4 < 2 ? 1 : -1;
@@ -672,23 +678,24 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       const posAlong = -510 + ((idx * 107) % 1020);
 
       if (axis === 'x') {
-        group.position.set(posAlong, 0, laneCoord);
-        group.rotation.y = dir === 1 ? Math.PI / 2 : -Math.PI / 2;
+        built.group.position.set(posAlong, 0, laneCoord);
+        built.group.rotation.y = dir === 1 ? Math.PI / 2 : -Math.PI / 2;
       } else {
-        group.position.set(laneCoord, 0, posAlong);
-        group.rotation.y = dir === 1 ? 0 : Math.PI;
+        built.group.position.set(laneCoord, 0, posAlong);
+        built.group.rotation.y = dir === 1 ? 0 : Math.PI;
       }
 
-      scene.add(group);
+      scene.add(built.group);
       trafficAgents.push({
-        group,
-        wheels,
-        frontWheelPivots,
+        group: built.group,
+        wheels: built.wheels,
+        frontWheelPivots: built.frontWheelPivots,
         kind,
+        rosterId: roster.id,
         colorHex,
-        glbPath: rigEmergency?.glbPath || roster.path,
-        targetLength: rigEmergency?.targetLength || roster.targetLength,
-        rigEmergency,
+        glbPath: built.rigEmergency?.glbPath || roster.path,
+        targetLength: built.rigEmergency?.targetLength || roster.targetLength,
+        rigEmergency: built.rigEmergency,
         axis,
         laneCoord,
         dir,
@@ -754,8 +761,138 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
     // Remote Multiplayer Taxis map & Custom Placed 3D Objects
     const remoteRigs = new Map<string, { rig: TaxiRig; targetX: number; targetZ: number; targetHeading: number }>();
     const customObjectsMap = new Map<string, { mesh: THREE.Object3D; kind: CustomPropKind; x: number; z: number }>();
-    const gltfLoader = new GLTFLoader();
+    const gltfLoader = getSharedGltfLoader();
     const objLoader = new OBJLoader();
+
+    const spawnLiveRosterAgentNearPlayer = (roster: GlbVehicleRosterEntry): TrafficAgent => {
+      // Snap onto closest arterial road ahead of the player so it immediately patrols / drives in traffic
+      let bestXRoad = X_ROADS[0];
+      let bestXDist = Infinity;
+      X_ROADS.forEach((rx) => {
+        const d = Math.abs(phys.x - rx);
+        if (d < bestXDist) {
+          bestXDist = d;
+          bestXRoad = rx;
+        }
+      });
+      let bestZRoad = Z_ROADS[0];
+      let bestZDist = Infinity;
+      Z_ROADS.forEach((rz) => {
+        const d = Math.abs(phys.z - rz);
+        if (d < bestZDist) {
+          bestZDist = d;
+          bestZRoad = rz;
+        }
+      });
+
+      const axis: 'x' | 'z' = bestZDist <= bestXDist ? 'x' : 'z';
+      const fwd = axis === 'x' ? Math.sin(phys.heading) : Math.cos(phys.heading);
+      const dir: 1 | -1 = fwd >= 0 ? 1 : -1;
+      const laneCoord = (axis === 'x' ? bestZRoad : bestXRoad) + (dir === 1 ? -4.2 : 4.2);
+      const posAlong = THREE.MathUtils.clamp(
+        (axis === 'x' ? phys.x : phys.z) + dir * 18,
+        axis === 'x' ? -565 : -535,
+        axis === 'x' ? 565 : 555
+      );
+
+      const colorHex =
+        roster.defaultColor ||
+        (roster.trafficKind === 'saps' || roster.trafficKind === 'metro'
+          ? '#e2e8f0'
+          : roster.trafficKind === 'security'
+            ? '#f97316'
+            : '#f8fafc');
+      const built = buildTrafficMeshForRoster(roster, colorHex);
+      if (axis === 'x') {
+        built.group.position.set(posAlong, 0, laneCoord);
+        built.group.rotation.y = dir === 1 ? Math.PI / 2 : -Math.PI / 2;
+      } else {
+        built.group.position.set(laneCoord, 0, posAlong);
+        built.group.rotation.y = dir === 1 ? 0 : Math.PI;
+      }
+      scene.add(built.group);
+
+      const agent: TrafficAgent = {
+        group: built.group,
+        wheels: built.wheels,
+        frontWheelPivots: built.frontWheelPivots,
+        kind: built.kind,
+        rosterId: roster.id,
+        colorHex,
+        glbPath: built.rigEmergency?.glbPath || roster.path,
+        targetLength: built.rigEmergency?.targetLength || roster.targetLength,
+        rigEmergency: built.rigEmergency,
+        axis,
+        laneCoord,
+        dir,
+        posAlong,
+        baseSpeed: built.kind === 'saps' || built.kind === 'metro' ? 16 : built.kind === 'ambulance' ? 21 : 14,
+        curSpeed: 10,
+        aggressive: built.kind === 'bakkie' && roster.id === 'ford-ranger-2023',
+        rageTimer: 0,
+      };
+      trafficAgents.push(agent);
+      return agent;
+    };
+
+    const refreshRosterVisuals = (roster: GlbVehicleRosterEntry) => {
+      trafficAgents.forEach((ag) => {
+        if (ag.rosterId !== roster.id && ag.glbPath !== roster.path) return;
+        const pos = ag.group.position.clone();
+        const rot = ag.group.rotation.clone();
+        scene.remove(ag.group);
+        const built = buildTrafficMeshForRoster(roster, ag.colorHex);
+        built.group.position.copy(pos);
+        built.group.rotation.copy(rot);
+        scene.add(built.group);
+        ag.group = built.group;
+        ag.wheels = built.wheels;
+        ag.frontWheelPivots = built.frontWheelPivots;
+        ag.rigEmergency = built.rigEmergency;
+        ag.glbPath = roster.path;
+        ag.targetLength = roster.targetLength;
+      });
+
+      if (roster.trafficKind === 'saps' || roster.trafficKind === 'metro') {
+        worldRefs.roadblockUnits.forEach((unit) => {
+          if (unit.rosterId !== roster.id && unit.rig.glbPath !== roster.path) return;
+          const parent = unit.rig.group.parent || scene;
+          const pos = unit.rig.group.position.clone();
+          const rot = unit.rig.group.rotation.clone();
+          parent.remove(unit.rig.group);
+          const nextRig = createPoliceVehicle(unit.agency, roster.id, 'lod', roster);
+          nextRig.group.position.copy(pos);
+          nextRig.group.rotation.copy(rot);
+          parent.add(nextRig.group);
+          unit.rig = nextRig;
+        });
+      }
+
+      parkedVehicles.forEach((pv) => {
+        if (pv.glbPath !== roster.path) return;
+        const pos = pv.rig.group.position.clone();
+        const rot = pv.rig.group.rotation.clone();
+        scene.remove(pv.rig.group);
+        const nextRig = createDrivableVehicleRig(
+          pv.kind,
+          initialSpec,
+          sceneRefs.current.upgrades,
+          pv.colorHex,
+          pv.label,
+          roster.path,
+          roster.targetLength
+        );
+        nextRig.group.position.copy(pos);
+        nextRig.group.rotation.copy(rot);
+        nextRig.headlightSpot.intensity = 0;
+        nextRig.headlights.forEach((hl) => setLightFlareIntensity(hl, false, 0.9, 0.1));
+        nextRig.headlightBeams.forEach((b) => {
+          b.visible = false;
+        });
+        scene.add(nextRig.group);
+        pv.rig = nextRig;
+      });
+    };
 
     // Physics State (Rigid-body 2D/3D slip, yaw inertia, 4-corner suspension, collision strikes)
     const phys = {
@@ -1346,7 +1483,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         customObjectsMap.set(id, { mesh, kind, x: px, z: pz });
         return { id, kind, name: label, x: px, z: pz, rotationY: phys.heading, scale };
       },
-      uploadGlb: (file, scale, onDone, onError) => {
+      uploadGlb: (file, scale, role, onDone, onError) => {
         const px = phys.x + Math.sin(phys.heading) * 10;
         const pz = phys.z + Math.cos(phys.heading) * 10;
         const headingSnap = phys.heading;
@@ -1402,7 +1539,28 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
             gltfLoader.parse(
               buffer,
               '',
-              (gltf) => placeModel(gltf.scene),
+              (gltf) => {
+                const matchedRoster = resolveRosterEntryForUpload(file.name, role);
+                if (matchedRoster) {
+                  registerCustomVehicleGlb(matchedRoster.path, gltf.scene);
+                  refreshRosterVisuals(matchedRoster);
+                  const liveAgent = spawnLiveRosterAgentNearPlayer(matchedRoster);
+                  onDone(
+                    {
+                      id: `roster_${matchedRoster.id}_${Date.now()}`,
+                      kind: 'glb',
+                      name: matchedRoster.label,
+                      x: liveAgent.group.position.x,
+                      z: liveAgent.group.position.z,
+                      rotationY: liveAgent.group.rotation.y,
+                      scale: 1,
+                    },
+                    matchedRoster.label
+                  );
+                  return;
+                }
+                placeModel(gltf.scene);
+              },
               () => onError('Could not parse this GLB/GLTF model file.')
             );
           })
@@ -1460,11 +1618,18 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         }
 
         gltfLoader.load(
-          url,
+          encodeURI(url),
           (gltf) => placeLoaded(gltf.scene),
           undefined,
-          () => onError(`Could not load ${label} (.glb).`)
+          () => onError(`Could not load ${label} (.glb). Import the .glb file above to register it live!`)
         );
+      },
+      spawnRosterVehicle: (rosterId, onDone) => {
+        const roster = allRosterEntries.find((e) => e.id === rosterId);
+        if (!roster) return;
+        spawnLiveRosterAgentNearPlayer(roster);
+        const isPolice = roster.trafficKind === 'saps' || roster.trafficKind === 'metro';
+        onDone?.(roster.label, isPolice);
       },
       removeProp: (id) => {
         const item = customObjectsMap.get(id);
