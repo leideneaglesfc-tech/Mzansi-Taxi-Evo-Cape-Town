@@ -570,24 +570,26 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       z: number;
       heading: number;
     }[] = [
-      // Front row (z = -416): Traffic vehicles
-      { kind: 'sedan', rosterId: 'corolla-e180-2014', colorHex: '#f1f5f9', x: -475, z: -416, heading: Math.PI },
-      { kind: 'bakkie', rosterId: 'fortuner-2015', colorHex: '#475569', x: -466.5, z: -416, heading: Math.PI },
-      { kind: 'bakkie', rosterId: 'ford-ranger-2023', colorHex: '#b91c1c', x: -458, z: -416, heading: Math.PI },
-      { kind: 'taxi', rosterId: 'toyota-hiace-glx-2020', colorHex: '#f8fafc', x: -441, z: -416, heading: Math.PI },
-      { kind: 'bakkie', rosterId: 'ford-everest-2018', colorHex: '#334155', x: -432.5, z: -416, heading: Math.PI },
-      { kind: 'taxi', rosterId: 'ford-transit-l2h2', colorHex: '#fef08a', x: -424, z: -416, heading: Math.PI },
-      // Second row (z = -402): SAPS, Metro Police, EMS & Security vehicles
-      { kind: 'saps', rosterId: 'saps-gti-4', colorHex: '#f8fafc', x: -486, z: -402, heading: Math.PI },
-      { kind: 'metro', rosterId: 'saps-gti-5', colorHex: '#f8fafc', x: -478.8, z: -402, heading: Math.PI },
-      { kind: 'saps', rosterId: 'saps-hilux-3', colorHex: '#f8fafc', x: -471.6, z: -402, heading: Math.PI },
-      { kind: 'saps', rosterId: 'saps-gti-mk7', colorHex: '#f8fafc', x: -464.4, z: -402, heading: Math.PI },
-      { kind: 'saps', rosterId: 'saps-navara-2021', colorHex: '#f8fafc', x: -457.2, z: -402, heading: Math.PI },
-      { kind: 'saps', rosterId: 'saps-corolla-e180', colorHex: '#f8fafc', x: -442.8, z: -402, heading: Math.PI },
-      { kind: 'metro', rosterId: 'metro-navara-2021', colorHex: '#f8fafc', x: -435.6, z: -402, heading: Math.PI },
-      { kind: 'ambulance', rosterId: 'wc-ems-ambulance', colorHex: '#f8fafc', x: -428.4, z: -402, heading: Math.PI },
-      { kind: 'security', rosterId: 'srg-security-everest', colorHex: '#f97316', x: -421.2, z: -402, heading: Math.PI },
-      { kind: 'metro', rosterId: 'metro-hilux-prisoner', colorHex: '#e2e8f0', x: -414, z: -402, heading: Math.PI },
+      // Hero front pair (z = -425): right in front of the player spawn (-450, -435) flanking the open lane!
+      { kind: 'saps', rosterId: 'saps-gti-mk7', colorHex: '#f8fafc', x: -455.2, z: -425, heading: Math.PI - 0.35 },
+      { kind: 'metro', rosterId: 'metro-gti-mk7', colorHex: '#f8fafc', x: -444.8, z: -425, heading: Math.PI + 0.35 },
+      // Middle row (z = -414): Traffic vehicles
+      { kind: 'sedan', rosterId: 'corolla-e180-2014', colorHex: '#f1f5f9', x: -475, z: -414, heading: Math.PI },
+      { kind: 'bakkie', rosterId: 'fortuner-2015', colorHex: '#475569', x: -466.5, z: -414, heading: Math.PI },
+      { kind: 'bakkie', rosterId: 'ford-ranger-2023', colorHex: '#b91c1c', x: -458, z: -414, heading: Math.PI },
+      { kind: 'taxi', rosterId: 'toyota-hiace-glx-2020', colorHex: '#f8fafc', x: -441, z: -414, heading: Math.PI },
+      { kind: 'bakkie', rosterId: 'ford-everest-2018', colorHex: '#334155', x: -432.5, z: -414, heading: Math.PI },
+      { kind: 'taxi', rosterId: 'ford-transit-l2h2', colorHex: '#fef08a', x: -424, z: -414, heading: Math.PI },
+      // Back row (z = -402): Remaining SAPS, Metro Police, EMS & Security vehicles
+      { kind: 'saps', rosterId: 'saps-gti-4', colorHex: '#f8fafc', x: -482, z: -402, heading: Math.PI },
+      { kind: 'metro', rosterId: 'saps-gti-5', colorHex: '#f8fafc', x: -474.5, z: -402, heading: Math.PI },
+      { kind: 'saps', rosterId: 'saps-hilux-3', colorHex: '#f8fafc', x: -467, z: -402, heading: Math.PI },
+      { kind: 'saps', rosterId: 'saps-navara-2021', colorHex: '#f8fafc', x: -459.5, z: -402, heading: Math.PI },
+      { kind: 'saps', rosterId: 'saps-corolla-e180', colorHex: '#f8fafc', x: -440.5, z: -402, heading: Math.PI },
+      { kind: 'metro', rosterId: 'metro-navara-2021', colorHex: '#f8fafc', x: -433, z: -402, heading: Math.PI },
+      { kind: 'ambulance', rosterId: 'wc-ems-ambulance', colorHex: '#f8fafc', x: -425.5, z: -402, heading: Math.PI },
+      { kind: 'security', rosterId: 'srg-security-everest', colorHex: '#f97316', x: -418, z: -402, heading: Math.PI },
+      { kind: 'metro', rosterId: 'metro-hilux-prisoner', colorHex: '#e2e8f0', x: -410.5, z: -402, heading: Math.PI },
     ];
     const allRosterEntries = [...TRAFFIC_GLB_MODELS, ...EMERGENCY_GLB_MODELS];
     starterFleet.forEach((sf, sIdx) => {

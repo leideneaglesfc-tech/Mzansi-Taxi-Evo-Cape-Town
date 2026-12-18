@@ -94,10 +94,268 @@ export interface PedestrianRig {
 }
 
 // --- GLB Model Cache, Fallback Loader & Auto-Normalizer (with Draco Support) ---
+const GLTF_MAG_FILTERS: Record<number, THREE.MagnificationTextureFilter> = {
+  9728: THREE.NearestFilter,
+  9729: THREE.LinearFilter,
+};
+
+const GLTF_MIN_FILTERS: Record<number, THREE.MinificationTextureFilter> = {
+  9728: THREE.NearestFilter,
+  9729: THREE.LinearFilter,
+  9984: THREE.NearestMipmapNearestFilter,
+  9985: THREE.LinearMipmapNearestFilter,
+  9986: THREE.NearestMipmapLinearFilter,
+  9987: THREE.LinearMipmapLinearFilter,
+};
+
+const GLTF_WRAPPINGS: Record<number, THREE.Wrapping> = {
+  33071: THREE.ClampToEdgeWrapping,
+  33648: THREE.MirroredRepeatWrapping,
+  10497: THREE.RepeatWrapping,
+};
+
+interface MinimalGltfTextureDef {
+  name?: string;
+  source?: number;
+  sampler?: number;
+}
+
+interface MinimalGltfImageDef {
+  name?: string;
+  uri?: string;
+  bufferView?: number;
+  mimeType?: string;
+  extras?: Record<string, unknown>;
+}
+
+interface MinimalGltfSamplerDef {
+  magFilter?: number;
+  minFilter?: number;
+  wrapS?: number;
+  wrapT?: number;
+}
+
+interface MinimalGltfParser {
+  json: {
+    textures?: MinimalGltfTextureDef[];
+    images?: MinimalGltfImageDef[];
+    samplers?: MinimalGltfSamplerDef[];
+  };
+  associations: Map<THREE.Object3D | THREE.Material | THREE.Texture, { textures?: number }>;
+  getDependency: (type: 'bufferView', index: number) => Promise<ArrayBuffer | ArrayBufferView>;
+}
+
+function sniffRasterMimeType(bytes: Uint8Array, declared?: string): string | null {
+  if (declared === 'image/ktx2' || declared === 'image/vnd-ms.dds' || declared === 'image/basis') {
+    return null;
+  }
+  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+    return 'image/png';
+  }
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  if (bytes.length >= 4 && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38) {
+    return 'image/gif';
+  }
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+    bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+  ) {
+    return 'image/webp';
+  }
+  if (bytes.length >= 2 && bytes[0] === 0x42 && bytes[1] === 0x4d) {
+    return 'image/bmp';
+  }
+  if (declared && declared.startsWith('image/')) {
+    return declared;
+  }
+  return null;
+}
+
+function uint8ToDataUrl(bytes: Uint8Array, mimeType: string): string {
+  const chunkSize = 0x4000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const end = Math.min(i + chunkSize, bytes.length);
+    binary += String.fromCharCode(...bytes.subarray(i, end));
+  }
+  return `data:${mimeType};base64,${btoa(binary)}`;
+}
+
+function createFallbackWhiteTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1;
+  canvas.height = 1;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, 1, 1);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.flipY = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function decodeDataUrlToCanvasTexture(dataUrl: string, maxDim = 2048): Promise<THREE.Texture> {
+  if (typeof Image === 'undefined' || typeof document === 'undefined') {
+    return Promise.resolve(new THREE.Texture());
+  }
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      const w = img.naturalWidth || img.width;
+      const h = img.naturalHeight || img.height;
+      if (!w || !h) {
+        resolve(createFallbackWhiteTexture());
+        return;
+      }
+      const scale = Math.min(1, maxDim / Math.max(w, h));
+      const dw = Math.max(1, Math.round(w * scale));
+      const dh = Math.max(1, Math.round(h * scale));
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = dw;
+        canvas.height = dh;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, dw, dh);
+          const tex = new THREE.CanvasTexture(canvas);
+          tex.flipY = false;
+          tex.needsUpdate = true;
+          resolve(tex);
+          return;
+        }
+      } catch {
+        // Fall through to raw HTMLImageElement texture
+      }
+      const tex = new THREE.Texture(img);
+      tex.flipY = false;
+      tex.needsUpdate = true;
+      resolve(tex);
+    };
+    img.onerror = () => {
+      resolve(createFallbackWhiteTexture());
+    };
+    img.src = dataUrl;
+  });
+}
+
+function registerSafeEmbeddedTextureLoader(loader: GLTFLoader) {
+  const sourceCaches = new WeakMap<object, Map<number, Promise<THREE.Texture>>>();
+  const textureCaches = new WeakMap<object, Map<string, Promise<THREE.Texture>>>();
+
+  loader.register((rawParser) => {
+    const parser = rawParser as unknown as MinimalGltfParser;
+    return {
+      name: 'SAFE_EMBEDDED_TEXTURE_LOADER',
+      loadTexture(textureIndex: number): Promise<THREE.Texture> | null {
+        const textureDef = parser.json.textures?.[textureIndex];
+        const sourceIndex = textureDef?.source;
+        if (textureDef === undefined || sourceIndex === undefined) {
+          return null;
+        }
+        const sourceDef = parser.json.images?.[sourceIndex];
+        if (!sourceDef || sourceDef.bufferView === undefined) {
+          // External URI textures stay on GLTFLoader's default path
+          return null;
+        }
+        if (
+          sourceDef.mimeType === 'image/ktx2' ||
+          sourceDef.mimeType === 'image/vnd-ms.dds' ||
+          sourceDef.mimeType === 'image/basis'
+        ) {
+          return null;
+        }
+
+        let texCache = textureCaches.get(parser);
+        if (!texCache) {
+          texCache = new Map();
+          textureCaches.set(parser, texCache);
+        }
+        const cacheKey = `${sourceDef.bufferView}:${textureDef.sampler ?? 'default'}`;
+        const existing = texCache.get(cacheKey);
+        if (existing) {
+          return existing;
+        }
+
+        let srcCache = sourceCaches.get(parser);
+        if (!srcCache) {
+          srcCache = new Map();
+          sourceCaches.set(parser, srcCache);
+        }
+
+        let sourcePromise = srcCache.get(sourceIndex);
+        if (!sourcePromise) {
+          sourcePromise = parser
+            .getDependency('bufferView', sourceDef.bufferView)
+            .then(async (rawBuffer) => {
+              const bytes =
+                rawBuffer instanceof ArrayBuffer
+                  ? new Uint8Array(rawBuffer)
+                  : new Uint8Array(rawBuffer.buffer, rawBuffer.byteOffset, rawBuffer.byteLength);
+              const mimeType = sniffRasterMimeType(bytes, sourceDef.mimeType);
+              if (!mimeType) {
+                return createFallbackWhiteTexture();
+              }
+              const dataUrl = uint8ToDataUrl(bytes, mimeType);
+              const tex = await decodeDataUrlToCanvasTexture(dataUrl, 2048);
+              tex.userData = { ...tex.userData, mimeType };
+              return tex;
+            })
+            .catch(() => createFallbackWhiteTexture());
+          srcCache.set(sourceIndex, sourcePromise);
+        }
+
+        const promise = sourcePromise
+          .then((baseTexture) => {
+            const texture = baseTexture.clone();
+            texture.flipY = false;
+            texture.name = textureDef.name || sourceDef.name || '';
+
+            const sampler: MinimalGltfSamplerDef =
+              (textureDef.sampler !== undefined ? parser.json.samplers?.[textureDef.sampler] : undefined) || {};
+
+            texture.magFilter =
+              (sampler.magFilter !== undefined ? GLTF_MAG_FILTERS[sampler.magFilter] : undefined) ?? THREE.LinearFilter;
+            texture.minFilter =
+              (sampler.minFilter !== undefined ? GLTF_MIN_FILTERS[sampler.minFilter] : undefined) ??
+              THREE.LinearMipmapLinearFilter;
+            texture.wrapS =
+              (sampler.wrapS !== undefined ? GLTF_WRAPPINGS[sampler.wrapS] : undefined) ?? THREE.RepeatWrapping;
+            texture.wrapT =
+              (sampler.wrapT !== undefined ? GLTF_WRAPPINGS[sampler.wrapT] : undefined) ?? THREE.RepeatWrapping;
+            texture.generateMipmaps =
+              texture.minFilter !== THREE.NearestFilter && texture.minFilter !== THREE.LinearFilter;
+
+            if (sourceDef.extras) {
+              texture.userData = { ...texture.userData, ...sourceDef.extras };
+            }
+            if (baseTexture.userData?.mimeType) {
+              texture.userData.mimeType = baseTexture.userData.mimeType;
+            }
+            texture.needsUpdate = true;
+
+            parser.associations.set(texture, { textures: textureIndex });
+            return texture;
+          })
+          .catch(() => createFallbackWhiteTexture());
+
+        texCache.set(cacheKey, promise);
+        return promise;
+      },
+    };
+  });
+}
+
 const gltfLoader = new GLTFLoader();
 const dracoLoader = new DRACOLoader();
 dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
 gltfLoader.setDRACOLoader(dracoLoader);
+registerSafeEmbeddedTextureLoader(gltfLoader);
 
 const QUANTUM_GLX_2020_GLB_PATH = '/toyota_hiace_passenger_van_l2h3_glx_2020.glb';
 const QUANTUM_GLX_2020_TARGET_LENGTH = 5.38;
@@ -547,6 +805,13 @@ export function forceVehicleVisibilityAndDoubleSide(root: THREE.Object3D): Set<T
     for (const mat of mats) {
       if (mat && 'side' in mat) {
         mat.side = THREE.DoubleSide;
+        const physMat = mat as THREE.MeshPhysicalMaterial;
+        if (typeof physMat.transmission === 'number' && physMat.transmission > 0.05) {
+          physMat.transmission = 0;
+          physMat.transparent = true;
+          physMat.opacity = Math.min(physMat.opacity || 0.42, 0.42);
+          physMat.depthWrite = false;
+        }
         mat.needsUpdate = true;
       }
     }
@@ -685,7 +950,7 @@ function isVehiclePaintMaterial(meshName: string, mat: THREE.Material): boolean 
   const combined = `${mName} ${matName}`;
 
   if (
-    /glass|window|windshield|windscreen|glaze|tint|mirror_glass|headlight|taillight|light|lamp|signal|indicator|fog|reflector|lens|tire|tyre|rubber|wheel|rim|roda|hub|disc|brake|caliper|chrome|plastic|grille|grill|bumper_black|wiper|dash|interior|seat|cabin|steering|carpet|floor|chassis|underbody|exhaust|mudflap|license|plate|badge|emblem|logo|secondary|trim/.test(
+    /glass|window|windshield|windscreen|glaze|tint|mirror_glass|headlight|taillight|light|lamp|signal|indicator|fog|reflector|lens|tire|tyre|rubber|wheel|rim|roda|hub|disc|brake|caliper|calliper|chrome|plastic|grille|grill|bumper_black|wiper|dash|interior|seat|seatbelt|belt|engine|radiator|suspension|strut|cabin|steering|carpet|floor|chassis|underbody|exhaust|mudflap|license|plate|badge|emblem|logo|secondary|trim/.test(
       combined
     )
   ) {
@@ -716,9 +981,9 @@ function isVehiclePaintMaterial(meshName: string, mat: THREE.Material): boolean 
 const vehiclePaintMatCache = new Map<string, THREE.Material>();
 
 const WHEEL_NAME_RE =
-  /(?:^|[_\-.\s])(wheel|wheels|tire|tyre|rim|roda|hub|front_left|front_right|rear_left|rear_right|fl|fr|rl|rr)(?:$|[_\-.\d\s])/i;
+  /(?:^|[_\-.:\s]|3d)(wheel|wheels|tire|tyre|rim|roda|hub|front_left|front_right|rear_left|rear_right|fl|fr|rl|rr)(?:$|[_\-.:\d\s])/i;
 const NON_WHEEL_NAME_RE =
-  /caliper|disc|brake|steering|volante|spare|signal|dash|interior|door|mirror|bumper|fender|bonnet|hood|seat|panel|glass|light|lamp|exhaust|wiper|antenna|grille|grill|arch/i;
+  /caliper|calliper|disc|brake|steering|volante|spare|signal|dash|interior|door|mirror|bumper|fender|bonnet|hood|seat|panel|glass|light|lamp|exhaust|wiper|antenna|grille|grill|arch/i;
 
 function getAncestryLabel(obj: THREE.Object3D, stopAt: THREE.Object3D): string {
   const parts: string[] = [];

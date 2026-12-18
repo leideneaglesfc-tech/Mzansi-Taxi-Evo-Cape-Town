@@ -645,7 +645,7 @@ export function buildCapeTownWorld(
     pad.receiveShadow = true;
     worldGroup.add(pad);
 
-    const rowOffsets = [-lot.halfD + 7.5, lot.halfD - 7.5];
+    const rowOffsets = lot.id === 'lot-cbd' ? [lot.halfD - 7.5] : [-lot.halfD + 7.5, lot.halfD - 7.5];
     rowOffsets.forEach((rzOff, rIdx) => {
       for (let bx = -lot.halfW + 6; bx <= lot.halfW - 6; bx += 4.2) {
         const stallLine = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 5.2), whiteLineMat);
@@ -661,7 +661,7 @@ export function buildCapeTownWorld(
           const res = createCivilianVehicle(rosterEntry.trafficKind, carCol, 'lod', rosterEntry);
           const carX = lot.x + bx + 2.1;
           const carZ = lot.z + rzOff;
-          const heading = rIdx === 0 ? 0 : Math.PI;
+          const heading = lot.id === 'lot-cbd' ? Math.PI : rIdx === 0 ? 0 : Math.PI;
           res.group.position.set(carX, 0, carZ);
           res.group.rotation.y = heading;
           worldGroup.add(res.group);
@@ -683,12 +683,13 @@ export function buildCapeTownWorld(
       }
     });
 
-    const carportLen = lot.halfW * 1.75;
-    const carportZ = lot.z - lot.halfD + 7.5;
-    const carportRoof = new THREE.Mesh(
-      new THREE.BoxGeometry(carportLen, 0.14, 5.8),
-      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.44, metalness: 0.62 })
-    );
+    if (lot.id !== 'lot-cbd') {
+      const carportLen = lot.halfW * 1.75;
+      const carportZ = lot.z - lot.halfD + 7.5;
+      const carportRoof = new THREE.Mesh(
+        new THREE.BoxGeometry(carportLen, 0.14, 5.8),
+        new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.44, metalness: 0.62 })
+      );
     carportRoof.position.set(lot.x, 3.85, carportZ);
     carportRoof.rotation.x = 0.06;
     carportRoof.castShadow = true;
@@ -706,8 +707,11 @@ export function buildCapeTownWorld(
       const cArm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 5.5), lampPoleMat);
       cArm.position.set(lot.x + lx, 3.74, carportZ);
       worldGroup.add(cPost, cArm);
-      colliders.push({ x: lot.x + lx, z: carportZ - 2.65, halfW: 0.25, halfD: 0.25, kind: 'barrier' });
+        colliders.push({ x: lot.x + lx, z: carportZ - 2.65, halfW: 0.25, halfD: 0.25, kind: 'barrier' });
+      });
+    }
 
+    [-lot.halfW + 3, 0, lot.halfW - 3].forEach((lx) => {
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 7.2, 8), lampPoleMat);
       pole.position.set(lot.x + lx, 3.6, lot.z + lot.halfD - 1.5);
       const glowMat = new THREE.MeshStandardMaterial({
