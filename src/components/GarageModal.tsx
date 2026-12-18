@@ -109,7 +109,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                     <span className="text-xs font-semibold text-amber-400 flex items-center gap-1">
                       <Check className="w-4 h-4" /> Active
                     </span>
-                  ) : owned ? (
+                  ) : owned || model.price === 0 ? (
                     <button
                       type="button"
                       onClick={() => onSelectOrBuyTaxi(model.id, 0)}

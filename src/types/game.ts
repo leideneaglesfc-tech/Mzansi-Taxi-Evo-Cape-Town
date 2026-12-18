@@ -1,5 +1,5 @@
 export type CameraMode = 'chase' | 'cockpit' | 'hood' | 'door' | 'overhead';
-export type ControlScheme = 'wheel' | 'arrows';
+export type ControlScheme = 'wheel' | 'arrows' | 'tilt';
 export type TransmissionMode = 'auto' | 'manual';
 export type RadioStationId = 'off' | 'umhlobo' | 'goodhope' | 'kfm';
 export type CustomPropKind = 'braai' | 'spaza' | 'tree' | 'palm' | 'barrier' | 'ramp' | 'streetlight' | 'rank_shelter' | 'glb';
@@ -7,6 +7,9 @@ export type WeatherMode = 'sunny' | 'drizzle' | 'storm';
 export type WeatherSetting = 'auto' | WeatherMode;
 export type WiperMode = 'off' | 'slow' | 'fast' | 'auto';
 export type TimeOfDay = 'day' | 'dusk';
+export type DrivableVehicleKind = 'taxi' | 'saps' | 'metro' | 'ambulance' | 'security' | 'bakkie' | 'sedan';
+export type GraphicsTier = 'low' | 'medium' | 'high';
+export type GraphicsQualitySetting = 'auto' | GraphicsTier;
 
 export interface PlacedObject3D {
   id: string;
@@ -118,6 +121,15 @@ export interface HudTelemetry {
   collisionStrikes: number; // 0..5
   slipAngleDeg: number;
   isAirborne: boolean;
+  vehicleKind: DrivableVehicleKind;
+  vehicleLabel: string;
+  onFoot: boolean;
+  nearbyVehicleLabel: string | null;
+  nearbyVehicleJobHint: string | null;
+  activeJobTitle: string;
+  activeJobObjective: string;
+  activeJobProgress: string;
+  sirenActive: boolean;
 }
 
 export interface VoiceToast {
@@ -192,6 +204,22 @@ export const TAXI_MODELS: TaxiModelSpec[] = [
     hasBodyKit: true,
     hasLightbar: true,
   },
+  {
+    id: 'quantum-glx-2020',
+    name: 'Toyota Quantum GLX 2020',
+    subtitle: 'L2H3 High-Roof Cape Tourer (5.38m)',
+    price: 0,
+    baseColor: '#f8fafc',
+    stripeColor: '#0284c7',
+    maxSpeed: 162,
+    accel: 1.24,
+    handling: 1.14,
+    capacity: 16,
+    hasBullbar: false,
+    hasRoofRack: false,
+    hasBodyKit: true,
+    hasLightbar: false,
+  },
 ];
 
 export const RADIO_STATIONS: {
@@ -209,36 +237,36 @@ export const RADIO_STATIONS: {
 
 export const SLANG_VOICE_LINES = {
   pickup: [
-    'Asambe mfwethu! Town, Town, R20!',
-    'Shova, shova! Make space at the back!',
-    'Aweh my bru, sharp sharp! Door closing!',
-    'Gugulethu, Khayelitsha! Two seats left!',
-    'Dankie sisi, pass the fare forward!',
+    'Aweh my bru! Town, Town, twenty rand! Klim in!',
+    'Hos my laaitie! Skuif agtertoe, make space at the back!',
+    'Aweh my broe, sharp sharp! Sliding door closing!',
+    'Mitchells Plain, Hanover Park, two seats left! Kom nou!',
+    'Dankie my bru, pass the klippa forward to the front!',
   ],
   dropoff: [
-    'Short left, driver! One dropping here!',
-    'Sharp driver, by the robot please!',
-    'Next stop! Keep the change, bra!',
-    'Eish, stop at the corner spaza!',
+    'Short left by the robots, driver! One dropping here!',
+    'Sharp bosser, right by the corner shop please!',
+    'Next stop my broe! Keep the change, aweh!',
+    'Eish, drop me by the corner spaza, sharp sharp!',
   ],
   pothole: [
-    'Eish! Watch the potholes, driver!',
-    'Yho! My back! Slow down for that crater!',
-    'Hayibo, you trying to break the shocks?!',
+    'Yoh my bru! Watch daai big pothole, driver!',
+    'Eina my rug! Slow down for that crater, bosser!',
+    'Jirre, you trying to break the Quantum shocks?!',
   ],
   roadRage: [
-    'Jy ry soos n mal mens! Stay in your lane!',
-    'Voetsek man! Use your indicator!',
-    'Hey! Wat maak jy?! Dont cut me off!',
-    'Tsek! You think you own Klipfontein Road?!',
+    'Jy ry soos n mal mens! Stay in your lane man!',
+    'Hey wat maak jy?! Use your indicator, bra!',
+    'Jirre, you think you own Klipfontein Road?!',
+    'Kyk hoe ry jy! Watch the Quantum, my bru!',
   ],
   policeWarning: [
-    'Heads up driver, Metro Police roadblock ahead!',
-    'SAPS van spotted! Hide the cold drink money!',
-    'Check your speed bra, traffic cops on the N2!',
+    'Heads up bosser, Metro Police roadblock just ahead!',
+    'SAPS Hilux van spotted by the bridge, ease up!',
+    'Check your speed my broe, traffic cops on the N2!',
   ],
   fuelLow: [
-    'Eish driver, tank is dry! Pull into the Engen!',
-    'Petrol light is on, we wont make Bellville!',
+    'Eish driver, tank is dry! Pull into the Engen nou!',
+    'Petrol liggie is aan my bru, we wont make Bellville!',
   ],
 };

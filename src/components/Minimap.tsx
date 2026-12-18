@@ -10,10 +10,11 @@ interface MinimapProps {
   peds: { x: number; z: number; waving: boolean }[];
   remotePlayers: RemotePlayer[];
   collisionStrikes?: number;
+  jobTarget?: { x: number; z: number; color: string; label: string } | null;
   onSelectRank: (x: number, z: number, name: string) => void;
 }
 
-const MAP_SCALE = 152 / 640; // maps -320..320 to 0..152
+const MAP_SCALE = 152 / 1280; // maps -640..640 to 0..152
 function toMap(v: number) {
   return 76 + v * MAP_SCALE;
 }
@@ -26,48 +27,64 @@ export const Minimap: React.FC<MinimapProps> = ({
   peds,
   remotePlayers,
   collisionStrikes = 0,
+  jobTarget = null,
   onSelectRank,
 }) => {
   return (
-    <div className="bg-slate-950/88 border border-white/15 rounded-xl p-2 pointer-events-auto shadow-xl w-[172px]">
-      <div className="flex items-center justify-between text-[11px] text-slate-300 font-medium mb-1.5 px-0.5">
-        <span>Cape Town Radar</span>
+    <div className="bg-slate-950/88 border border-white/15 rounded-xl p-1.5 sm:p-2 pointer-events-auto shadow-xl w-[124px] sm:w-[172px]">
+      <div className="flex items-center justify-between text-[10px] sm:text-[11px] text-slate-300 font-medium mb-1 px-0.5">
+        <span>Cape Town</span>
         <span className="text-amber-400">7 Ranks</span>
       </div>
-      <div className="relative w-[152px] h-[152px] bg-slate-900 rounded-lg overflow-hidden border border-slate-800">
-        <svg width="152" height="152" viewBox="0 0 152 152">
+      <div className="relative w-[110px] h-[110px] sm:w-[152px] sm:h-[152px] bg-slate-900 rounded-lg overflow-hidden border border-slate-800">
+        <svg className="w-full h-full" viewBox="0 0 152 152">
           {/* Roads */}
           {X_ROADS.map((rx) => (
             <line
               key={`xr-${rx}`}
               x1={toMap(rx)}
-              y1={10}
+              y1={toMap(-560)}
               x2={toMap(rx)}
-              y2={142}
+              y2={toMap(580)}
               stroke="#334155"
-              strokeWidth="4"
+              strokeWidth="3"
+              strokeLinecap="round"
             />
           ))}
           {Z_ROADS.map((rz) => (
             <line
               key={`zr-${rz}`}
-              x1={10}
+              x1={toMap(-600)}
               y1={toMap(rz)}
-              x2={142}
+              x2={toMap(600)}
               y2={toMap(rz)}
               stroke="#334155"
-              strokeWidth="4"
+              strokeWidth="3"
+              strokeLinecap="round"
             />
           ))}
+
+          {/* Curved Intersections */}
+          {X_ROADS.map((rx) =>
+            Z_ROADS.map((rz) => (
+              <circle
+                key={`ix-${rx}-${rz}`}
+                cx={toMap(rx)}
+                cy={toMap(rz)}
+                r="2.4"
+                fill="#475569"
+              />
+            ))
+          )}
 
           {/* Petrol Stations */}
           {PETROL_STATIONS.map((st) => (
             <rect
               key={st.id}
-              x={toMap(st.x) - 2.5}
-              y={toMap(st.z) - 2.5}
-              width="5"
-              height="5"
+              x={toMap(st.x) - 2.2}
+              y={toMap(st.z) - 2.2}
+              width="4.4"
+              height="4.4"
               fill="#22c55e"
             />
           ))}
@@ -94,13 +111,15 @@ export const Minimap: React.FC<MinimapProps> = ({
               key={`tr-${idx}`}
               cx={toMap(t.x)}
               cy={toMap(t.z)}
-              r={t.type === 'saps' || t.type === 'metro' ? '2.4' : '1.8'}
+              r={t.type === 'saps' || t.type === 'metro' || t.type === 'security' ? '2.4' : '1.8'}
               fill={
                 t.type === 'saps' || t.type === 'metro'
                   ? '#38bdf8'
-                  : t.type === 'ambulance'
-                    ? '#f43f5e'
-                    : '#94a3b8'
+                  : t.type === 'security'
+                    ? '#f97316'
+                    : t.type === 'ambulance'
+                      ? '#f43f5e'
+                      : '#94a3b8'
               }
             />
           ))}
@@ -130,6 +149,22 @@ export const Minimap: React.FC<MinimapProps> = ({
               <circle cx={toMap(r.x)} cy={toMap(r.z)} r="3.6" fill={r.color} stroke="#020617" strokeWidth="1" />
             </g>
           ))}
+
+          {/* Active Vehicle Job Target */}
+          {jobTarget && (
+            <g>
+              <circle
+                cx={toMap(jobTarget.x)}
+                cy={toMap(jobTarget.z)}
+                r="6.2"
+                fill="none"
+                stroke={jobTarget.color}
+                strokeWidth="1.4"
+                strokeDasharray="2.5 1.5"
+              />
+              <circle cx={toMap(jobTarget.x)} cy={toMap(jobTarget.z)} r="2.6" fill={jobTarget.color} stroke="#fff" strokeWidth="0.8" />
+            </g>
+          )}
 
           {/* Player Arrow */}
           <g transform={`translate(${toMap(px)}, ${toMap(pz)}) rotate(${(-pHeading * 180) / Math.PI})`}>

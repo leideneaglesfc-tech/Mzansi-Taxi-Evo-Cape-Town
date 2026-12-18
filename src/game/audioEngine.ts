@@ -9,6 +9,7 @@ class TaxiAudioEngine {
   private sirenOsc: OscillatorNode | null = null;
   private sirenGain: GainNode | null = null;
   private radioGain: GainNode | null = null;
+  private voiceGain: GainNode | null = null;
   private rainGain: GainNode | null = null;
   private screechGain: GainNode | null = null;
 
@@ -19,6 +20,12 @@ class TaxiAudioEngine {
   private stepTimer: number | null = null;
   private beatStep = 0;
   private lastVoiceAt = 0;
+  private voiceBufferCache = new Map<string, AudioBuffer>();
+  private voiceSeq = 0;
+  private activeVoiceSource: AudioBufferSourceNode | null = null;
+  private activeVoiceEl: HTMLAudioElement | null = null;
+  private voiceErrorHandler: ((message: string) => void) | null = null;
+  private reportedVoiceError = false;
 
   public init() {
     if (this.initialized) {
@@ -76,6 +83,11 @@ class TaxiAudioEngine {
     this.radioGain = this.ctx.createGain();
     this.radioGain.gain.value = this.radioVolume * 0.45;
     this.radioGain.connect(this.masterGain);
+
+    // Realistic Cape Town Voice bus
+    this.voiceGain = this.ctx.createGain();
+    this.voiceGain.gain.value = 1.0;
+    this.voiceGain.connect(this.masterGain);
 
     // Rain ambience bus (filtered pink/white noise loop)
     const bufferSize = this.ctx.sampleRate * 2;
@@ -353,23 +365,143 @@ class TaxiAudioEngine {
     osc.stop(now + 0.26);
   }
 
-  public speakSlang(text: string) {
-    if (this.muted) return;
-    const now = Date.now();
-    if (now - this.lastVoiceAt < 3800) return;
-    this.lastVoiceAt = now;
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+  public setVoiceErrorHandler(handler: ((message: string) => void) | null) {
+    this.voiceErrorHandler = handler;
+  }
+
+  private stopActiveVoice() {
+    if (this.activeVoiceSource) {
       try {
-        window.speechSynthesis.cancel();
-        const utt = new SpeechSynthesisUtterance(text);
-        utt.rate = 1.08;
-        utt.pitch = 0.95;
-        utt.volume = 0.7;
-        window.speechSynthesis.speak(utt);
+        this.activeVoiceSource.stop();
+        this.activeVoiceSource.disconnect();
       } catch {
-        // Ignore TTS restrictions
+        // Already stopped
       }
+      this.activeVoiceSource = null;
     }
+    if (this.activeVoiceEl) {
+      try {
+        this.activeVoiceEl.pause();
+        this.activeVoiceEl.src = '';
+      } catch {
+        // Ignore cleanup
+      }
+      this.activeVoiceEl = null;
+    }
+    if (this.radioGain && this.ctx) {
+      this.radioGain.gain.setTargetAtTime(this.radioVolume * 0.45, this.ctx.currentTime, 0.12);
+    }
+  }
+
+  private playDecodedVoiceBuffer(buf: AudioBuffer) {
+    if (this.muted || !this.ctx || !this.voiceGain) return;
+    if (this.ctx.state === 'suspended') {
+      void this.ctx.resume();
+    }
+    this.stopActiveVoice();
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(this.voiceGain);
+
+    // Gently duck background radio while Cape Town speaker talks
+    if (this.radioGain) {
+      this.radioGain.gain.setTargetAtTime(this.radioVolume * 0.14, this.ctx.currentTime, 0.08);
+    }
+
+    src.onended = () => {
+      if (this.activeVoiceSource === src) {
+        this.activeVoiceSource = null;
+        if (this.radioGain && this.ctx) {
+          this.radioGain.gain.setTargetAtTime(this.radioVolume * 0.45, this.ctx.currentTime, 0.18);
+        }
+      }
+    };
+
+    this.activeVoiceSource = src;
+    src.start(0);
+  }
+
+  public speakSlang(
+    text: string,
+    role: 'gaardjie' | 'passenger' | 'police' | 'rage' | 'radio' | 'driver' = 'gaardjie'
+  ) {
+    if (this.muted || typeof window === 'undefined') return;
+    const clean = text.trim();
+    if (!clean) return;
+
+    const now = Date.now();
+    if (now - this.lastVoiceAt < 3400) return;
+    this.lastVoiceAt = now;
+
+    const seq = ++this.voiceSeq;
+    const cacheKey = `${role}:${clean}`;
+
+    const cachedBuf = this.voiceBufferCache.get(cacheKey);
+    if (cachedBuf && this.ctx && this.voiceGain) {
+      this.playDecodedVoiceBuffer(cachedBuf);
+      return;
+    }
+
+    void (async () => {
+      try {
+        const res = await fetch('/api/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: clean, role }),
+        });
+
+        const data = (await res.json()) as {
+          audioBase64?: string;
+          mimeType?: string;
+          error?: string;
+        };
+
+        if (!res.ok || !data.audioBase64) {
+          if (!this.reportedVoiceError && data.error) {
+            this.reportedVoiceError = true;
+            this.voiceErrorHandler?.(data.error);
+          }
+          return;
+        }
+
+        if (seq !== this.voiceSeq || this.muted) return;
+
+        const binaryStr = atob(data.audioBase64);
+        const bytes = new Uint8Array(binaryStr.length);
+        for (let i = 0; i < binaryStr.length; i++) {
+          bytes[i] = binaryStr.charCodeAt(i);
+        }
+
+        if (this.ctx && this.voiceGain) {
+          const decoded = await this.ctx.decodeAudioData(bytes.buffer.slice(0));
+          if (this.voiceBufferCache.size >= 80) {
+            const firstKey = this.voiceBufferCache.keys().next().value;
+            if (firstKey) this.voiceBufferCache.delete(firstKey);
+          }
+          this.voiceBufferCache.set(cacheKey, decoded);
+          if (seq !== this.voiceSeq || this.muted) return;
+          this.playDecodedVoiceBuffer(decoded);
+        } else {
+          // Fallback HTMLAudio playback if AudioContext hasn't unlocked yet
+          this.stopActiveVoice();
+          const mime = data.mimeType || 'audio/wav';
+          const blobUrl = URL.createObjectURL(new Blob([bytes], { type: mime }));
+          const audioEl = new Audio(blobUrl);
+          audioEl.volume = 0.85;
+          audioEl.onended = () => URL.revokeObjectURL(blobUrl);
+          audioEl.onerror = () => URL.revokeObjectURL(blobUrl);
+          this.activeVoiceEl = audioEl;
+          await audioEl.play().catch(() => undefined);
+        }
+      } catch (err) {
+        if (!this.reportedVoiceError) {
+          this.reportedVoiceError = true;
+          const msg = err instanceof Error ? err.message : 'Unable to reach Cape Town voice server.';
+          this.voiceErrorHandler?.(msg);
+        }
+      }
+    })();
   }
 
   private startRadioLoop() {

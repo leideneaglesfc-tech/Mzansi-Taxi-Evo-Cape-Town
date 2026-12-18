@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Box,
   Camera,
@@ -10,15 +10,20 @@ import {
   Droplets,
   Fuel,
   Lightbulb,
+  Maximize2,
+  Menu,
+  Minimize2,
   Moon,
   Radio,
   ShieldAlert,
   ShieldCheck,
+  SlidersHorizontal,
   Sun,
   Users,
   Volume2,
   VolumeX,
   Wrench,
+  X,
 } from 'lucide-react';
 import { ControlInputState, SimulatorActions, TaxiCanvas } from './components/TaxiCanvas';
 import { SteeringControls } from './components/SteeringControls';
@@ -31,12 +36,14 @@ import { MultiplayerModal } from './components/MultiplayerModal';
 import { InstallExportModal } from './components/InstallExportModal';
 import { ObjectSpawnerModal } from './components/ObjectSpawnerModal';
 import { audioEngine } from './game/audioEngine';
+import { resolveGraphicsProfile } from './game/graphicsProfile';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import {
   CameraMode,
   ChatMessage,
   CheckpointEncounter,
   ControlScheme,
+  GraphicsQualitySetting,
   HudTelemetry,
   PlacedObject3D,
   RADIO_STATIONS,
@@ -59,12 +66,15 @@ interface SavedProfile {
   ownedTaxiIds: string[];
   upgrades: UpgradeState;
   driverName: string;
+  graphicsQuality: GraphicsQualitySetting;
 }
+
+const FREE_TAXI_IDS = TAXI_MODELS.filter((m) => m.price === 0).map((m) => m.id);
 
 const DEFAULT_PROFILE: SavedProfile = {
   money: 650,
   selectedTaxiId: 'sesfikile-classic',
-  ownedTaxiIds: ['sesfikile-classic'],
+  ownedTaxiIds: Array.from(new Set(['sesfikile-classic', ...FREE_TAXI_IDS])),
   upgrades: {
     engineLevel: 1,
     suspensionLevel: 1,
@@ -73,13 +83,21 @@ const DEFAULT_PROFILE: SavedProfile = {
     customColor: '#f8fafc',
   },
   driverName: `Bra-${Math.floor(100 + Math.random() * 899)}`,
+  graphicsQuality: 'auto',
 };
 
 function loadProfile(): SavedProfile {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return DEFAULT_PROFILE;
-    return { ...DEFAULT_PROFILE, ...JSON.parse(raw) };
+    const parsed = JSON.parse(raw);
+    const mergedOwned = Array.from(new Set([...(parsed.ownedTaxiIds || []), ...FREE_TAXI_IDS]));
+    return {
+      ...DEFAULT_PROFILE,
+      ...parsed,
+      ownedTaxiIds: mergedOwned,
+      graphicsQuality: parsed.graphicsQuality || 'auto',
+    };
   } catch {
     return DEFAULT_PROFILE;
   }
@@ -96,6 +114,7 @@ const CAMERA_LABELS: Record<CameraMode, string> = {
 const CAMERA_ORDER: CameraMode[] = ['chase', 'cockpit', 'hood', 'door', 'overhead'];
 const WEATHER_ORDER: WeatherSetting[] = ['auto', 'sunny', 'drizzle', 'storm'];
 const WIPER_ORDER: WiperMode[] = ['auto', 'slow', 'fast', 'off'];
+const GRAPHICS_ORDER: GraphicsQualitySetting[] = ['auto', 'low', 'medium', 'high'];
 
 export default function App() {
   const [profile, setProfile] = useState<SavedProfile>(loadProfile);
@@ -114,6 +133,9 @@ export default function App() {
   const [engineOn, setEngineOn] = useState(true);
   const [seatbeltOn, setSeatbeltOn] = useState(true);
   const [hudCollapsed, setHudCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [pedalsActive, setPedalsActive] = useState({ gas: false, brake: false, park: false });
 
   const [garageOpen, setGarageOpen] = useState(false);
   const [radioOpen, setRadioOpen] = useState(false);
@@ -152,6 +174,15 @@ export default function App() {
     collisionStrikes: 0,
     slipAngleDeg: 0,
     isAirborne: false,
+    vehicleKind: 'taxi',
+    vehicleLabel: "Toyota Hiace Ses'fikile 2.7i",
+    onFoot: false,
+    nearbyVehicleLabel: null,
+    nearbyVehicleJobHint: null,
+    activeJobTitle: 'Commuter Shuttle',
+    activeJobObjective: 'Stop by waving commuters along curbs',
+    activeJobProgress: '2/15 Pax',
+    sirenActive: false,
   });
 
   const [minimapData, setMinimapData] = useState<{
@@ -160,12 +191,14 @@ export default function App() {
     pHeading: number;
     traffic: { x: number; z: number; type: string }[];
     peds: { x: number; z: number; waving: boolean }[];
+    jobTarget?: { x: number; z: number; color: string; label: string } | null;
   }>({
-    px: -254,
-    pz: -210,
+    px: -450,
+    pz: -435,
     pHeading: 0,
     traffic: [],
     peds: [],
+    jobTarget: null,
   });
 
   const [toasts, setToasts] = useState<VoiceToast[]>([]);
@@ -186,6 +219,18 @@ export default function App() {
     handbrake: false,
   });
   const actionsRef = useRef<SimulatorActions | null>(null);
+
+  const [viewportMetrics, setViewportMetrics] = useState<{
+    isPortrait: boolean;
+    stageHeight: number;
+  }>(() => {
+    if (typeof window === 'undefined') return { isPortrait: false, stageHeight: 720 };
+    const isPortrait = window.innerHeight > window.innerWidth;
+    return {
+      isPortrait,
+      stageHeight: isPortrait ? window.innerWidth : window.innerHeight,
+    };
+  });
 
   const { isInstallable, install } = usePWAInstall();
 
@@ -208,6 +253,13 @@ export default function App() {
     },
     []
   );
+
+  useEffect(() => {
+    audioEngine.setVoiceErrorHandler((msg) => {
+      addVoiceToast('Voice Audio', msg, 'radio');
+    });
+    return () => audioEngine.setVoiceErrorHandler(null);
+  }, [addVoiceToast]);
 
   // WebSocket Multiplayer Connection
   useEffect(() => {
@@ -302,8 +354,75 @@ export default function App() {
       }
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    const tryLockLandscape = () => {
+      const orientationApi = window.screen?.orientation as
+        | (ScreenOrientation & { lock?: (orientation: string) => Promise<void> })
+        | undefined;
+      orientationApi?.lock?.('landscape').catch(() => undefined);
+    };
+
+    const syncViewportMetrics = () => {
+      const isPortrait = window.innerHeight > window.innerWidth;
+      setViewportMetrics({
+        isPortrait,
+        stageHeight: isPortrait ? window.innerWidth : window.innerHeight,
+      });
+    };
+
+    const onFsChange = () => {
+      const active = Boolean(document.fullscreenElement);
+      setIsFullscreen(active);
+      if (active) tryLockLandscape();
+      syncViewportMetrics();
+    };
+
+    // Attempt native landscape lock immediately on startup (succeeds in PWAs / WebViews / Android)
+    tryLockLandscape();
+    syncViewportMetrics();
+
+    // On touch devices starting in portrait, enter fullscreen + lock hardware landscape on first tap
+    const isTouchDevice =
+      typeof navigator !== 'undefined' &&
+      (navigator.maxTouchPoints > 0 || window.matchMedia?.('(pointer: coarse)').matches);
+    const onFirstTouchInPortrait = () => {
+      if (isTouchDevice && window.innerHeight > window.innerWidth && !document.fullscreenElement) {
+        document.documentElement
+          .requestFullscreen?.()
+          .then(() => tryLockLandscape())
+          .catch(() => tryLockLandscape());
+      } else {
+        tryLockLandscape();
+      }
+      window.removeEventListener('pointerdown', onFirstTouchInPortrait);
+    };
+    window.addEventListener('pointerdown', onFirstTouchInPortrait, { passive: true });
+    window.addEventListener('resize', syncViewportMetrics);
+    window.addEventListener('orientationchange', syncViewportMetrics);
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('pointerdown', onFirstTouchInPortrait);
+      window.removeEventListener('resize', syncViewportMetrics);
+      window.removeEventListener('orientationchange', syncViewportMetrics);
+      document.removeEventListener('fullscreenchange', onFsChange);
+    };
   }, []);
+
+  const toggleFullscreen = () => {
+    if (!document.fullscreenElement) {
+      document.documentElement
+        .requestFullscreen?.()
+        .then(() => {
+          const orientationApi = window.screen?.orientation as
+            | (ScreenOrientation & { lock?: (orientation: string) => Promise<void> })
+            | undefined;
+          orientationApi?.lock?.('landscape').catch(() => undefined);
+        })
+        .catch(() => undefined);
+    } else {
+      document.exitFullscreen?.().catch(() => undefined);
+    }
+  };
 
   const handleEarnMoney = useCallback((amount: number) => {
     setProfile((prev) => ({ ...prev, money: prev.money + amount }));
@@ -410,13 +529,29 @@ export default function App() {
 
   const gearLabel = telemetry.gear === -1 ? 'R' : telemetry.gear === 0 ? 'N' : String(telemetry.gear);
   const currentStation = RADIO_STATIONS.find((s) => s.id === station);
+  const resolvedGfx = resolveGraphicsProfile(profile.graphicsQuality);
+  const gfxTierLabel = resolvedGfx.tier.charAt(0).toUpperCase() + resolvedGfx.tier.slice(1);
+  const gfxBadgeText =
+    profile.graphicsQuality === 'auto' ? `Auto (${gfxTierLabel})` : gfxTierLabel;
+  const cycleGraphicsQuality = () => {
+    setProfile((prev) => {
+      const next =
+        GRAPHICS_ORDER[(GRAPHICS_ORDER.indexOf(prev.graphicsQuality) + 1) % GRAPHICS_ORDER.length];
+      return { ...prev, graphicsQuality: next };
+    });
+  };
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-slate-950">
+    <div
+      className={`landscape-stage select-none ${
+        viewportMetrics.isPortrait ? 'landscape-stage--rotated' : ''
+      }`}
+    >
       {/* Dedicated Isolated 3D WebGL Canvas */}
       <TaxiCanvas
         taxiId={profile.selectedTaxiId}
         upgrades={profile.upgrades}
+        graphicsQuality={profile.graphicsQuality}
         cameraMode={cameraMode}
         transmission={transmission}
         peakHour={peakHour}
@@ -468,41 +603,83 @@ export default function App() {
       )}
 
       {/* Semantic HUD Overlay */}
-      <div className="absolute inset-0 z-10 pointer-events-none flex flex-col justify-between p-3 sm:p-4">
+      <div
+        className="absolute inset-0 z-10 pointer-events-none flex flex-col justify-between safe-hud-padding p-2 sm:p-4"
+        onContextMenu={(e) => e.preventDefault()}
+      >
         {/* TOP BAR */}
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex items-start justify-between gap-2 sm:gap-3">
           {/* Top-Left District & Route Strip */}
-          <div className="bg-slate-950/88 border border-white/15 rounded-xl px-3.5 py-2.5 pointer-events-auto shadow-lg max-w-md">
-            <div className="flex items-center gap-2 text-xs text-slate-400">
-              <span className="font-display font-bold text-amber-400 text-sm">Mzansi Taxi Evo</span>
-              <span>·</span>
-              <span className="text-slate-200 truncate">{telemetry.currentArea}</span>
-            </div>
-            <div className="mt-1.5 flex flex-wrap items-center gap-3 text-xs font-mono-tabular">
-              <span className="text-emerald-400 font-bold text-sm">R {profile.money.toLocaleString()}</span>
-              <span className="text-slate-500">·</span>
-              <span className="text-slate-200">
-                Pax {telemetry.passengers}/{telemetry.maxPassengers}
-              </span>
-              <span className="text-slate-500">·</span>
-              <span className={telemetry.fuel < 20 ? 'text-red-400 font-bold' : 'text-sky-300'}>
-                Fuel {telemetry.fuel}%
-              </span>
-              <span className="text-slate-500">·</span>
-              <span className={telemetry.health < 45 ? 'text-amber-400' : 'text-slate-300'}>
-                Shocks {telemetry.health}%
-              </span>
-            </div>
-            <div className="mt-1 text-[11px] text-slate-400 flex items-center gap-2">
-              <span>Nearest Rank: {telemetry.nearestRankName} ({telemetry.nearestRankDist}m)</span>
-              {telemetry.policeChaseActive && (
-                <span className="text-red-400 font-bold flex items-center gap-1">
-                  <ShieldAlert className="w-3.5 h-3.5" /> SAPS PURSUIT
+          <div className="flex flex-col gap-1.5 items-start max-w-[218px] sm:max-w-md">
+            <div className="bg-slate-950/88 border border-white/15 rounded-xl px-2.5 py-2 sm:px-3.5 sm:py-2.5 pointer-events-auto shadow-lg w-full">
+              <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-slate-400">
+                <span className="font-display font-bold text-amber-400 text-xs sm:text-sm whitespace-nowrap">
+                  Mzansi Taxi
                 </span>
-              )}
-              {telemetry.roadRageLevel > 25 && (
-                <span className="text-orange-400 font-semibold">Road Rage {telemetry.roadRageLevel}%</span>
-              )}
+                <span>·</span>
+                <span className="text-slate-200 truncate">{telemetry.currentArea}</span>
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] sm:text-xs font-mono-tabular">
+                <span className="text-emerald-400 font-bold sm:text-sm">R {profile.money.toLocaleString()}</span>
+                <span className="text-slate-500">·</span>
+                <span className="text-slate-200">
+                  Pax {telemetry.passengers}/{telemetry.maxPassengers}
+                </span>
+                <span className="text-slate-500">·</span>
+                <span className={telemetry.fuel < 20 ? 'text-red-400 font-bold' : 'text-sky-300'}>
+                  Fuel {telemetry.fuel}%
+                </span>
+                <span className="hidden sm:inline text-slate-500">·</span>
+                <span className={`hidden sm:inline ${telemetry.health < 45 ? 'text-amber-400' : 'text-slate-300'}`}>
+                  Shocks {telemetry.health}%
+                </span>
+              </div>
+              <div className="mt-0.5 text-[10px] sm:text-[11px] text-slate-400 flex items-center gap-2 truncate">
+                <span className="truncate">Rank: {telemetry.nearestRankName} ({telemetry.nearestRankDist}m)</span>
+                {telemetry.policeChaseActive && (
+                  <span className="text-red-400 font-bold flex items-center gap-1 shrink-0">
+                    <ShieldAlert className="w-3 h-3" /> SAPS
+                  </span>
+                )}
+              </div>
+              <div className="mt-1.5 pt-1.5 border-t border-white/10 text-[10px] sm:text-[11px] leading-snug">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-amber-300 truncate">{telemetry.vehicleLabel}</span>
+                  <span className="text-emerald-300 font-mono-tabular shrink-0">{telemetry.activeJobProgress}</span>
+                </div>
+                <div className="text-slate-300 truncate mt-0.5">{telemetry.activeJobObjective}</div>
+              </div>
+            </div>
+
+            {/* Android Quick Drawer + Fullscreen Strip */}
+            <div className="flex lg:hidden items-center gap-1.5 pointer-events-auto">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen((v) => !v)}
+                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-slate-950/90 border border-white/15 text-xs font-semibold text-white flex items-center gap-1.5 shadow-lg active:bg-slate-800"
+              >
+                {mobileMenuOpen ? <X className="w-4 h-4 text-amber-400" /> : <Menu className="w-4 h-4 text-amber-400" />}
+                Menu
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setCameraMode((prev) => CAMERA_ORDER[(CAMERA_ORDER.indexOf(prev) + 1) % CAMERA_ORDER.length])
+                }
+                className="min-h-[40px] px-2.5 py-1.5 rounded-xl bg-slate-950/90 border border-white/15 text-xs font-medium text-sky-300 flex items-center gap-1 shadow-lg active:bg-slate-800"
+              >
+                <Camera className="w-3.5 h-3.5" />
+                <span className="hidden xs:inline">{CAMERA_LABELS[cameraMode].split(' ')[0]}</span>
+              </button>
+              <button
+                type="button"
+                onClick={toggleFullscreen}
+                className="min-h-[40px] min-w-[40px] px-2 rounded-xl bg-slate-950/90 border border-white/15 text-slate-200 flex items-center justify-center shadow-lg active:bg-slate-800"
+                title="Toggle Fullscreen"
+                aria-label="Toggle Fullscreen"
+              >
+                {isFullscreen ? <Minimize2 className="w-4 h-4 text-amber-400" /> : <Maximize2 className="w-4 h-4" />}
+              </button>
             </div>
           </div>
 
@@ -585,6 +762,18 @@ export default function App() {
             </button>
             <button
               type="button"
+              onClick={cycleGraphicsQuality}
+              title="Cycle 3D Graphics Quality (Low preset recommended for Samsung A05s / budget phones)"
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                resolvedGfx.tier === 'low'
+                  ? 'bg-emerald-500/20 text-emerald-300'
+                  : 'bg-slate-900 hover:bg-slate-800 text-slate-200'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 text-amber-400" /> Gfx: {gfxBadgeText}
+            </button>
+            <button
+              type="button"
               onClick={() => (isInstallable ? void install() : setInstallOpen(true))}
               className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
@@ -602,31 +791,208 @@ export default function App() {
               peds={minimapData.peds}
               remotePlayers={remotePlayersList}
               collisionStrikes={telemetry.collisionStrikes}
+              jobTarget={minimapData.jobTarget}
               onSelectRank={(rx, rz, name) => {
                 actionsRef.current?.teleportToRank(rx, rz);
                 addVoiceToast('Dispatch', `Jumped to ${name} Rank`, 'radio');
               }}
             />
-            <div className="hidden sm:block">
-              <TachometerDial
-                speedKmh={telemetry.speedKmh}
-                rpm={telemetry.rpm}
-                gearLabel={gearLabel}
-                fuel={telemetry.fuel}
-                engineOn={engineOn}
-                sportMode={sportMode}
-                slipAngleDeg={telemetry.slipAngleDeg}
-                onToggleEngine={() => {
+            {viewportMetrics.stageHeight >= 470 && (
+              <div className="hidden md:block">
+                <TachometerDial
+                  speedKmh={telemetry.speedKmh}
+                  rpm={telemetry.rpm}
+                  gearLabel={gearLabel}
+                  fuel={telemetry.fuel}
+                  engineOn={engineOn}
+                  sportMode={sportMode}
+                  slipAngleDeg={telemetry.slipAngleDeg}
+                  onToggleEngine={() => {
+                    setEngineOn((prev) => {
+                      if (!prev) audioEngine.playStarterCrank();
+                      return !prev;
+                    });
+                  }}
+                  onToggleSport={() => setSportMode((v) => !v)}
+                />
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* ANDROID / MOBILE QUICK ACTION SHEET */}
+        {mobileMenuOpen && (
+          <div className="lg:hidden pointer-events-auto mx-auto w-full max-w-md bg-slate-950/95 border border-white/15 rounded-2xl p-3 shadow-2xl">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-xs font-display font-bold text-amber-400">Cab &amp; Simulator Controls</span>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                className="min-h-[36px] min-w-[36px] rounded-lg bg-slate-900 text-slate-300 flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-3 gap-2 text-xs font-medium">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setGarageOpen(true);
+                }}
+                className="min-h-[44px] px-2 rounded-xl bg-slate-900 text-amber-300 flex items-center justify-center gap-1.5"
+              >
+                <Wrench className="w-3.5 h-3.5" /> Garage
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setRadioOpen(true);
+                }}
+                className="min-h-[44px] px-2 rounded-xl bg-slate-900 text-sky-300 flex items-center justify-center gap-1.5"
+              >
+                <Radio className="w-3.5 h-3.5" /> Radio
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setMultiplayerOpen(true);
+                }}
+                className="min-h-[44px] px-2 rounded-xl bg-slate-900 text-emerald-300 flex items-center justify-center gap-1.5"
+              >
+                <Users className="w-3.5 h-3.5" /> Online ({remotePlayersList.length + 1})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setObjectsOpen(true);
+                }}
+                className="min-h-[44px] px-2 rounded-xl bg-slate-900 text-emerald-300 flex items-center justify-center gap-1.5"
+              >
+                <Box className="w-3.5 h-3.5" /> 3D Props
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setWeatherSetting((prev) => WEATHER_ORDER[(WEATHER_ORDER.indexOf(prev) + 1) % WEATHER_ORDER.length])
+                }
+                className="min-h-[44px] px-2 rounded-xl bg-slate-900 text-sky-200 flex items-center justify-center gap-1.5"
+              >
+                <CloudRain className="w-3.5 h-3.5" />
+                {telemetry.activeWeather === 'storm' ? 'Storm' : telemetry.activeWeather === 'drizzle' ? 'Rain' : 'Sunny'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setTimeOfDay((t) => (t === 'dusk' ? 'day' : 'dusk'))}
+                className="min-h-[44px] px-2 rounded-xl bg-slate-900 text-purple-200 flex items-center justify-center gap-1.5"
+              >
+                {timeOfDay === 'dusk' ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
+                {timeOfDay === 'dusk' ? 'Dusk' : 'Day'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setTransmission((t) => (t === 'manual' ? 'auto' : 'manual'))}
+                className={`min-h-[44px] px-2 rounded-xl flex items-center justify-center ${
+                  transmission === 'auto' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-900 text-amber-300'
+                }`}
+              >
+                {transmission === 'auto' ? 'Auto Gear' : 'Manual'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSportMode((s) => !s)}
+                className={`min-h-[44px] px-2 rounded-xl font-bold flex items-center justify-center ${
+                  sportMode ? 'bg-red-500/25 text-red-200' : 'bg-slate-900 text-slate-300'
+                }`}
+              >
+                {sportMode ? 'SPORT ON' : 'SPORT'}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
                   setEngineOn((prev) => {
                     if (!prev) audioEngine.playStarterCrank();
                     return !prev;
-                  });
+                  })
+                }
+                className={`min-h-[44px] px-2 rounded-xl flex items-center justify-center ${
+                  engineOn ? 'bg-emerald-500/20 text-emerald-300' : 'bg-red-950/70 text-red-300'
+                }`}
+              >
+                {engineOn ? 'Engine On' : 'Start Engine'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setWiperMode((prev) => WIPER_ORDER[(WIPER_ORDER.indexOf(prev) + 1) % WIPER_ORDER.length])}
+                className="min-h-[44px] px-2 rounded-xl bg-slate-900 text-sky-200 flex items-center justify-center gap-1"
+              >
+                <Droplets className="w-3.5 h-3.5" /> Wiper: {wiperMode}
+              </button>
+              <button
+                type="button"
+                onClick={() => setHeadlightsOn((v) => !v)}
+                className="min-h-[44px] px-2 rounded-xl bg-slate-900 text-yellow-200 flex items-center justify-center gap-1"
+              >
+                <Lightbulb className="w-3.5 h-3.5" /> {headlightsOn ? 'Lights On' : 'Lights Off'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSeatbeltOn((b) => !b)}
+                className={`min-h-[44px] px-2 rounded-xl flex items-center justify-center gap-1 ${
+                  seatbeltOn ? 'bg-emerald-500/20 text-emerald-300' : 'bg-red-500/20 text-red-300'
+                }`}
+              >
+                <ShieldCheck className="w-3.5 h-3.5" /> {seatbeltOn ? 'Belt On' : 'No Belt'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  audioEngine.init();
+                  const next = !muted;
+                  setMuted(next);
+                  audioEngine.setMuted(next);
                 }}
-                onToggleSport={() => setSportMode((v) => !v)}
-              />
+                className="min-h-[44px] px-2 rounded-xl bg-slate-900 text-slate-200 flex items-center justify-center gap-1"
+              >
+                {muted ? <VolumeX className="w-3.5 h-3.5 text-red-400" /> : <Volume2 className="w-3.5 h-3.5 text-emerald-400" />}
+                {muted ? 'Muted' : 'Sound'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPeakHour((p) => !p)}
+                className="min-h-[44px] px-2 rounded-xl bg-slate-900 text-amber-300 flex items-center justify-center"
+              >
+                {peakHour ? 'Peak Hour' : 'Off-Peak'}
+              </button>
+              <button
+                type="button"
+                onClick={cycleGraphicsQuality}
+                className={`min-h-[44px] px-2 rounded-xl flex items-center justify-center gap-1 ${
+                  resolvedGfx.tier === 'low'
+                    ? 'bg-emerald-500/20 text-emerald-300'
+                    : 'bg-slate-900 text-slate-200'
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 text-amber-400" />
+                <span className="truncate">Gfx: {gfxBadgeText}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  if (isInstallable) void install();
+                  else setInstallOpen(true);
+                }}
+                className="min-h-[44px] px-2 rounded-xl bg-amber-500 text-slate-950 font-bold flex items-center justify-center gap-1"
+              >
+                <Download className="w-3.5 h-3.5" /> APK
+              </button>
             </div>
           </div>
-        </div>
+        )}
 
         {/* CENTER-TOP SUBTITLE / VOICE LINE FEED */}
         <div className="flex flex-col items-center gap-1.5 my-auto pointer-events-none">
@@ -652,17 +1018,33 @@ export default function App() {
             </div>
           ))}
 
+          {telemetry.onFoot && telemetry.nearbyVehicleLabel && (
+            <button
+              type="button"
+              onClick={() => {
+                navigator.vibrate?.(14);
+                actionsRef.current?.toggleEnterExitVehicle();
+              }}
+              className="pointer-events-auto mt-2 px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs flex flex-col items-center shadow-2xl border border-white/40"
+            >
+              <span>Enter {telemetry.nearbyVehicleLabel} (G)</span>
+              {telemetry.nearbyVehicleJobHint && (
+                <span className="text-[10px] font-semibold text-slate-900">{telemetry.nearbyVehicleJobHint}</span>
+              )}
+            </button>
+          )}
+
           {telemetry.isAtPetrolStation && (
             <button
               type="button"
               onClick={() => actionsRef.current?.refuel()}
               className="pointer-events-auto mt-2 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center gap-2 shadow-xl"
             >
-              <Fuel className="w-4 h-4" /> Refuel Ses&apos;fikile Tank (R24.50/L)
+              <Fuel className="w-4 h-4" /> Refuel Vehicle Tank (R24.50/L)
             </button>
           )}
 
-          {(telemetry.collisionStrikes >= 4 || telemetry.health < 55) && (
+          {(telemetry.collisionStrikes >= 4 || telemetry.health < 55) && !telemetry.onFoot && (
             <button
               type="button"
               onClick={() => actionsRef.current?.repairVehicle()}
@@ -674,28 +1056,120 @@ export default function App() {
         </div>
 
         {/* BOTTOM CONTROL DOCK */}
-        <div className="flex flex-col items-center gap-2">
+        <div className="flex flex-col items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={() => setHudCollapsed((v) => !v)}
-            className="pointer-events-auto px-3 py-1 rounded-t-lg bg-slate-950/90 border border-b-0 border-white/15 text-[11px] text-slate-300 hover:text-white flex items-center gap-1"
+            className="pointer-events-auto min-h-[34px] px-3 py-1 rounded-t-lg bg-slate-950/90 border border-b-0 border-white/15 text-[11px] text-slate-300 hover:text-white flex items-center gap-1"
           >
             {hudCollapsed ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            {hudCollapsed ? 'Show Controls (Z)' : 'Hide Controls (Z)'}
+            {hudCollapsed ? 'Show Controls' : 'Hide Controls'}
           </button>
 
           {!hudCollapsed && (
-            <div className="w-full flex items-end justify-between gap-3">
-              {/* Left: Steering Wheel or Arrow Buttons */}
+            <div className="w-full flex items-end justify-between gap-2 sm:gap-3">
+              {/* Left: Steering Wheel, Arrows, or Tilt */}
               <SteeringControls
                 scheme={controlScheme}
                 visualSteerAngle={telemetry.steeringAngle}
                 controlInputRef={controlInputRef}
-                onToggleScheme={() => setControlScheme((s) => (s === 'wheel' ? 'arrows' : 'wheel'))}
+                isCssRotated={viewportMetrics.isPortrait}
+                onToggleScheme={() =>
+                  setControlScheme((s) => (s === 'wheel' ? 'arrows' : s === 'arrows' ? 'tilt' : 'wheel'))
+                }
               />
 
-              {/* Center: Speedometer, RPM, Manual Gear Shifter, Camera, Horn, Door */}
-              <div className="bg-slate-950/90 border border-white/15 rounded-2xl px-4 py-3 pointer-events-auto shadow-2xl flex flex-col items-center gap-2 max-w-xl">
+              {/* Compact Mobile Speed + Gear + Hoot/Door Cluster (prevents horizontal squeeze on 360px phones) */}
+              <div className="flex lg:hidden flex-col items-center gap-1.5 pointer-events-auto mb-1">
+                <div className="bg-slate-950/90 border border-white/15 rounded-xl px-2.5 py-1.5 flex items-center gap-2 shadow-xl">
+                  <div className="text-center leading-none">
+                    <div className="font-display font-bold text-xl text-white font-mono-tabular">
+                      {telemetry.speedKmh}
+                    </div>
+                    <div className="text-[9px] text-slate-400">KM/H</div>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {transmission === 'manual' && (
+                      <button
+                        type="button"
+                        onClick={() => actionsRef.current?.shiftDown()}
+                        className="w-8 h-8 rounded-lg bg-slate-800 active:bg-slate-700 text-white font-bold text-sm"
+                      >
+                        -
+                      </button>
+                    )}
+                    <div className="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-400/60 flex items-center justify-center font-display font-bold text-sm text-amber-400">
+                      {gearLabel}
+                    </div>
+                    {transmission === 'manual' && (
+                      <button
+                        type="button"
+                        onClick={() => actionsRef.current?.shiftUp()}
+                        className="w-8 h-8 rounded-lg bg-slate-800 active:bg-slate-700 text-white font-bold text-sm"
+                      >
+                        +
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.vibrate?.(16);
+                      actionsRef.current?.honk();
+                    }}
+                    className={`min-h-[42px] px-2.5 rounded-xl text-xs font-bold shadow-lg ${
+                      telemetry.sirenActive
+                        ? 'bg-red-500 text-white'
+                        : 'bg-amber-500 active:bg-amber-400 text-slate-950'
+                    }`}
+                  >
+                    {telemetry.vehicleKind === 'security'
+                      ? telemetry.sirenActive
+                        ? 'Strobe ON'
+                        : 'Strobe'
+                      : telemetry.vehicleKind === 'saps' ||
+                          telemetry.vehicleKind === 'metro' ||
+                          telemetry.vehicleKind === 'ambulance'
+                        ? telemetry.sirenActive
+                          ? 'Siren ON'
+                          : 'Siren'
+                        : 'Hoot'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.vibrate?.(10);
+                      actionsRef.current?.toggleDoorPickup();
+                    }}
+                    className={`min-h-[42px] px-2.5 rounded-xl border text-xs font-semibold shadow-lg ${
+                      telemetry.doorOpen
+                        ? 'bg-emerald-500 border-emerald-300 text-slate-950 font-bold'
+                        : 'bg-slate-900/92 border-white/15 text-slate-200'
+                    }`}
+                  >
+                    Door
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.vibrate?.(14);
+                      actionsRef.current?.toggleEnterExitVehicle();
+                    }}
+                    className={`min-h-[42px] px-2.5 rounded-xl border text-xs font-bold shadow-lg ${
+                      telemetry.onFoot
+                        ? 'bg-sky-500 border-sky-300 text-slate-950'
+                        : 'bg-slate-900/92 border-white/15 text-sky-300'
+                    }`}
+                  >
+                    {telemetry.onFoot ? 'Enter' : 'Exit'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Desktop Center: Speedometer, RPM, Gear Shifter, Camera, Horn, Door */}
+              <div className="hidden lg:flex bg-slate-950/90 border border-white/15 rounded-2xl px-4 py-3 pointer-events-auto shadow-2xl flex-col items-center gap-2 max-w-xl">
                 <div className="flex items-center gap-5">
                   <div className="text-center">
                     <div className="font-display font-bold text-3xl text-white font-mono-tabular leading-none">
@@ -705,7 +1179,7 @@ export default function App() {
                   </div>
 
                   {/* RPM Bar */}
-                  <div className="w-28 sm:w-36">
+                  <div className="w-36">
                     <div className="flex justify-between text-[10px] text-slate-400 font-mono-tabular mb-1">
                       <span>RPM</span>
                       <span>{telemetry.rpm}</span>
@@ -770,9 +1244,23 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => actionsRef.current?.honk()}
-                    className="px-2.5 py-1 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-bold whitespace-nowrap"
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold whitespace-nowrap ${
+                      telemetry.sirenActive
+                        ? 'bg-red-500 hover:bg-red-400 text-white'
+                        : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                    }`}
                   >
-                    Hoot (H)
+                    {telemetry.vehicleKind === 'security'
+                      ? telemetry.sirenActive
+                        ? 'Strobe ON (H)'
+                        : 'Strobe (H)'
+                      : telemetry.vehicleKind === 'saps' ||
+                          telemetry.vehicleKind === 'metro' ||
+                          telemetry.vehicleKind === 'ambulance'
+                        ? telemetry.sirenActive
+                          ? 'Siren ON (H)'
+                          : 'Siren (H)'
+                        : 'Hoot (H)'}
                   </button>
                   <button
                     type="button"
@@ -782,6 +1270,18 @@ export default function App() {
                     }`}
                   >
                     Door (F)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => actionsRef.current?.toggleEnterExitVehicle()}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold whitespace-nowrap ${
+                      telemetry.onFoot
+                        ? 'bg-sky-500 hover:bg-sky-400 text-slate-950'
+                        : 'bg-slate-900 hover:bg-slate-800 text-sky-300'
+                    }`}
+                    title="Step out of or enter any vehicle (G)"
+                  >
+                    {telemetry.onFoot ? 'Enter Vehicle (G)' : 'Exit Vehicle (G)'}
                   </button>
                   <button
                     type="button"
@@ -815,6 +1315,14 @@ export default function App() {
                   </button>
                   <button
                     type="button"
+                    onClick={toggleFullscreen}
+                    className="p-1.5 rounded-md bg-slate-900 hover:bg-slate-800 text-slate-200"
+                    title="Fullscreen"
+                  >
+                    {isFullscreen ? <Minimize2 className="w-3.5 h-3.5 text-amber-400" /> : <Maximize2 className="w-3.5 h-3.5" />}
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => {
                       audioEngine.init();
                       const next = !muted;
@@ -826,107 +1334,95 @@ export default function App() {
                   >
                     {muted ? <VolumeX className="w-3.5 h-3.5 text-red-400" /> : <Volume2 className="w-3.5 h-3.5 text-emerald-400" />}
                   </button>
-                  {/* Compact mobile triggers for Garage / Radio / Online */}
-                  <button
-                    type="button"
-                    onClick={() => setGarageOpen(true)}
-                    className="lg:hidden px-2 py-1 rounded-md bg-slate-900 text-[11px] text-amber-400"
-                  >
-                    Garage
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRadioOpen(true)}
-                    className="lg:hidden px-2 py-1 rounded-md bg-slate-900 text-[11px] text-sky-400"
-                  >
-                    Radio
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setMultiplayerOpen(true)}
-                    className="lg:hidden px-2 py-1 rounded-md bg-slate-900 text-[11px] text-emerald-400"
-                  >
-                    Online
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setObjectsOpen(true)}
-                    className="lg:hidden px-2 py-1 rounded-md bg-slate-900 text-[11px] text-amber-300"
-                  >
-                    3D Props
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setWeatherSetting((prev) => WEATHER_ORDER[(WEATHER_ORDER.indexOf(prev) + 1) % WEATHER_ORDER.length])}
-                    className="lg:hidden px-2 py-1 rounded-md bg-slate-900 text-[11px] text-sky-300"
-                  >
-                    {telemetry.activeWeather === 'storm' ? 'Storm' : telemetry.activeWeather === 'drizzle' ? 'Rain' : 'Sunny'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTimeOfDay((t) => (t === 'dusk' ? 'day' : 'dusk'))}
-                    className="lg:hidden px-2 py-1 rounded-md bg-slate-900 text-[11px] text-purple-300"
-                  >
-                    {timeOfDay === 'dusk' ? 'Dusk' : 'Day'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSportMode((s) => !s)}
-                    className={`sm:hidden px-2 py-1 rounded-md text-[11px] font-bold ${
-                      sportMode ? 'bg-red-500/25 text-red-200' : 'bg-slate-900 text-slate-300'
-                    }`}
-                  >
-                    SPORT
-                  </button>
                 </div>
               </div>
 
-              {/* Right: Gas, Brake & Handbrake Pedals */}
-              <div className="flex items-end gap-2 pointer-events-auto">
+              {/* Right: Multi-Touch Captured Gas, Brake & Handbrake Pedals */}
+              <div className="flex items-end gap-1.5 sm:gap-2 pointer-events-auto touch-none">
                 <button
                   type="button"
-                  onPointerDown={() => {
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    e.currentTarget.setPointerCapture(e.pointerId);
                     controlInputRef.current.handbrake = true;
+                    setPedalsActive((p) => ({ ...p, park: true }));
+                    navigator.vibrate?.(10);
                   }}
                   onPointerUp={() => {
                     controlInputRef.current.handbrake = false;
+                    setPedalsActive((p) => ({ ...p, park: false }));
                   }}
-                  onPointerLeave={() => {
+                  onPointerCancel={() => {
                     controlInputRef.current.handbrake = false;
+                    setPedalsActive((p) => ({ ...p, park: false }));
                   }}
-                  className="w-12 h-16 rounded-xl bg-slate-900/90 border border-white/15 active:bg-amber-500 active:text-slate-950 text-[11px] font-display font-bold text-amber-300 shadow-lg"
+                  onLostPointerCapture={() => {
+                    controlInputRef.current.handbrake = false;
+                    setPedalsActive((p) => ({ ...p, park: false }));
+                  }}
+                  className={`w-12 h-16 sm:w-14 sm:h-18 rounded-xl border text-[11px] font-display font-bold shadow-lg touch-none transition-transform ${
+                    pedalsActive.park
+                      ? 'bg-amber-500 border-amber-300 text-slate-950 scale-95'
+                      : 'bg-slate-900/92 border-white/15 text-amber-300'
+                  }`}
                 >
                   PARK
                 </button>
                 <button
                   type="button"
-                  onPointerDown={() => {
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    e.currentTarget.setPointerCapture(e.pointerId);
                     audioEngine.init();
                     controlInputRef.current.brake = 1;
+                    setPedalsActive((p) => ({ ...p, brake: true }));
                   }}
                   onPointerUp={() => {
                     controlInputRef.current.brake = 0;
+                    setPedalsActive((p) => ({ ...p, brake: false }));
                   }}
-                  onPointerLeave={() => {
+                  onPointerCancel={() => {
                     controlInputRef.current.brake = 0;
+                    setPedalsActive((p) => ({ ...p, brake: false }));
                   }}
-                  className="w-14 h-20 rounded-xl bg-red-950/90 border border-red-400/30 active:bg-red-500 text-xs font-display font-bold text-red-200 shadow-lg"
+                  onLostPointerCapture={() => {
+                    controlInputRef.current.brake = 0;
+                    setPedalsActive((p) => ({ ...p, brake: false }));
+                  }}
+                  className={`w-14 h-22 sm:w-16 sm:h-24 rounded-xl border text-xs font-display font-bold shadow-lg touch-none transition-transform ${
+                    pedalsActive.brake
+                      ? 'bg-red-500 border-red-300 text-white scale-95'
+                      : 'bg-red-950/92 border-red-400/35 text-red-200'
+                  }`}
                 >
                   BRAKE
                 </button>
                 <button
                   type="button"
-                  onPointerDown={() => {
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    e.currentTarget.setPointerCapture(e.pointerId);
                     audioEngine.init();
                     controlInputRef.current.throttle = 1;
+                    setPedalsActive((p) => ({ ...p, gas: true }));
                   }}
                   onPointerUp={() => {
                     controlInputRef.current.throttle = 0;
+                    setPedalsActive((p) => ({ ...p, gas: false }));
                   }}
-                  onPointerLeave={() => {
+                  onPointerCancel={() => {
                     controlInputRef.current.throttle = 0;
+                    setPedalsActive((p) => ({ ...p, gas: false }));
                   }}
-                  className="w-16 h-28 rounded-xl bg-emerald-950/90 border border-emerald-400/40 active:bg-emerald-500 active:text-slate-950 text-xs font-display font-bold text-emerald-200 shadow-lg"
+                  onLostPointerCapture={() => {
+                    controlInputRef.current.throttle = 0;
+                    setPedalsActive((p) => ({ ...p, gas: false }));
+                  }}
+                  className={`w-16 h-28 sm:w-18 sm:h-32 rounded-xl border text-xs font-display font-bold shadow-lg touch-none transition-transform ${
+                    pedalsActive.gas
+                      ? 'bg-emerald-500 border-emerald-300 text-slate-950 scale-95'
+                      : 'bg-emerald-950/92 border-emerald-400/45 text-emerald-200'
+                  }`}
                 >
                   GAS
                 </button>

@@ -1,12 +1,72 @@
+import 'dotenv/config';
 import express from 'express';
 import http from 'http';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { WebSocketServer, WebSocket } from 'ws';
+import { GoogleGenAI } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+// Dedicated v1beta audio client for gemini-3.8-flash-tts Voice Design
+const audioAi = new GoogleGenAI({
+  apiKey: process.env.GEMINI_API_KEY,
+  apiVersion: 'v1beta',
+  httpOptions: {
+    headers: {
+      'User-Agent': 'aistudio-build',
+    },
+  },
+});
+
+type VoiceRole = 'gaardjie' | 'passenger' | 'police' | 'rage' | 'radio' | 'driver';
+
+const VOICE_PERSONAS: Record<
+  VoiceRole,
+  { speaker: string; voice: 'Puck' | 'Charon' | 'Fenrir'; style: string }
+> = {
+  gaardjie: {
+    speaker: 'Gaardjie',
+    voice: 'Puck',
+    style:
+      'Authentic young Cape Town Coloured male taxi gaardjie from the Cape Flats (Mitchells Plain and Hanover Park accent). Natural South African Kaaps English and Afrikaans-inflected pronunciation, warm, energetic, lively street-smart cadence, friendly and human.',
+  },
+  driver: {
+    speaker: 'Driver',
+    voice: 'Fenrir',
+    style:
+      'Authentic Cape Town Coloured male veteran minibus taxi driver from Athlone / Cape Flats, warm grounded South African Kaaps English accent, relaxed natural human voice.',
+  },
+  police: {
+    speaker: 'Officer',
+    voice: 'Charon',
+    style:
+      'Authentic Cape Town Coloured male SAPS / Metro police officer speaking with a clear South African Cape Flats accent, calm authoritative local inflection, natural human voice.',
+  },
+  rage: {
+    speaker: 'Motorist',
+    voice: 'Fenrir',
+    style:
+      'Expressive Cape Town Coloured male motorist from the Cape Flats shouting in irritated local Cape Town slang, natural Kaaps English and Afrikaans inflection, lively and human.',
+  },
+  passenger: {
+    speaker: 'Commuter',
+    voice: 'Puck',
+    style:
+      'Authentic Cape Town Coloured male passenger from Mitchells Plain, natural South African Cape Flats English accent, conversational, warm and human.',
+  },
+  radio: {
+    speaker: 'Host',
+    voice: 'Charon',
+    style:
+      'Authentic Cape Town Coloured male radio presenter and dispatcher, charismatic South African Cape Flats English accent, warm expressive human voice.',
+  },
+};
+
+const ttsWavCache = new Map<string, { audioBase64: string; mimeType: string }>();
+const ttsInflight = new Map<string, Promise<{ audioBase64: string; mimeType: string }>>();
 
 interface PlayerState {
   id: string;
@@ -58,6 +118,101 @@ async function startServer() {
   app.get('/api/health', (_req, res) => {
     const activePlayers = Array.from(clients.values()).length;
     res.json({ ok: true, activePlayers, rooms: Array.from(rooms.keys()) });
+  });
+
+  app.post('/api/tts', async (req, res) => {
+    const rawText = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+    const rawRole = typeof req.body?.role === 'string' ? req.body.role : 'gaardjie';
+    const role: VoiceRole =
+      rawRole in VOICE_PERSONAS ? (rawRole as VoiceRole) : 'gaardjie';
+
+    if (!rawText || rawText.length > 260) {
+      res.status(400).json({ error: 'Valid text (1..260 chars) is required.' });
+      return;
+    }
+
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(503).json({
+        error: 'GEMINI_API_KEY is not configured. Check Settings > Secrets.',
+      });
+      return;
+    }
+
+    const cleanText = rawText.replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const cacheKey = `${role}:${cleanText}`;
+    const cached = ttsWavCache.get(cacheKey);
+    if (cached) {
+      res.json({ ...cached, cached: true });
+      return;
+    }
+
+    const persona = VOICE_PERSONAS[role];
+
+    try {
+      let pending = ttsInflight.get(cacheKey);
+      if (!pending) {
+        pending = (async () => {
+          const interaction = await audioAi.interactions.create({
+            model: 'gemini-3.8-flash-tts',
+            input: [
+              {
+                type: 'text',
+                text: `${persona.speaker}: ${cleanText}`,
+                annotations: [
+                  {
+                    type: 'speech_metadata',
+                    speaker: persona.speaker,
+                    style: persona.style,
+                  },
+                ],
+              },
+            ],
+            response_format: { type: 'audio' },
+            generation_config: {
+              speech_config: {
+                speakers: [
+                  {
+                    speaker: persona.speaker,
+                    voice: persona.voice,
+                  },
+                ],
+              },
+            },
+            store: false,
+          });
+
+          const audio = interaction.output_audio;
+          if (!audio?.data) {
+            throw new Error('TTS model returned no audio output.');
+          }
+          const result = {
+            audioBase64: audio.data,
+            mimeType: audio.mime_type || 'audio/wav',
+          };
+          if (ttsWavCache.size >= 140) {
+            const firstKey = ttsWavCache.keys().next().value;
+            if (firstKey) ttsWavCache.delete(firstKey);
+          }
+          ttsWavCache.set(cacheKey, result);
+          return result;
+        })();
+        ttsInflight.set(cacheKey, pending);
+      }
+
+      const out = await pending;
+      ttsInflight.delete(cacheKey);
+      res.json({ ...out, cached: false });
+    } catch (err) {
+      ttsInflight.delete(cacheKey);
+      const status =
+        typeof (err as { status?: number })?.status === 'number'
+          ? (err as { status: number }).status
+          : 500;
+      const message =
+        err instanceof Error ? err.message : 'Failed to generate Cape Town voice audio.';
+      console.error('TTS error:', message);
+      res.status(status >= 400 && status < 600 ? status : 500).json({ error: message });
+    }
   });
 
   app.get('/api/rooms', (_req, res) => {

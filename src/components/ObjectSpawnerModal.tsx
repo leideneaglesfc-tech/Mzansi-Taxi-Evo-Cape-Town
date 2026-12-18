@@ -26,10 +26,16 @@ const PROP_CATALOG: { kind: Exclude<CustomPropKind, 'glb'>; label: string; desc:
 
 const BUILTIN_GLB_CATALOG: { url: string; filename: string; label: string; desc: string }[] = [
   {
-    url: '/models/Hiace.obj',
-    filename: 'Hiace.obj',
-    label: 'Toyota Hiace Minibus (.OBJ)',
-    desc: 'Your 3D Toyota Hiace OBJ model used for Ses\'fikile taxis',
+    url: '/ambulance_with_interior.glb',
+    filename: 'ambulance_with_interior.glb',
+    label: 'Metro Ambulance w/ Interior (.GLB)',
+    desc: 'Detailed EMS ambulance .glb model with interior cabin',
+  },
+  {
+    url: '/SRG_security_Everest_2023.glb',
+    filename: 'SRG_security_Everest_2023.glb',
+    label: 'SRG Security Everest 2023 (.GLB)',
+    desc: 'Patrol & SUV .glb model integrated into Cape Town traffic',
   },
   {
     url: '/models/sesfikile_wheel.glb',

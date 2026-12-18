@@ -1,11 +1,12 @@
 import { RankLocation } from '../types/game';
 
-export const WORLD_HALF_SIZE = 380;
+export const WORLD_HALF_SIZE = 740;
 export const ROAD_WIDTH = 18;
+export const INTERSECTION_CURVE_RADIUS = 8.5;
 
-// Arterial grid coordinates in meters
-export const X_ROADS = [-260, -140, 0, 140, 260];
-export const Z_ROADS = [-240, -100, 40, 160, 260];
+// Expanded 6x6 arterial grid coordinates in meters (~1.48km x 1.48km Cape Town basin)
+export const X_ROADS = [-560, -340, -120, 120, 340, 560];
+export const Z_ROADS = [-520, -300, -80, 140, 340, 540];
 
 export interface ParkingLotZone {
   id: string;
@@ -17,8 +18,10 @@ export interface ParkingLotZone {
 }
 
 export const PARKING_LOTS: ParkingLotZone[] = [
-  { id: 'lot-cbd', name: 'CBD Grand Parade Parking', x: -205, z: -175, halfW: 32, halfD: 24 },
-  { id: 'lot-gugs', name: 'Gugulethu Mall Lot', x: -72, z: -30, halfW: 26, halfD: 20 },
+  { id: 'lot-cbd', name: 'CBD Grand Parade Parking', x: -450, z: -410, halfW: 36, halfD: 26 },
+  { id: 'lot-parow', name: 'Parow Centre Parking', x: -20, z: -410, halfW: 32, halfD: 24 },
+  { id: 'lot-gugs', name: 'Gugulethu Mall Lot', x: -230, z: 30, halfW: 30, halfD: 22 },
+  { id: 'lot-mitchells', name: 'Liberty Promenade Lot', x: -230, z: 440, halfW: 34, halfD: 24 },
 ];
 
 export const CAPE_TOWN_RANKS: RankLocation[] = [
@@ -26,10 +29,10 @@ export const CAPE_TOWN_RANKS: RankLocation[] = [
     id: 'cbd',
     name: 'Cape Town CBD',
     suburb: 'Station Deck Rank',
-    x: -260,
-    z: -240,
-    plazaX: -233,
-    plazaZ: -215,
+    x: -560,
+    z: -520,
+    plazaX: -528,
+    plazaZ: -490,
     color: '#f59e0b',
     fareBase: 24,
     description: 'Bustling Grand Parade & Station Deck commuter hub under Table Mountain.',
@@ -38,10 +41,10 @@ export const CAPE_TOWN_RANKS: RankLocation[] = [
     id: 'parow',
     name: 'Parow',
     suburb: 'Voortrekker Rd Rank',
-    x: 0,
-    z: -240,
-    plazaX: 27,
-    plazaZ: -215,
+    x: -120,
+    z: -520,
+    plazaX: -88,
+    plazaZ: -490,
     color: '#38bdf8',
     fareBase: 18,
     description: 'Busy commercial strip along Voortrekker Road with peak-hour robots.',
@@ -50,10 +53,10 @@ export const CAPE_TOWN_RANKS: RankLocation[] = [
     id: 'bellville',
     name: 'Bellville',
     suburb: 'Bellville Interchange',
-    x: 260,
-    z: -240,
-    plazaX: 233,
-    plazaZ: -215,
+    x: 560,
+    z: -520,
+    plazaX: 528,
+    plazaZ: -490,
     color: '#a855f7',
     fareBase: 22,
     description: 'Major northern suburbs taxi & train transport interchange.',
@@ -62,10 +65,10 @@ export const CAPE_TOWN_RANKS: RankLocation[] = [
     id: 'gugulethu',
     name: 'Gugulethu',
     suburb: 'NY1 / Gugs Square',
-    x: -140,
-    z: 40,
-    plazaX: -113,
-    plazaZ: 65,
+    x: -340,
+    z: 140,
+    plazaX: -308,
+    plazaZ: 170,
     color: '#22c55e',
     fareBase: 16,
     description: 'Iconic NY1 township corridor with braai stands, music, and dense commuters.',
@@ -74,10 +77,10 @@ export const CAPE_TOWN_RANKS: RankLocation[] = [
     id: 'delft',
     name: 'Delft',
     suburb: 'Delft Main Rd Rank',
-    x: 260,
-    z: 40,
-    plazaX: 233,
-    plazaZ: 65,
+    x: 560,
+    z: 140,
+    plazaX: 528,
+    plazaZ: 170,
     color: '#fb923c',
     fareBase: 20,
     description: 'Fast-growing eastern rank near the R300 with sandy shoulders & potholes.',
@@ -86,10 +89,10 @@ export const CAPE_TOWN_RANKS: RankLocation[] = [
     id: 'mitchells-plain',
     name: 'Mitchells Plain',
     suburb: 'Town Centre Rank',
-    x: -140,
-    z: 260,
-    plazaX: -113,
-    plazaZ: 235,
+    x: -340,
+    z: 540,
+    plazaX: -308,
+    plazaZ: 510,
     color: '#ec4899',
     fareBase: 21,
     description: 'Massive Cape Flats plaza rank serving Spine Rd and AZ Berman.',
@@ -98,10 +101,10 @@ export const CAPE_TOWN_RANKS: RankLocation[] = [
     id: 'khayelitsha',
     name: 'Khayelitsha',
     suburb: 'Site C / Makhaza Rank',
-    x: 260,
-    z: 260,
-    plazaX: 233,
-    plazaZ: 235,
+    x: 560,
+    z: 540,
+    plazaX: 528,
+    plazaZ: 510,
     color: '#ef4444',
     fareBase: 25,
     description: 'High-energy eastern rank along Spine Rd & N2 expressway.',
@@ -118,9 +121,11 @@ export interface PetrolStation {
 }
 
 export const PETROL_STATIONS: PetrolStation[] = [
-  { id: 'fuel-cbd', name: 'CBD Forecourt', brand: 'Engen QuickShop', x: -200, z: -240, pricePerLiter: 24.5 },
-  { id: 'fuel-parow', name: 'Parow Motors', brand: 'Astron Energy', x: 70, z: -100, pricePerLiter: 24.2 },
-  { id: 'fuel-khaya', name: 'Site C Fuel', brand: 'TotalEnergies', x: 140, z: 160, pricePerLiter: 23.9 },
+  { id: 'fuel-cbd', name: 'CBD Forecourt', brand: 'Engen QuickShop', x: -430, z: -520, pricePerLiter: 24.5 },
+  { id: 'fuel-parow', name: 'Parow Motors', brand: 'Astron Energy', x: 120, z: -300, pricePerLiter: 24.2 },
+  { id: 'fuel-bellville', name: 'Bellville Shell', brand: 'Shell Select', x: 340, z: -520, pricePerLiter: 24.4 },
+  { id: 'fuel-gugs', name: 'NY1 Express Fuel', brand: 'Engen', x: -120, z: 140, pricePerLiter: 23.8 },
+  { id: 'fuel-khaya', name: 'Site C Fuel', brand: 'TotalEnergies', x: 340, z: 340, pricePerLiter: 23.9 },
 ];
 
 export interface PotholeSpot {
@@ -132,16 +137,20 @@ export interface PotholeSpot {
 }
 
 export const POTHOLES: PotholeSpot[] = [
-  { id: 'ph1', x: -140, z: -40, radius: 2.1, depth: 0.7 },
-  { id: 'ph2', x: -70, z: 40, radius: 2.4, depth: 0.9 },
-  { id: 'ph3', x: 70, z: 40, radius: 1.9, depth: 0.65 },
-  { id: 'ph4', x: 260, z: -30, radius: 2.5, depth: 0.95 },
-  { id: 'ph5', x: 200, z: 160, radius: 2.2, depth: 0.8 },
-  { id: 'ph6', x: -140, z: 190, radius: 2.3, depth: 0.85 },
-  { id: 'ph7', x: 40, z: 260, radius: 2.0, depth: 0.75 },
-  { id: 'ph8', x: 140, z: -170, radius: 1.8, depth: 0.6 },
-  { id: 'ph9', x: -260, z: -150, radius: 2.1, depth: 0.7 },
-  { id: 'ph10', x: 260, z: 120, radius: 2.4, depth: 0.9 },
+  { id: 'ph1', x: -340, z: -180, radius: 2.2, depth: 0.7 },
+  { id: 'ph2', x: -230, z: 140, radius: 2.5, depth: 0.9 },
+  { id: 'ph3', x: 10, z: 140, radius: 2.0, depth: 0.65 },
+  { id: 'ph4', x: 560, z: -160, radius: 2.6, depth: 0.95 },
+  { id: 'ph5', x: 450, z: 340, radius: 2.3, depth: 0.8 },
+  { id: 'ph6', x: -340, z: 390, radius: 2.4, depth: 0.85 },
+  { id: 'ph7', x: 10, z: 540, radius: 2.1, depth: 0.75 },
+  { id: 'ph8', x: 340, z: -380, radius: 1.9, depth: 0.6 },
+  { id: 'ph9', x: -560, z: -360, radius: 2.2, depth: 0.7 },
+  { id: 'ph10', x: 560, z: 280, radius: 2.5, depth: 0.9 },
+  { id: 'ph11', x: -120, z: 340, radius: 2.2, depth: 0.8 },
+  { id: 'ph12', x: 240, z: -80, radius: 2.0, depth: 0.7 },
+  { id: 'ph13', x: -450, z: -80, radius: 2.1, depth: 0.75 },
+  { id: 'ph14', x: 120, z: 440, radius: 2.4, depth: 0.85 },
 ];
 
 export interface RoadblockZone {
@@ -154,9 +163,11 @@ export interface RoadblockZone {
 }
 
 export const ROADBLOCKS: RoadblockZone[] = [
-  { id: 'rb-n2', name: 'N2 Borcherds Quarry Blockade', agency: 'SAPS', x: 0, z: 40, orientation: 'ew' },
-  { id: 'rb-r300', name: 'R300 Delft Checkpoint', agency: 'Metro Police', x: 260, z: -140, orientation: 'ns' },
-  { id: 'rb-m7', name: 'Mitchells Plain Vanguard Blitz', agency: 'Metro Police', x: -140, z: 110, orientation: 'ns' },
+  { id: 'rb-n2', name: 'N2 Borcherds Quarry Blockade', agency: 'SAPS', x: 0, z: 140, orientation: 'ew' },
+  { id: 'rb-r300', name: 'R300 Delft Checkpoint', agency: 'Metro Police', x: 560, z: -220, orientation: 'ns' },
+  { id: 'rb-m7', name: 'Mitchells Plain Vanguard Blitz', agency: 'Metro Police', x: -340, z: 280, orientation: 'ns' },
+  { id: 'rb-n1', name: 'N1 Goodwood Speed Trap', agency: 'Metro Police', x: 120, z: -410, orientation: 'ns' },
+  { id: 'rb-khaya', name: 'Spine Rd Makhaza Roadblock', agency: 'SAPS', x: 240, z: 540, orientation: 'ew' },
 ];
 
 export interface TrafficLightNode {
@@ -167,21 +178,31 @@ export interface TrafficLightNode {
 }
 
 export const TRAFFIC_LIGHTS: TrafficLightNode[] = [
-  { id: 'tl-1', x: -260, z: -100, phaseOffset: 2 },
-  { id: 'tl-2', x: -140, z: -100, phaseOffset: 0 },
-  { id: 'tl-3', x: 0, z: -100, phaseOffset: 8 },
-  { id: 'tl-4', x: 140, z: -100, phaseOffset: 4 },
-  { id: 'tl-5', x: 260, z: -100, phaseOffset: 10 },
-  { id: 'tl-6', x: -140, z: -240, phaseOffset: 6 },
-  { id: 'tl-7', x: 140, z: -240, phaseOffset: 1 },
-  { id: 'tl-8', x: -260, z: 40, phaseOffset: 5 },
-  { id: 'tl-9', x: 140, z: 40, phaseOffset: 6 },
-  { id: 'tl-10', x: -260, z: 160, phaseOffset: 3 },
-  { id: 'tl-11', x: -140, z: 160, phaseOffset: 10 },
-  { id: 'tl-12', x: 0, z: 160, phaseOffset: 2 },
-  { id: 'tl-13', x: 140, z: 160, phaseOffset: 7 },
-  { id: 'tl-14', x: 260, z: 160, phaseOffset: 9 },
-  { id: 'tl-15', x: 0, z: 260, phaseOffset: 4 },
+  { id: 'tl-1', x: -560, z: -300, phaseOffset: 2 },
+  { id: 'tl-2', x: -340, z: -300, phaseOffset: 0 },
+  { id: 'tl-3', x: -120, z: -300, phaseOffset: 8 },
+  { id: 'tl-4', x: 120, z: -300, phaseOffset: 4 },
+  { id: 'tl-5', x: 340, z: -300, phaseOffset: 10 },
+  { id: 'tl-6', x: 560, z: -300, phaseOffset: 6 },
+  { id: 'tl-7', x: -340, z: -520, phaseOffset: 1 },
+  { id: 'tl-8', x: 120, z: -520, phaseOffset: 5 },
+  { id: 'tl-9', x: 340, z: -520, phaseOffset: 3 },
+  { id: 'tl-10', x: -560, z: -80, phaseOffset: 7 },
+  { id: 'tl-11', x: -340, z: -80, phaseOffset: 4 },
+  { id: 'tl-12', x: -120, z: -80, phaseOffset: 9 },
+  { id: 'tl-13', x: 120, z: -80, phaseOffset: 2 },
+  { id: 'tl-14', x: 340, z: -80, phaseOffset: 6 },
+  { id: 'tl-15', x: 560, z: -80, phaseOffset: 11 },
+  { id: 'tl-16', x: -560, z: 140, phaseOffset: 3 },
+  { id: 'tl-17', x: -120, z: 140, phaseOffset: 8 },
+  { id: 'tl-18', x: 120, z: 140, phaseOffset: 1 },
+  { id: 'tl-19', x: 340, z: 140, phaseOffset: 5 },
+  { id: 'tl-20', x: -340, z: 340, phaseOffset: 10 },
+  { id: 'tl-21', x: -120, z: 340, phaseOffset: 2 },
+  { id: 'tl-22', x: 120, z: 340, phaseOffset: 7 },
+  { id: 'tl-23', x: 340, z: 340, phaseOffset: 4 },
+  { id: 'tl-24', x: 560, z: 340, phaseOffset: 9 },
+  { id: 'tl-25', x: 120, z: 540, phaseOffset: 6 },
 ];
 
 export const RANK_PLAZA_HALF_W = 15;
@@ -190,10 +211,25 @@ export const RANK_PLAZA_HALF_D = 12;
 export function isPointOnRoad(x: number, z: number, margin = 1): boolean {
   const half = ROAD_WIDTH / 2 + margin;
   for (const rx of X_ROADS) {
-    if (Math.abs(x - rx) <= half && z >= -260 && z <= 280) return true;
+    if (Math.abs(x - rx) <= half && z >= -560 && z <= 580) return true;
   }
   for (const rz of Z_ROADS) {
-    if (Math.abs(z - rz) <= half && x >= -280 && x <= 280) return true;
+    if (Math.abs(z - rz) <= half && x >= -600 && x <= 600) return true;
+  }
+  // Curved intersection corner fillets
+  const cornerBound = ROAD_WIDTH / 2 + INTERSECTION_CURVE_RADIUS;
+  for (const rx of X_ROADS) {
+    const dx = Math.abs(x - rx);
+    if (dx > cornerBound) continue;
+    for (const rz of Z_ROADS) {
+      const dz = Math.abs(z - rz);
+      if (dz <= cornerBound) {
+        const distFromCurbCenter = Math.hypot(cornerBound - dx, cornerBound - dz);
+        if (distFromCurbCenter >= INTERSECTION_CURVE_RADIUS - margin) {
+          return true;
+        }
+      }
+    }
   }
   for (const lot of PARKING_LOTS) {
     if (Math.abs(x - lot.x) <= lot.halfW + margin && Math.abs(z - lot.z) <= lot.halfD + margin) {
@@ -204,7 +240,6 @@ export function isPointOnRoad(x: number, z: number, margin = 1): boolean {
     if (Math.abs(x - r.plazaX) <= RANK_PLAZA_HALF_W + margin && Math.abs(z - r.plazaZ) <= RANK_PLAZA_HALF_D + margin) {
       return true;
     }
-    // Feeder driveway aprons connecting rank plaza to X_ROAD & Z_ROAD
     const minX = Math.min(r.x, r.plazaX);
     const maxX = Math.max(r.x, r.plazaX);
     if (x >= minX - margin && x <= maxX + margin && Math.abs(z - r.plazaZ) <= 6 + margin) {
@@ -234,8 +269,8 @@ export function getNearestRank(x: number, z: number): { rank: RankLocation; dist
 
 export function getDistrictName(x: number, z: number): string {
   const { rank, dist } = getNearestRank(x, z);
-  if (dist < 65) return `${rank.name} (${rank.suburb})`;
-  if (z < -150) return x < -80 ? 'Woodstock / Salt River N2' : x > 100 ? 'Bellville / Goodwood' : 'Parow Voortrekker Rd';
-  if (z < 90) return x < 0 ? 'Gugulethu / Athlone' : 'Delft / Blue Downs';
-  return x < 40 ? 'Mitchells Plain / Spine Rd' : 'Khayelitsha / Site C';
+  if (dist < 80) return `${rank.name} (${rank.suburb})`;
+  if (z < -260) return x < -200 ? 'Woodstock / Salt River N2' : x > 200 ? 'Bellville / Goodwood' : 'Parow Voortrekker Rd';
+  if (z < 200) return x < 0 ? 'Gugulethu / Athlone' : 'Delft / Blue Downs';
+  return x < 80 ? 'Mitchells Plain / Spine Rd' : 'Khayelitsha / Site C';
 }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
   CAPE_TOWN_RANKS,
+  INTERSECTION_CURVE_RADIUS,
   PARKING_LOTS,
   PETROL_STATIONS,
   POTHOLES,
@@ -15,6 +16,8 @@ import {
   isPointOnRoad,
 } from './mapData';
 import { createCivilianVehicle } from './models';
+import { GraphicsQualityProfile, resolveGraphicsProfile } from './graphicsProfile';
+import { DrivableVehicleKind } from '../types/game';
 
 export interface TrafficLightMeshes {
   red: THREE.Mesh;
@@ -33,116 +36,337 @@ export interface StaticCollider {
   kind: 'building' | 'car' | 'tree' | 'barrier';
 }
 
+export interface WorldParkedSpot {
+  id: string;
+  kind: DrivableVehicleKind;
+  colorHex: string;
+  x: number;
+  z: number;
+  heading: number;
+  mesh: THREE.Object3D;
+  colliderIndex: number;
+}
+
 export interface WorldRefs {
   trafficLightMeshes: TrafficLightMeshes[];
   rankBeaconRings: THREE.Mesh[];
   roadMat: THREE.MeshPhysicalMaterial;
   oceanMat: THREE.MeshStandardMaterial;
+  oceanNormalTex: THREE.DataTexture;
+  buildingEmissiveMats: THREE.MeshStandardMaterial[];
   colliders: StaticCollider[];
+  parkedSpots: WorldParkedSpot[];
   starField: THREE.Points;
   lampGlowMats: THREE.MeshStandardMaterial[];
   lampPools: (THREE.Mesh | THREE.InstancedMesh)[];
 }
 
-function makeAsphaltTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 512;
-  const ctx = c.getContext('2d')!;
-
-  ctx.fillStyle = '#22252b';
-  ctx.fillRect(0, 0, 512, 512);
-
-  for (let i = 0; i < 9000; i++) {
-    const v = 24 + Math.floor(Math.random() * 34);
-    ctx.fillStyle = `rgb(${v},${v + 2},${v + 6})`;
-    ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
-  }
-
-  ctx.fillStyle = 'rgba(15, 17, 21, 0.22)';
-  ctx.fillRect(110, 0, 55, 512);
-  ctx.fillRect(345, 0, 55, 512);
-
-  ctx.strokeStyle = 'rgba(12, 13, 16, 0.55)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(40, 120);
-  ctx.lineTo(190, 145);
-  ctx.lineTo(260, 130);
-  ctx.stroke();
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(36, 36);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function makeGroundTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 512;
-  const ctx = c.getContext('2d')!;
-
-  ctx.fillStyle = '#4a533c';
-  ctx.fillRect(0, 0, 512, 512);
-
-  for (let i = 0; i < 6500; i++) {
-    const r = Math.random();
-    if (r < 0.4) {
-      ctx.fillStyle = 'rgba(152, 132, 96, 0.28)';
-    } else if (r < 0.75) {
-      ctx.fillStyle = 'rgba(48, 68, 38, 0.34)';
-    } else {
-      ctx.fillStyle = 'rgba(92, 86, 68, 0.25)';
+function buildNormalTextureFromHeight(height: Float32Array, size: number, strength: number, repeat: number): THREE.DataTexture {
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    const ym = (y - 1 + size) & (size - 1);
+    const yp = (y + 1) & (size - 1);
+    for (let x = 0; x < size; x++) {
+      const xm = (x - 1 + size) & (size - 1);
+      const xp = (x + 1) & (size - 1);
+      const dx = (height[y * size + xp] - height[y * size + xm]) * strength;
+      const dy = (height[yp * size + x] - height[ym * size + x]) * strength;
+      const nz = 1.0;
+      const invLen = 1 / Math.hypot(dx, dy, nz);
+      const idx = (y * size + x) * 4;
+      data[idx] = Math.round((-dx * invLen * 0.5 + 0.5) * 255);
+      data[idx + 1] = Math.round((-dy * invLen * 0.5 + 0.5) * 255);
+      data[idx + 2] = Math.round((nz * invLen * 0.5 + 0.5) * 255);
+      data[idx + 3] = 255;
     }
-    ctx.fillRect(Math.random() * 512, Math.random() * 512, 3, 3);
   }
-
-  const tex = new THREE.CanvasTexture(c);
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(32, 32);
-  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.repeat.set(repeat, repeat);
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
   return tex;
 }
 
-function makeBuildingFacadeTexture(baseHex: string, isCBD: boolean): THREE.CanvasTexture {
+function makeAsphaltPBRTextures(maxAnisotropy: number, size: number, allowNormals: boolean) {
+  const albedo = new Uint8Array(size * size * 4);
+  const rough = new Uint8Array(size * size * 4);
+  const height = new Float32Array(size * size);
+
+  let seed = 1337;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  for (let y = 0; y < size; y++) {
+    const laneWave = Math.sin((y / size) * Math.PI * 4) * 0.5 + 0.5;
+    for (let x = 0; x < size; x++) {
+      const idx = y * size + x;
+      const fine = rand();
+      const coarse = Math.sin(x * 0.08 + y * 0.05) * Math.cos(x * 0.04 - y * 0.07) * 0.5 + 0.5;
+      const tireWear =
+        Math.exp(-Math.pow((x / size - 0.28) * 6.5, 2)) +
+        Math.exp(-Math.pow((x / size - 0.72) * 6.5, 2));
+      const hVal = fine * 0.68 + coarse * 0.32 - tireWear * 0.16;
+      height[idx] = hVal;
+
+      const base = 34 + hVal * 26 - tireWear * 5;
+      const p4 = idx * 4;
+      albedo[p4] = Math.max(18, Math.min(82, Math.round(base)));
+      albedo[p4 + 1] = Math.max(19, Math.min(85, Math.round(base + 2)));
+      albedo[p4 + 2] = Math.max(22, Math.min(90, Math.round(base + 5)));
+      albedo[p4 + 3] = 255;
+
+      const rVal = Math.max(
+        70,
+        Math.min(248, Math.round(215 - tireWear * 65 - coarse * 25 + (fine - 0.5) * 45 + laneWave * 8))
+      );
+      rough[p4] = rVal;
+      rough[p4 + 1] = rVal;
+      rough[p4 + 2] = rVal;
+      rough[p4 + 3] = 255;
+    }
+  }
+
+  const repeat = 72;
+  const map = new THREE.DataTexture(albedo, size, size, THREE.RGBAFormat);
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(repeat, repeat);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = maxAnisotropy;
+  map.generateMipmaps = true;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.needsUpdate = true;
+
+  const roughnessMap = new THREE.DataTexture(rough, size, size, THREE.RGBAFormat);
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.repeat.set(repeat, repeat);
+  roughnessMap.anisotropy = maxAnisotropy;
+  roughnessMap.generateMipmaps = true;
+  roughnessMap.minFilter = THREE.LinearMipmapLinearFilter;
+  roughnessMap.needsUpdate = true;
+
+  const normalMap = allowNormals ? buildNormalTextureFromHeight(height, size, 2.8, repeat) : null;
+  if (normalMap) normalMap.anisotropy = maxAnisotropy;
+
+  return { map, roughnessMap, normalMap };
+}
+
+function makeGroundPBRTextures(maxAnisotropy: number, size: number, allowNormals: boolean) {
+  const albedo = new Uint8Array(size * size * 4);
+  const height = new Float32Array(size * size);
+
+  let seed = 4049;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const idx = y * size + x;
+      const n1 = Math.sin(x * 0.045) * Math.cos(y * 0.055) * 0.5 + 0.5;
+      const n2 = Math.sin((x + y) * 0.025) * 0.5 + 0.5;
+      const grit = rand();
+      const h = grit * 0.45 + n1 * 0.35 + n2 * 0.2;
+      height[idx] = h;
+
+      const patch = n1 * 0.6 + n2 * 0.4;
+      const p4 = idx * 4;
+      if (patch > 0.58) {
+        albedo[p4] = Math.round(62 + grit * 26);
+        albedo[p4 + 1] = Math.round(80 + grit * 28);
+        albedo[p4 + 2] = Math.round(52 + grit * 18);
+      } else {
+        albedo[p4] = Math.round(108 + grit * 34);
+        albedo[p4 + 1] = Math.round(98 + grit * 28);
+        albedo[p4 + 2] = Math.round(74 + grit * 20);
+      }
+      albedo[p4 + 3] = 255;
+    }
+  }
+
+  const repeat = 52;
+  const map = new THREE.DataTexture(albedo, size, size, THREE.RGBAFormat);
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(repeat, repeat);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = maxAnisotropy;
+  map.generateMipmaps = true;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.needsUpdate = true;
+
+  const normalMap = allowNormals ? buildNormalTextureFromHeight(height, size, 2.2, repeat) : null;
+  if (normalMap) normalMap.anisotropy = maxAnisotropy;
+  return { map, normalMap };
+}
+
+function makeOceanNormalTexture(maxAnisotropy: number): THREE.DataTexture {
+  const size = 256;
+  const height = new Float32Array(size * size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = (x / size) * Math.PI * 2;
+      const v = (y / size) * Math.PI * 2;
+      const swell = Math.sin(u * 3 + v * 2) * 0.45 + Math.cos(u * 5 - v * 4) * 0.35 + Math.sin(u * 9 + v * 7) * 0.2;
+      height[y * size + x] = swell * 0.5 + 0.5;
+    }
+  }
+  const tex = buildNormalTextureFromHeight(height, size, 1.9, 28);
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+function makeConcretePBRTextures(maxAnisotropy: number) {
+  const size = 256;
+  const albedo = new Uint8Array(size * size * 4);
+  const height = new Float32Array(size * size);
+  let seed = 889;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const idx = y * size + x;
+      const joint = x % 64 < 2 || y % 64 < 2 ? -0.35 : 0;
+      const g = rand() * 0.45 + Math.sin(x * 0.14) * 0.08;
+      height[idx] = g + joint;
+      const v = Math.max(90, Math.min(188, Math.round(136 + (g - 0.25) * 42 + joint * 55)));
+      const p4 = idx * 4;
+      albedo[p4] = v;
+      albedo[p4 + 1] = v + 2;
+      albedo[p4 + 2] = v + 6;
+      albedo[p4 + 3] = 255;
+    }
+  }
+  const map = new THREE.DataTexture(albedo, size, size, THREE.RGBAFormat);
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(6, 6);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = maxAnisotropy;
+  map.needsUpdate = true;
+
+  const normalMap = buildNormalTextureFromHeight(height, size, 1.8, 6);
+  normalMap.anisotropy = maxAnisotropy;
+  return { map, normalMap };
+}
+
+function makeMountainRockTextures(maxAnisotropy: number) {
+  const size = 256;
+  const albedo = new Uint8Array(size * size * 4);
+  const height = new Float32Array(size * size);
+  let seed = 2027;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  for (let y = 0; y < size; y++) {
+    const strata = Math.sin((y / size) * Math.PI * 16) * 0.5 + 0.5;
+    for (let x = 0; x < size; x++) {
+      const idx = y * size + x;
+      const crack = Math.sin(x * 0.09 + strata * 2.5) * 0.5 + 0.5;
+      const h = strata * 0.55 + crack * 0.25 + rand() * 0.2;
+      height[idx] = h;
+      const p4 = idx * 4;
+      albedo[p4] = Math.round(78 + h * 46);
+      albedo[p4 + 1] = Math.round(74 + h * 42);
+      albedo[p4 + 2] = Math.round(72 + h * 36);
+      albedo[p4 + 3] = 255;
+    }
+  }
+  const map = new THREE.DataTexture(albedo, size, size, THREE.RGBAFormat);
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(4, 3);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = maxAnisotropy;
+  map.needsUpdate = true;
+
+  const normalMap = buildNormalTextureFromHeight(height, size, 3.0, 4);
+  normalMap.anisotropy = maxAnisotropy;
+  return { map, normalMap };
+}
+
+function makeBuildingMaterialSet(baseHex: string, isCBD: boolean, texSize = 512) {
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
+  c.width = texSize;
+  c.height = texSize;
   const ctx = c.getContext('2d')!;
+
+  const emCanvas = document.createElement('canvas');
+  emCanvas.width = texSize;
+  emCanvas.height = texSize;
+  const emCtx = emCanvas.getContext('2d')!;
 
   ctx.fillStyle = baseHex;
-  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillRect(0, 0, texSize, texSize);
+  emCtx.fillStyle = '#000000';
+  emCtx.fillRect(0, 0, texSize, texSize);
 
-  for (let i = 0; i < 800; i++) {
-    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.06)';
-    ctx.fillRect(Math.random() * 256, Math.random() * 256, 4, 4);
+  const speckCount = texSize <= 256 ? 450 : 1600;
+  for (let i = 0; i < speckCount; i++) {
+    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.065)';
+    ctx.fillRect(Math.random() * texSize, Math.random() * texSize, 4, 4);
   }
 
-  const cols = isCBD ? 6 : 4;
-  const rows = isCBD ? 8 : 3;
-  const padX = 256 / cols;
-  const padY = 256 / rows;
+  const cols = isCBD ? 8 : 5;
+  const rows = isCBD ? 10 : 4;
+  const padX = texSize / cols;
+  const padY = texSize / rows;
+  const marginX = texSize <= 256 ? 5 : 10;
+  const marginY = texSize <= 256 ? 6 : 12;
 
   for (let r = 0; r < rows; r++) {
+    ctx.fillStyle = 'rgba(0,0,0,0.16)';
+    ctx.fillRect(0, r * padY, texSize, 3);
     for (let col = 0; col < cols; col++) {
-      const lit = (r * 7 + col * 13) % 5 === 0;
-      ctx.fillStyle = lit ? '#fef08a' : '#0f172a';
-      ctx.fillRect(col * padX + 8, r * padY + 8, padX - 16, padY - 16);
-      ctx.strokeStyle = 'rgba(255,255,255,0.18)';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(col * padX + 8, r * padY + 8, padX - 16, padY - 16);
+      const lit = (r * 7 + col * 13 + (isCBD ? 1 : 0)) % 4 === 0;
+      const warm = (r + col) % 3 === 0;
+      const wx = col * padX + marginX;
+      const wy = r * padY + marginY;
+      const ww = padX - marginX * 2;
+      const wh = padY - marginY * 2;
+
+      ctx.fillStyle = lit ? (warm ? '#fde68a' : '#bae6fd') : '#0f172a';
+      ctx.fillRect(wx, wy, ww, wh);
+      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+      ctx.lineWidth = texSize <= 256 ? 1 : 2;
+      ctx.strokeRect(wx, wy, ww, wh);
+
+      if (lit) {
+        emCtx.fillStyle = warm ? '#fbbf24' : '#7dd3fc';
+        emCtx.fillRect(wx + 1, wy + 1, ww - 2, wh - 2);
+      }
     }
   }
 
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  const map = new THREE.CanvasTexture(c);
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+
+  const emissiveMap = new THREE.CanvasTexture(emCanvas);
+  emissiveMap.wrapS = THREE.RepeatWrapping;
+  emissiveMap.wrapT = THREE.RepeatWrapping;
+  emissiveMap.colorSpace = THREE.SRGBColorSpace;
+
+  return new THREE.MeshStandardMaterial({
+    map,
+    emissiveMap,
+    emissive: 0xffffff,
+    emissiveIntensity: 0.08,
+    roughness: isCBD ? 0.56 : 0.78,
+    metalness: isCBD ? 0.32 : 0.08,
+  });
 }
 
 function makeRankSignTexture(title: string, subtitle: string, accent: string): THREE.CanvasTexture {
@@ -166,105 +390,238 @@ function makeRankSignTexture(title: string, subtitle: string, accent: string): T
   return tex;
 }
 
-export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): WorldRefs {
+export function buildCapeTownWorld(
+  scene: THREE.Scene,
+  maxAnisotropy: number,
+  quality: GraphicsQualityProfile = resolveGraphicsProfile('high')
+): WorldRefs {
   const worldGroup = new THREE.Group();
   scene.add(worldGroup);
+  const castShadows = quality.shadowsEnabled;
 
-  // 1. Extended Ground Terrain & Table Bay Ocean
-  const groundTex = makeGroundTexture();
-  groundTex.anisotropy = maxAnisotropy;
+  // 1. Extended Ground Terrain PBR & Table Bay Animated Ocean
+  const groundPBR = makeGroundPBRTextures(maxAnisotropy, quality.textureSize, quality.allowNormalMaps);
   const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(1800, 1800),
-    new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.95, metalness: 0.0 })
+    new THREE.PlaneGeometry(3400, 3400),
+    new THREE.MeshStandardMaterial({
+      map: groundPBR.map,
+      normalMap: groundPBR.normalMap,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughness: 0.94,
+      metalness: 0.0,
+    })
   );
   ground.rotation.x = -Math.PI / 2;
-  ground.receiveShadow = true;
+  ground.receiveShadow = castShadows;
   worldGroup.add(ground);
 
-  const oceanMat = new THREE.MeshStandardMaterial({ color: 0x0e4d6e, roughness: 0.22, metalness: 0.45 });
-  const ocean = new THREE.Mesh(new THREE.PlaneGeometry(1800, 540), oceanMat);
+  const oceanNormalTex = makeOceanNormalTexture(maxAnisotropy);
+  const oceanMat = new THREE.MeshStandardMaterial({
+    color: 0x0e4d6e,
+    normalMap: quality.allowNormalMaps ? oceanNormalTex : null,
+    normalScale: new THREE.Vector2(0.75, 0.75),
+    roughness: 0.18,
+    metalness: 0.62,
+  });
+  const ocean = new THREE.Mesh(new THREE.PlaneGeometry(3400, 950), oceanMat);
   ocean.rotation.x = -Math.PI / 2;
-  ocean.position.set(0, 0.01, -660);
+  ocean.position.set(0, 0.01, -1120);
   worldGroup.add(ocean);
 
-  // 2. Iconic Table Mountain, Devil's Peak & Lion's Head Backdrop
-  const mountainMat = new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.92, flatShading: true });
-  const fynbosMat = new THREE.MeshStandardMaterial({ color: 0x3b4d36, roughness: 0.94, flatShading: true });
+  // 2. Iconic Table Mountain, Devil's Peak & Lion's Head with Stratified Sandstone PBR Textures
+  const mountainTex = makeMountainRockTextures(maxAnisotropy);
+  const mountainMat = new THREE.MeshStandardMaterial({
+    map: mountainTex.map,
+    normalMap: quality.allowNormalMaps ? mountainTex.normalMap : null,
+    normalScale: new THREE.Vector2(1.2, 1.2),
+    color: 0x8b95a5,
+    roughness: 0.9,
+    flatShading: true,
+  });
+  const fynbosMat = new THREE.MeshStandardMaterial({
+    map: mountainTex.map,
+    normalMap: quality.allowNormalMaps ? mountainTex.normalMap : null,
+    normalScale: new THREE.Vector2(0.95, 0.95),
+    color: 0x526b4b,
+    roughness: 0.92,
+    flatShading: true,
+  });
 
-  const tableBase = new THREE.Mesh(new THREE.CylinderGeometry(165, 225, 118, 7), mountainMat);
-  tableBase.position.set(-290, 58, -470);
-  tableBase.scale.set(1.65, 1, 0.72);
+  const tableBase = new THREE.Mesh(new THREE.CylinderGeometry(280, 380, 195, 9), mountainMat);
+  tableBase.position.set(-460, 95, -790);
+  tableBase.scale.set(1.75, 1, 0.75);
   worldGroup.add(tableBase);
 
-  const tablePlateau = new THREE.Mesh(new THREE.BoxGeometry(270, 92, 96), mountainMat);
-  tablePlateau.position.set(-290, 68, -470);
+  const tablePlateau = new THREE.Mesh(new THREE.BoxGeometry(450, 155, 150), mountainMat);
+  tablePlateau.position.set(-460, 112, -790);
   worldGroup.add(tablePlateau);
 
-  const devilsPeak = new THREE.Mesh(new THREE.ConeGeometry(88, 128, 6), fynbosMat);
-  devilsPeak.position.set(-100, 62, -460);
+  const devilsPeak = new THREE.Mesh(new THREE.ConeGeometry(140, 205, 7), fynbosMat);
+  devilsPeak.position.set(-165, 98, -770);
   worldGroup.add(devilsPeak);
 
-  const lionsHead = new THREE.Mesh(new THREE.ConeGeometry(72, 102, 7), fynbosMat);
-  lionsHead.position.set(-485, 49, -430);
+  const lionsHead = new THREE.Mesh(new THREE.ConeGeometry(118, 162, 8), fynbosMat);
+  lionsHead.position.set(-760, 78, -720);
   worldGroup.add(lionsHead);
 
-  // 3. Drivable Asphalt Road Grid + Sidewalk Curbs & Road Edge Markings
-  const asphaltTex = makeAsphaltTexture();
-  asphaltTex.anisotropy = maxAnisotropy;
+  // 3. Expanded 6x6 Drivable Asphalt PBR Road Grid (1.48km Basin) + Curved Intersections
+  const asphaltPBR = makeAsphaltPBRTextures(maxAnisotropy, quality.textureSize, quality.allowNormalMaps);
+  const concretePBR = makeConcretePBRTextures(maxAnisotropy);
+
   const roadMat = new THREE.MeshPhysicalMaterial({
-    map: asphaltTex,
+    map: asphaltPBR.map,
+    normalMap: asphaltPBR.normalMap,
+    normalScale: new THREE.Vector2(0.9, 0.9),
+    roughnessMap: quality.allowClearcoat ? asphaltPBR.roughnessMap : null,
     color: 0xffffff,
-    roughness: 0.86,
+    roughness: 0.88,
     metalness: 0.06,
     clearcoat: 0.0,
     clearcoatRoughness: 0.14,
     envMapIntensity: 0.45,
   });
-  const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9 });
-  const lineMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.7 });
-  const whiteLineMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.7 });
+  const sidewalkMat = new THREE.MeshStandardMaterial({
+    color: 0xcbd5e1,
+    map: concretePBR.map,
+    normalMap: quality.allowNormalMaps ? concretePBR.normalMap : null,
+    normalScale: new THREE.Vector2(0.65, 0.65),
+    roughness: 0.88,
+  });
+  const lineMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.65 });
+  const whiteLineMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.65 });
 
-  const roadLen = 560;
+  const xRoadSpan = 1200;
+  const xRoadMidX = 0;
+  const zRoadSpan = 1140;
+  const zRoadMidZ = 10;
+
   X_ROADS.forEach((rx) => {
-    const sidewalk = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_WIDTH + 3.2, roadLen), sidewalkMat);
+    const sidewalk = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_WIDTH + 3.2, zRoadSpan), sidewalkMat);
     sidewalk.rotation.x = -Math.PI / 2;
-    sidewalk.position.set(rx, 0.018, 10);
+    sidewalk.position.set(rx, 0.018, zRoadMidZ);
+    sidewalk.receiveShadow = true;
     worldGroup.add(sidewalk);
 
-    const road = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_WIDTH, roadLen), roadMat);
+    const road = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_WIDTH, zRoadSpan), roadMat);
     road.rotation.x = -Math.PI / 2;
-    road.position.set(rx, 0.03, 10);
+    road.position.set(rx, 0.032, zRoadMidZ);
     road.receiveShadow = true;
     worldGroup.add(road);
 
-    const centerLine = new THREE.Mesh(new THREE.PlaneGeometry(0.28, roadLen), lineMat);
+    const centerLine = new THREE.Mesh(new THREE.PlaneGeometry(0.28, zRoadSpan), lineMat);
     centerLine.rotation.x = -Math.PI / 2;
-    centerLine.position.set(rx, 0.05, 10);
+    centerLine.position.set(rx, 0.052, zRoadMidZ);
     worldGroup.add(centerLine);
   });
-   Z_ROADS.forEach((rz) => {
-    const sidewalk = new THREE.Mesh(new THREE.PlaneGeometry(580, ROAD_WIDTH + 3.2), sidewalkMat);
+
+  Z_ROADS.forEach((rz) => {
+    const sidewalk = new THREE.Mesh(new THREE.PlaneGeometry(xRoadSpan, ROAD_WIDTH + 3.2), sidewalkMat);
     sidewalk.rotation.x = -Math.PI / 2;
-    sidewalk.position.set(0, 0.022, rz);
+    sidewalk.position.set(xRoadMidX, 0.022, rz);
+    sidewalk.receiveShadow = true;
     worldGroup.add(sidewalk);
 
-    const road = new THREE.Mesh(new THREE.PlaneGeometry(580, ROAD_WIDTH), roadMat);
+    const road = new THREE.Mesh(new THREE.PlaneGeometry(xRoadSpan, ROAD_WIDTH), roadMat);
     road.rotation.x = -Math.PI / 2;
-    road.position.set(0, 0.04, rz);
+    road.position.set(xRoadMidX, 0.04, rz);
     road.receiveShadow = true;
     worldGroup.add(road);
 
-    const centerLine = new THREE.Mesh(new THREE.PlaneGeometry(580, 0.28), whiteLineMat);
+    const centerLine = new THREE.Mesh(new THREE.PlaneGeometry(xRoadSpan, 0.28), whiteLineMat);
     centerLine.rotation.x = -Math.PI / 2;
-    centerLine.position.set(0, 0.06, rz);
+    centerLine.position.set(xRoadMidX, 0.058, rz);
     worldGroup.add(centerLine);
   });
+
+  // 3a. Instanced Curved Intersection Corner Fillets, Curved Sidewalk Curbs & Crosswalks
+  const R = INTERSECTION_CURVE_RADIUS;
+  const filletShape = new THREE.Shape();
+  filletShape.moveTo(0, 0);
+  filletShape.lineTo(R, 0);
+  filletShape.absarc(R, R, R, -Math.PI / 2, -Math.PI, true);
+  filletShape.lineTo(0, 0);
+  const filletGeo = new THREE.ShapeGeometry(filletShape, 14);
+  filletGeo.rotateX(-Math.PI / 2);
+
+  const curbGeo = new THREE.RingGeometry(R - 0.1, R + 1.45, 14, 1, Math.PI, Math.PI / 2);
+  curbGeo.rotateX(-Math.PI / 2);
+  curbGeo.translate(R, 0.046, R);
+
+  const edgeStripeGeo = new THREE.RingGeometry(R - 0.16, R + 0.08, 14, 1, Math.PI, Math.PI / 2);
+  edgeStripeGeo.rotateX(-Math.PI / 2);
+  edgeStripeGeo.translate(R, 0.055, R);
+
+  const cornerTransforms: { x: number; z: number; rotY: number }[] = [];
+  const halfW = ROAD_WIDTH / 2;
+  X_ROADS.forEach((rx) => {
+    Z_ROADS.forEach((rz) => {
+      cornerTransforms.push({ x: rx + halfW, z: rz + halfW, rotY: 0 });
+      cornerTransforms.push({ x: rx - halfW, z: rz + halfW, rotY: -Math.PI / 2 });
+      cornerTransforms.push({ x: rx - halfW, z: rz - halfW, rotY: Math.PI });
+      cornerTransforms.push({ x: rx + halfW, z: rz - halfW, rotY: Math.PI / 2 });
+    });
+  });
+
+  const filletInst = new THREE.InstancedMesh(filletGeo, roadMat, cornerTransforms.length);
+  const curbInst = new THREE.InstancedMesh(curbGeo, sidewalkMat, cornerTransforms.length);
+  const edgeInst = new THREE.InstancedMesh(edgeStripeGeo, lineMat, cornerTransforms.length);
+  filletInst.receiveShadow = true;
+  curbInst.receiveShadow = true;
+
+  const cornerDummy = new THREE.Object3D();
+  cornerTransforms.forEach((ct, i) => {
+    cornerDummy.position.set(ct.x, 0.044, ct.z);
+    cornerDummy.rotation.set(0, ct.rotY, 0);
+    cornerDummy.scale.setScalar(1);
+    cornerDummy.updateMatrix();
+    filletInst.setMatrixAt(i, cornerDummy.matrix);
+    curbInst.setMatrixAt(i, cornerDummy.matrix);
+    edgeInst.setMatrixAt(i, cornerDummy.matrix);
+  });
+  filletInst.instanceMatrix.needsUpdate = true;
+  curbInst.instanceMatrix.needsUpdate = true;
+  edgeInst.instanceMatrix.needsUpdate = true;
+  worldGroup.add(filletInst, curbInst, edgeInst);
+
+  const zebraCount = X_ROADS.length * Z_ROADS.length * 4 * 5;
+  const zebraGeo = new THREE.PlaneGeometry(0.72, 2.5);
+  zebraGeo.rotateX(-Math.PI / 2);
+  const zebraInst = new THREE.InstancedMesh(zebraGeo, whiteLineMat, zebraCount);
+  const zDummy = new THREE.Object3D();
+  let zIdx = 0;
+  X_ROADS.forEach((rx) => {
+    Z_ROADS.forEach((rz) => {
+      const cwDist = halfW + R + 1.8;
+      for (let s = -2; s <= 2; s++) {
+        zDummy.position.set(rx + s * 2.7, 0.06, rz - cwDist);
+        zDummy.rotation.set(0, 0, 0);
+        zDummy.updateMatrix();
+        zebraInst.setMatrixAt(zIdx++, zDummy.matrix);
+
+        zDummy.position.set(rx + s * 2.7, 0.06, rz + cwDist);
+        zDummy.updateMatrix();
+        zebraInst.setMatrixAt(zIdx++, zDummy.matrix);
+
+        zDummy.position.set(rx - cwDist, 0.06, rz + s * 2.7);
+        zDummy.rotation.set(0, Math.PI / 2, 0);
+        zDummy.updateMatrix();
+        zebraInst.setMatrixAt(zIdx++, zDummy.matrix);
+
+        zDummy.position.set(rx + cwDist, 0.06, rz + s * 2.7);
+        zDummy.updateMatrix();
+        zebraInst.setMatrixAt(zIdx++, zDummy.matrix);
+      }
+    });
+  });
+  zebraInst.instanceMatrix.needsUpdate = true;
+  worldGroup.add(zebraInst);
 
   const colliders: StaticCollider[] = [];
+  const parkedSpots: WorldParkedSpot[] = [];
   const lampGlowMats: THREE.MeshStandardMaterial[] = [];
-  const lampPools: THREE.Mesh[] = [];
+  const lampPools: (THREE.Mesh | THREE.InstancedMesh)[] = [];
 
-  // 3b. Parking Plazas with White Stall Lines & Parked Fortuner/Everest SUVs
+  // 3b. Parking Plazas with White Stall Lines & Parked Vehicles
   const lampPoleMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.65 });
   const parkedPalette = ['#f8fafc', '#0f766e', '#dc2626', '#2563eb', '#475569', '#eab308'];
   let parkedIdx = 0;
@@ -286,15 +643,28 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
 
         if ((Math.abs(Math.round(bx)) + rIdx) % 2 === 0 && bx < lot.halfW - 9) {
           const carCol = parkedPalette[parkedIdx % parkedPalette.length];
-          const kind = parkedIdx % 2 === 0 ? 'bakkie' : 'sedan';
-          parkedIdx++;
-          const { group } = createCivilianVehicle(kind, carCol);
+          const kind: DrivableVehicleKind =
+            parkedIdx % 5 === 0 ? 'taxi' : parkedIdx % 3 === 0 ? 'bakkie' : 'sedan';
+          const spotNum = parkedIdx++;
+          const { group } = createCivilianVehicle(kind === 'taxi' ? 'rival-taxi' : kind, carCol, 'lod');
           const carX = lot.x + bx + 2.1;
           const carZ = lot.z + rzOff;
+          const heading = rIdx === 0 ? 0 : Math.PI;
           group.position.set(carX, 0, carZ);
-          group.rotation.y = rIdx === 0 ? 0 : Math.PI;
+          group.rotation.y = heading;
           worldGroup.add(group);
+          const colliderIndex = colliders.length;
           colliders.push({ x: carX, z: carZ, halfW: 1.05, halfD: 2.35, kind: 'car' });
+          parkedSpots.push({
+            id: `lot_${lot.id}_${spotNum}`,
+            kind,
+            colorHex: carCol,
+            x: carX,
+            z: carZ,
+            heading,
+            mesh: group,
+            colliderIndex,
+          });
         }
       }
     });
@@ -362,7 +732,14 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
   const rankBeaconRings: THREE.Mesh[] = [];
   const rankSteelMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.76, roughness: 0.34 });
   const rankRoofMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.65, roughness: 0.42 });
-  const concretePlatformMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9, metalness: 0.05 });
+  const concretePlatformMat = new THREE.MeshStandardMaterial({
+    color: 0xcbd5e1,
+    map: concretePBR.map,
+    normalMap: concretePBR.normalMap,
+    normalScale: new THREE.Vector2(0.75, 0.75),
+    roughness: 0.9,
+    metalness: 0.05,
+  });
   const benchWoodMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.85 });
 
   CAPE_TOWN_RANKS.forEach((rank, rIdx) => {
@@ -475,7 +852,7 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
     });
 
     const shelterRoof = new THREE.Mesh(new THREE.BoxGeometry(26.4, 0.16, 13.0), rankRoofMat);
-     shelterRoof.position.set(0, 4.65, roofCenterZ);
+    shelterRoof.position.set(0, 4.65, roofCenterZ);
     shelterRoof.rotation.x = sz * 0.05;
     shelterRoof.castShadow = true;
     shelterRoof.receiveShadow = true;
@@ -523,19 +900,32 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
     lampPools.push(rankLightPool);
     g.add(rankLightPool);
 
-    // 2 Parked Rival Sesfikile Taxis inside Bays 1 & 4
     [-9.6, 4.8].forEach((bayX, bIdx) => {
       const parkedCol = (rIdx + bIdx) % 2 === 0 ? '#f8fafc' : '#fef08a';
-      const { group: taxiMesh } = createCivilianVehicle('rival-taxi', parkedCol);
+      const { group: taxiMesh } = createCivilianVehicle('rival-taxi', parkedCol, 'lod');
+      const heading = sz > 0 ? 0 : Math.PI;
       taxiMesh.position.set(bayX, 0, bayLineZ + sz * 0.4);
-      taxiMesh.rotation.y = sz > 0 ? 0 : Math.PI;
+      taxiMesh.rotation.y = heading;
       g.add(taxiMesh);
+      const worldX = rank.plazaX + bayX;
+      const worldZ = rank.plazaZ + bayLineZ + sz * 0.4;
+      const colliderIndex = colliders.length;
       colliders.push({
-        x: rank.plazaX + bayX,
-        z: rank.plazaZ + bayLineZ + sz * 0.4,
+        x: worldX,
+        z: worldZ,
         halfW: 1.05,
         halfD: 2.4,
         kind: 'car',
+      });
+      parkedSpots.push({
+        id: `rank_${rank.id}_${bIdx}`,
+        kind: 'taxi',
+        colorHex: parkedCol,
+        x: worldX,
+        z: worldZ,
+        heading,
+        mesh: taxiMesh,
+        colliderIndex,
       });
     });
 
@@ -624,8 +1014,8 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.65, roughness: 0.38 });
   TRAFFIC_LIGHTS.forEach((tl) => {
     ([
-      { ox: 10.5, oz: 10.5, rotY: 0 },
-      { ox: -10.5, oz: -10.5, rotY: Math.PI },
+      { ox: 12.2, oz: 12.2, rotY: 0 },
+      { ox: -12.2, oz: -12.2, rotY: Math.PI },
     ] as const).forEach(({ ox, oz, rotY }) => {
       const g = new THREE.Group();
       g.position.set(tl.x + ox, 0, tl.z + oz);
@@ -664,29 +1054,29 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
   // 8b. Roadside Boulevard Streetlights
   const streetLampSpots: { x: number; z: number; rotY: number }[] = [];
   const nearIntersection = (x: number, z: number) =>
-    X_ROADS.some((rx) => Math.abs(x - rx) < 15) && Z_ROADS.some((rz) => Math.abs(z - rz) < 15);
+    X_ROADS.some((rx) => Math.abs(x - rx) < 22) && Z_ROADS.some((rz) => Math.abs(z - rz) < 22);
   const nearReservedZone = (x: number, z: number) =>
     CAPE_TOWN_RANKS.some(
       (r) =>
-        Math.hypot(x - r.x, z - r.z) < 20 ||
-        (Math.abs(x - r.plazaX) < RANK_PLAZA_HALF_W + 4 && Math.abs(z - r.plazaZ) < RANK_PLAZA_HALF_D + 4)
+        Math.hypot(x - r.x, z - r.z) < 24 ||
+        (Math.abs(x - r.plazaX) < RANK_PLAZA_HALF_W + 6 && Math.abs(z - r.plazaZ) < RANK_PLAZA_HALF_D + 6)
     ) ||
-    PETROL_STATIONS.some((s) => Math.hypot(x - s.x, z - s.z) < 20) ||
-    PARKING_LOTS.some((l) => Math.abs(x - l.x) < l.halfW + 4 && Math.abs(z - l.z) < l.halfD + 4);
+    PETROL_STATIONS.some((s) => Math.hypot(x - s.x, z - s.z) < 22) ||
+    PARKING_LOTS.some((l) => Math.abs(x - l.x) < l.halfW + 6 && Math.abs(z - l.z) < l.halfD + 6);
 
   X_ROADS.forEach((rx) => {
-    for (let z = -230; z <= 250; z += 56) {
+    for (let z = -515; z <= 535; z += 70) {
       if (!nearIntersection(rx, z) && !nearReservedZone(rx, z)) {
-        streetLampSpots.push({ x: rx - 10.4, z, rotY: 0 });
-        streetLampSpots.push({ x: rx + 10.4, z: z + 28, rotY: Math.PI });
+        streetLampSpots.push({ x: rx - 10.6, z, rotY: 0 });
+        streetLampSpots.push({ x: rx + 10.6, z: z + 35, rotY: Math.PI });
       }
     }
   });
   Z_ROADS.forEach((rz) => {
-    for (let x = -230; x <= 230; x += 56) {
+    for (let x = -540; x <= 540; x += 70) {
       if (!nearIntersection(x, rz) && !nearReservedZone(x, rz)) {
-        streetLampSpots.push({ x, z: rz - 10.4, rotY: -Math.PI / 2 });
-        streetLampSpots.push({ x: x + 28, z: rz + 10.4, rotY: Math.PI / 2 });
+        streetLampSpots.push({ x, z: rz - 10.6, rotY: -Math.PI / 2 });
+        streetLampSpots.push({ x: x + 35, z: rz + 10.6, rotY: Math.PI / 2 });
       }
     }
   });
@@ -740,37 +1130,34 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
     worldGroup.add(slPoleInst, slArmInst, slBulbInst, slPoolInst);
   }
 
-  // 9. Cape Town Buildings with Window Facade Textures
+  // 9. Cape Town Buildings with Lit Window Emissive Maps
   const buildingColors = ['#94a3b8', '#64748b', '#d6d3d1', '#cbd5e1', '#b45309', '#0e7490', '#be123c', '#15803d'];
-  const cbdMats = buildingColors.map(
-    (c) => new THREE.MeshStandardMaterial({ map: makeBuildingFacadeTexture(c, true), roughness: 0.65, metalness: 0.25 })
-  );
-  const subMats = buildingColors.map(
-    (c) => new THREE.MeshStandardMaterial({ map: makeBuildingFacadeTexture(c, false), roughness: 0.82, metalness: 0.08 })
-  );
+  const cbdMats = buildingColors.map((c) => makeBuildingMaterialSet(c, true, quality.buildingTexSize));
+  const subMats = buildingColors.map((c) => makeBuildingMaterialSet(c, false, quality.buildingTexSize));
+  const buildingEmissiveMats = [...cbdMats, ...subMats];
 
-  for (let gx = -320; gx <= 320; gx += 46) {
-    for (let gz = -300; gz <= 320; gz += 46) {
-      if (isPointOnRoad(gx, gz, 14)) continue;
+  for (let gx = -510; gx <= 510; gx += 62) {
+    for (let gz = -480; gz <= 500; gz += 62) {
+      if (isPointOnRoad(gx, gz, 16)) continue;
       if (
         CAPE_TOWN_RANKS.some(
-          (r) => Math.hypot(gx - r.x, gz - r.z) < 30 || (Math.abs(gx - r.plazaX) < 25 && Math.abs(gz - r.plazaZ) < 22)
+          (r) => Math.hypot(gx - r.x, gz - r.z) < 32 || (Math.abs(gx - r.plazaX) < 28 && Math.abs(gz - r.plazaZ) < 24)
         )
       ) {
         continue;
       }
-      if (PETROL_STATIONS.some((s) => Math.hypot(gx - s.x, gz - s.z) < 26)) continue;
-      if (PARKING_LOTS.some((l) => Math.abs(gx - l.x) < l.halfW + 14 && Math.abs(gz - l.z) < l.halfD + 14)) continue;
+      if (PETROL_STATIONS.some((s) => Math.hypot(gx - s.x, gz - s.z) < 28)) continue;
+      if (PARKING_LOTS.some((l) => Math.abs(gx - l.x) < l.halfW + 15 && Math.abs(gz - l.z) < l.halfD + 15)) continue;
 
-      const isCBD = gx < -170 && gz < -150;
-      const isTownship = gz > -20;
-      const width = isCBD ? 18 + (Math.abs(gx * 7) % 10) : isTownship ? 8 + (Math.abs(gx) % 6) : 12 + (Math.abs(gz) % 8);
-      const depth = isCBD ? 18 + (Math.abs(gz * 3) % 10) : isTownship ? 7 + (Math.abs(gz) % 5) : 12;
+      const isCBD = gx < -200 && gz < -240;
+      const isTownship = gz > 0;
+      const width = isCBD ? 20 + (Math.abs(gx * 7) % 10) : isTownship ? 9 + (Math.abs(gx) % 6) : 14 + (Math.abs(gz) % 8);
+      const depth = isCBD ? 20 + (Math.abs(gz * 3) % 10) : isTownship ? 8 + (Math.abs(gz) % 5) : 14;
       const height = isCBD
-        ? 26 + (Math.abs(gx * gz) % 42)
+        ? 28 + (Math.abs(gx * gz) % 44)
         : isTownship
           ? 3.8 + (Math.abs(gx + gz) % 4)
-          : 10 + (Math.abs(gx * 5 + gz) % 14);
+          : 11 + (Math.abs(gx * 5 + gz) % 14);
 
       const matIdx = Math.abs(Math.floor(gx + gz)) % buildingColors.length;
       const b = new THREE.Mesh(
@@ -778,8 +1165,8 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
         isCBD ? cbdMats[matIdx] : subMats[matIdx]
       );
       b.position.set(gx, height / 2, gz);
-      b.castShadow = true;
-      b.receiveShadow = true;
+      b.castShadow = castShadows;
+      b.receiveShadow = castShadows;
       worldGroup.add(b);
       colliders.push({ x: gx, z: gz, halfW: width / 2, halfD: depth / 2, kind: 'building' });
     }
@@ -788,18 +1175,18 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
   // 10. Roadside Cape Town Palm Trees
   const palmCoords: [number, number][] = [];
   X_ROADS.forEach((rx) => {
-    for (let z = -215; z <= 235; z += 44) {
+    for (let z = -505; z <= 515; z += 56) {
       if (!nearIntersection(rx, z) && !nearReservedZone(rx, z)) {
-        palmCoords.push([rx - 12.2, z + 12]);
-        palmCoords.push([rx + 12.2, z - 12]);
+        palmCoords.push([rx - 12.6, z + 14]);
+        palmCoords.push([rx + 12.6, z - 14]);
       }
     }
   });
   Z_ROADS.forEach((rz) => {
-    for (let x = -215; x <= 215; x += 48) {
+    for (let x = -530; x <= 530; x += 62) {
       if (!nearIntersection(x, rz) && !nearReservedZone(x, rz)) {
-        palmCoords.push([x + 12, rz - 12.2]);
-        palmCoords.push([x - 12, rz + 12.2]);
+        palmCoords.push([x + 14, rz - 12.6]);
+        palmCoords.push([x - 14, rz + 12.6]);
       }
     }
   });
@@ -832,7 +1219,7 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
   }
 
   // 11. Night Sky Starfield
-  const starCount = 900;
+  const starCount = quality.starCount;
   const starPos = new Float32Array(starCount * 3);
   for (let i = 0; i < starCount; i++) {
     starPos[i * 3] = (Math.random() - 0.5) * WORLD_HALF_SIZE * 4.5;
@@ -852,7 +1239,10 @@ export function buildCapeTownWorld(scene: THREE.Scene, maxAnisotropy: number): W
     rankBeaconRings,
     roadMat,
     oceanMat,
+    oceanNormalTex,
+    buildingEmissiveMats,
     colliders,
+    parkedSpots,
     starField,
     lampGlowMats,
     lampPools,
