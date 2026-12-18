@@ -9,8 +9,11 @@ export interface TaxiRig {
   bodyGroup: THREE.Group;
   hiaceBodyMesh: THREE.Object3D | null;
   slidingDoor: THREE.Object3D;
+  doorwayStepwell?: THREE.Mesh;
+  doorTargetLocal: THREE.Vector3;
   gaardjieGroup?: THREE.Group;
   gaardjieArm?: THREE.Group;
+  gaardjieElbow?: THREE.Group;
   steeringWheel: THREE.Group;
   speedNeedle: THREE.Mesh;
   rpmNeedle: THREE.Mesh;
@@ -27,6 +30,8 @@ export interface TaxiRig {
   driverGroup: THREE.Group;
   lightRed?: THREE.Mesh;
   lightBlue?: THREE.Mesh;
+  redLights?: THREE.Mesh[];
+  blueLights?: THREE.Mesh[];
 }
 
 export interface EmergencyRig {
@@ -34,10 +39,24 @@ export interface EmergencyRig {
   wheels: THREE.Group[];
   lightRed: THREE.Mesh;
   lightBlue: THREE.Mesh;
+  redLights?: THREE.Mesh[];
+  blueLights?: THREE.Mesh[];
 }
 
 export interface PedestrianRig {
   group: THREE.Group;
+  bodyRoot: THREE.Group;
+  torso: THREE.Group;
+  head: THREE.Group;
+  rightShoulder: THREE.Group;
+  rightElbow: THREE.Group;
+  leftShoulder: THREE.Group;
+  leftElbow: THREE.Group;
+  rightHip: THREE.Group;
+  rightKnee: THREE.Group;
+  leftHip: THREE.Group;
+  leftKnee: THREE.Group;
+  // Legacy limb aliases for smooth compatibility
   rightArm: THREE.Group;
   leftArm: THREE.Group;
   leftLeg: THREE.Group;
@@ -121,6 +140,8 @@ const EVEREST_GLB_PATH = '/SRG_security_Everest_2023.glb';
 const AMBULANCE_GLB_PATH = '/ambulance_with_interior.glb';
 const QUANTUM_GLX_2020_GLB_PATH = '/toyota_hiace_passenger_van_l2h3_glx_2020.glb';
 const QUANTUM_GLX_2020_TARGET_LENGTH = 5.38;
+const SAPS_HILUX_GLB_PATH = '/Saps_Hilux-Update3.glb';
+const SAPS_HILUX_TARGET_LENGTH = 5.33;
 
 void loadGlbNormalized(EVEREST_GLB_PATH, 4.92);
 void loadGlbNormalized(AMBULANCE_GLB_PATH, 5.4);
@@ -223,6 +244,8 @@ function isGlxPaintMaterial(meshName: string, mat: THREE.Material): boolean {
   return true;
 }
 
+const glxPaintMatCache = new Map<string, THREE.Material>();
+
 function buildNormalizedQuantumGlx2020(raw: THREE.Group, customColorHex: string): THREE.Group {
   const wrapper = new THREE.Group();
   const clone = raw.clone(true);
@@ -245,7 +268,7 @@ function buildNormalizedQuantumGlx2020(raw: THREE.Group, customColorHex: string)
   clone.position.set(-scaledCenter.x, -scaledBox.min.y, -scaledCenter.z);
   clone.updateMatrixWorld(true);
 
-  // Hide baked GLB wheels so procedural rotating/steering chrome alloy wheels spin cleanly without z-fighting
+  // Hide baked separate wheel meshes if present, and cache painted material clones per color for fast mobile traffic reuse
   const meshBox = new THREE.Box3();
   clone.traverse((child) => {
     const mesh = child as THREE.Mesh;
@@ -262,6 +285,10 @@ function buildNormalizedQuantumGlx2020(raw: THREE.Group, customColorHex: string)
 
     const applyTint = (origMat: THREE.Material) => {
       if (!isGlxPaintMaterial(mesh.name, origMat)) return origMat;
+      const cacheKey = `${origMat.uuid}_${customColorHex}`;
+      const existing = glxPaintMatCache.get(cacheKey);
+      if (existing) return existing;
+
       const clonedMat = origMat.clone() as THREE.MeshPhysicalMaterial;
       clonedMat.color = new THREE.Color(customColorHex);
       if (clonedMat.roughness !== undefined) {
@@ -270,7 +297,8 @@ function buildNormalizedQuantumGlx2020(raw: THREE.Group, customColorHex: string)
       if (clonedMat.metalness !== undefined) {
         clonedMat.metalness = Math.min(clonedMat.metalness, 0.22);
       }
-      clonedMat.userData = { ...(clonedMat.userData || {}), isGlxPaint: true };
+      clonedMat.userData = { ...(clonedMat.userData || {}), isGlxPaint: true, sharedPool: true };
+      glxPaintMatCache.set(cacheKey, clonedMat);
       return clonedMat;
     };
 
@@ -282,8 +310,48 @@ function buildNormalizedQuantumGlx2020(raw: THREE.Group, customColorHex: string)
   });
 
   wrapper.add(clone);
+
+  // Mount procedural South African flag ribbon stripes cleanly along both left (-X) and right (+X) side doors
+  addSAFlagRibbonsToFlanks(wrapper, 0.946, 0.86, -0.05, 3.4, 0.62, false);
+
   return wrapper;
 }
+
+function buildNormalizedSapsHilux(raw: THREE.Group): THREE.Group {
+  const wrapper = new THREE.Group();
+  const clone = raw.clone(true);
+
+  orientVanForwardPlusZ(clone);
+
+  const fullBox = new THREE.Box3().setFromObject(clone);
+  const fullSize = new THREE.Vector3();
+  fullBox.getSize(fullSize);
+
+  const lengthAxis = Math.max(fullSize.z, fullSize.x, 0.001);
+  const uniformScale = SAPS_HILUX_TARGET_LENGTH / lengthAxis;
+  clone.scale.setScalar(uniformScale);
+  clone.updateMatrixWorld(true);
+
+  const scaledBox = new THREE.Box3().setFromObject(clone);
+  const scaledCenter = new THREE.Vector3();
+  scaledBox.getCenter(scaledCenter);
+  clone.position.set(-scaledCenter.x, -scaledBox.min.y, -scaledCenter.z);
+  clone.updateMatrixWorld(true);
+
+  clone.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (mesh.isMesh) {
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+    }
+  });
+
+  wrapper.add(clone);
+  return wrapper;
+}
+
+void loadRawGlbOnce(QUANTUM_GLX_2020_GLB_PATH);
+void loadRawGlbOnce(SAPS_HILUX_GLB_PATH);
 
 let cachedContactTex: THREE.CanvasTexture | null = null;
 function getContactShadowTexture(): THREE.CanvasTexture {
@@ -1337,66 +1405,100 @@ function createQuantumSlidingDoorMesh(
   return doorGroup;
 }
 
-function createGaardjieOperator(): { group: THREE.Group; arm: THREE.Group } {
+function createGaardjieOperator(): { group: THREE.Group; arm: THREE.Group; elbow: THREE.Group } {
   const g = new THREE.Group();
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0x7c4a2d, roughness: 0.72 });
-  const hiVisMat = new THREE.MeshStandardMaterial({
-    color: 0xeab308,
-    emissive: 0xca8a04,
-    emissiveIntensity: 0.28,
-    roughness: 0.55,
-  });
-  const reflectiveMat = new THREE.MeshStandardMaterial({
-    color: 0xfef08a,
-    emissive: 0xfacc15,
-    emissiveIntensity: 0.45,
-    roughness: 0.3,
-  });
-  const hoodieMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
-  const pantsMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.85 });
+  const geos = getSharedHumanGeometries();
+  const skinMat = getCachedHumanMat(0x7c4a2d, 0.72);
+  const hairMat = getCachedHumanMat(0x18181b, 0.9);
+  const eyeMat = getCachedHumanMat(0x09090b, 0.3);
+  const hiVisMat = getCachedHumanMat(0xeab308, 0.52, 0.05, 0xca8a04, 0.26);
+  const reflectiveMat = getCachedHumanMat(0xfef08a, 0.3, 0.1, 0xfacc15, 0.45);
+  const hoodieMat = getCachedHumanMat(0x1e293b, 0.8);
+  const pantsMat = getCachedHumanMat(0x0f172a, 0.85);
+  const shoeMat = getCachedHumanMat(0x09090b, 0.75);
 
-  // Legs standing on stepwell
+  // Articulated standing legs on stepwell
   ([-0.1, 0.1] as const).forEach((lx) => {
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.62, 0.14), pantsMat);
-    leg.position.set(lx, 0.31, 0);
-    leg.castShadow = true;
+    const leg = new THREE.Group();
+    leg.position.set(lx, 0.68, 0);
+    const thigh = new THREE.Mesh(geos.thigh, pantsMat);
+    thigh.scale.y = 0.82;
+    thigh.position.y = -0.16;
+    const shin = new THREE.Mesh(geos.shin, pantsMat);
+    shin.scale.y = 0.82;
+    shin.position.y = -0.48;
+    const shoe = new THREE.Mesh(geos.shoe, shoeMat);
+    shoe.position.set(0, -0.65, 0.035);
+    leg.add(thigh, shin, shoe);
     g.add(leg);
   });
 
   // Hi-vis Gaardjie vest & reflective stripes
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.52, 0.22), hiVisMat);
-  torso.position.set(0, 0.86, 0);
-  torso.castShadow = true;
-  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.39, 0.08, 0.23), reflectiveMat);
-  stripe.position.set(0, 0.78, 0);
-  g.add(torso, stripe);
+  const torso = new THREE.Group();
+  torso.position.set(0, 0.68, 0);
+  const chest = new THREE.Mesh(geos.torso, hiVisMat);
+  chest.position.y = 0.3;
+  chest.castShadow = true;
+  const stripe = new THREE.Mesh(geos.vestStripe, reflectiveMat);
+  stripe.position.y = 0.22;
+  const neck = new THREE.Mesh(geos.neck, skinMat);
+  neck.position.y = 0.54;
+  torso.add(chest, stripe, neck);
 
-  // Head + Cape Town flat-brim cap
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 12), skinMat);
-  head.position.set(0, 1.25, 0);
-  const capCrown = new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.14, 0.09, 12), hoodieMat);
-  capCrown.position.set(0, 1.33, 0);
-  const capBrim = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.025, 0.14), hoodieMat);
-  capBrim.position.set(0, 1.31, 0.12);
-  g.add(head, capCrown, capBrim);
+  // Sculpted articulated head + facial features + Cape Town flat-brim cap
+  const head = new THREE.Group();
+  head.position.set(0, 0.65, 0);
+  const cranium = new THREE.Mesh(geos.head, skinMat);
+  cranium.scale.set(0.92, 1.08, 0.96);
+  const eyeL = new THREE.Mesh(geos.eye, eyeMat);
+  eyeL.position.set(-0.042, 0.02, 0.112);
+  const eyeR = new THREE.Mesh(geos.eye, eyeMat);
+  eyeR.position.set(0.042, 0.02, 0.112);
+  const nose = new THREE.Mesh(geos.nose, skinMat);
+  nose.position.set(0, -0.008, 0.125);
+  const mouth = new THREE.Mesh(geos.mouth, hairMat);
+  mouth.position.set(0, -0.052, 0.114);
+  const capCrown = new THREE.Mesh(geos.capCrown, hoodieMat);
+  capCrown.position.y = 0.078;
+  const capBrim = new THREE.Mesh(geos.capBrim, hoodieMat);
+  capBrim.position.set(0, 0.055, 0.12);
+  head.add(cranium, eyeL, eyeR, nose, mouth, capCrown, capBrim);
+  torso.add(head);
 
-  // Left hand gripping door frame
-  const leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.44, 0.1), hoodieMat);
-  leftArm.position.set(-0.24, 0.86, 0.08);
-  leftArm.rotation.x = -0.35;
-  g.add(leftArm);
+  // Left arm gripping doorway grab bar (shoulder + bent elbow)
+  const leftShoulder = new THREE.Group();
+  leftShoulder.position.set(-0.23, 0.48, 0);
+  leftShoulder.rotation.x = -0.35;
+  const lUpper = new THREE.Mesh(geos.upperArm, hoodieMat);
+  lUpper.position.y = -0.11;
+  const leftElbow = new THREE.Group();
+  leftElbow.position.y = -0.22;
+  leftElbow.rotation.x = -0.45;
+  const lFore = new THREE.Mesh(geos.forearm, skinMat);
+  lFore.position.y = -0.1;
+  const lHand = new THREE.Mesh(geos.hand, skinMat);
+  lHand.position.y = -0.22;
+  leftElbow.add(lFore, lHand);
+  leftShoulder.add(lUpper, leftElbow);
+  torso.add(leftShoulder);
 
-  // Animated Right Arm operating sliding door & waving commuters in
-  const rightArmPivot = new THREE.Group();
-  rightArmPivot.position.set(0.24, 1.04, 0);
-  const rightArmMesh = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.46, 0.1), hoodieMat);
-  rightArmMesh.position.y = -0.21;
-  const rightHand = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), skinMat);
-  rightHand.position.y = -0.45;
-  rightArmPivot.add(rightArmMesh, rightHand);
-  g.add(rightArmPivot);
+  // Animated Right Arm (shoulder -> elbow) operating sliding door & waving commuters aboard
+  const rightShoulder = new THREE.Group();
+  rightShoulder.position.set(0.23, 0.48, 0);
+  const rUpper = new THREE.Mesh(geos.upperArm, hoodieMat);
+  rUpper.position.y = -0.11;
+  const rightElbow = new THREE.Group();
+  rightElbow.position.y = -0.22;
+  const rFore = new THREE.Mesh(geos.forearm, skinMat);
+  rFore.position.y = -0.1;
+  const rHand = new THREE.Mesh(geos.hand, skinMat);
+  rHand.position.y = -0.22;
+  rightElbow.add(rFore, rHand);
+  rightShoulder.add(rUpper, rightElbow);
+  torso.add(rightShoulder);
 
-  return { group: g, arm: rightArmPivot };
+  g.add(torso);
+  return { group: g, arm: rightShoulder, elbow: rightElbow };
 }
 
 function buildOriginalQuantumHiaceBody(
@@ -1470,7 +1572,7 @@ function buildOriginalQuantumHiaceBody(
 function buildQuantumGlx2020Container(
   mainColor: string,
   stripeColor: string,
-  spec: TaxiModelSpec
+  spec?: TaxiModelSpec
 ): THREE.Group {
   const container = new THREE.Group();
 
@@ -1515,12 +1617,28 @@ export function createSesfikileTaxi(
     : buildOriginalQuantumHiaceBody(mainColor, spec.stripeColor, spec, true);
   bodyGroup.add(hiaceShellContainer);
 
-  // Sliding door & Gaardjie aligned to body flank (L2H3 GLX is 5.38m / wider flank)
+  // Dark recessed doorway stepwell backdrop for GLX 2020 when sliding door opens on left (-X) side
+  let doorwayStepwell: THREE.Mesh | undefined;
+  if (isGlx2020) {
+    doorwayStepwell = new THREE.Mesh(
+      new THREE.BoxGeometry(0.03, 1.32, 1.24),
+      new THREE.MeshStandardMaterial({
+        color: 0x090d16,
+        roughness: 0.94,
+        polygonOffset: true,
+        polygonOffsetFactor: -3,
+      })
+    );
+    doorwayStepwell.position.set(-0.948, 1.04, 0.08);
+    doorwayStepwell.visible = false;
+    bodyGroup.add(doorwayStepwell);
+  }
+
+  // Sliding door & Gaardjie aligned cleanly to body flank (L2H3 GLX is 5.38m / body flank at x = ±0.938)
   const slidingDoor = createQuantumSlidingDoorMesh(mainColor, spec.stripeColor, driverLabel);
   if (isGlx2020) {
     slidingDoor.scale.set(1, 1.06, 1.06);
-    slidingDoor.position.set(-0.92, 1.04, 0.08);
-    // When using the full GLB body, hide redundant sliding door panel once GLB loads unless animating
+    slidingDoor.position.set(-0.964, 1.04, 0.08);
     slidingDoor.visible = false;
   } else {
     slidingDoor.position.set(-0.855, 0.98, 0.0);
@@ -1529,12 +1647,12 @@ export function createSesfikileTaxi(
 
   // Cape Town Gaardjie Door Operator standing at the left sliding doorway
   const gaardjie = createGaardjieOperator();
-  gaardjie.group.position.set(isGlx2020 ? -0.74 : -0.66, 0.45, isGlx2020 ? 0.35 : 0.28);
+  gaardjie.group.position.set(isGlx2020 ? -0.78 : -0.66, 0.45, isGlx2020 ? 0.36 : 0.28);
   gaardjie.group.rotation.y = -Math.PI / 4;
   bodyGroup.add(gaardjie.group);
 
   const shared = isGlx2020
-    ? attachSharedRigInternals(root, bodyGroup, 0.78, 2.66, 0.22, -2.66, -0.92)
+    ? attachSharedRigInternals(root, bodyGroup, 0.78, 2.66, 0.22, -2.66, -0.964)
     : attachSharedRigInternals(root, bodyGroup, 0.68, 2.48);
 
   let soundSpeakerGlow: THREE.Mesh | null = null;
@@ -1553,14 +1671,14 @@ export function createSesfikileTaxi(
 
   const wheels: THREE.Group[] = [];
   const frontWheelPivots: THREE.Group[] = [];
-  const wheelRadius = isGlx2020 ? 0.36 : 0.34;
-  const wheelWidth = isGlx2020 ? 0.23 : 0.22;
+  const wheelRadius = isGlx2020 ? 0.368 : 0.34;
+  const wheelWidth = isGlx2020 ? 0.235 : 0.22;
   const wheelCoords: [number, number, number, boolean, -1 | 1][] = isGlx2020
     ? [
-        [-0.84, wheelRadius, 1.6, true, -1],
-        [0.84, wheelRadius, 1.6, true, 1],
-        [-0.84, wheelRadius, -1.78, false, -1],
-        [0.84, wheelRadius, -1.78, false, 1],
+        [-0.822, wheelRadius, 1.836, true, -1],
+        [0.822, wheelRadius, 1.836, true, 1],
+        [-0.822, wheelRadius, -1.93, false, -1],
+        [0.822, wheelRadius, -1.93, false, 1],
       ]
     : [
         [-0.785, wheelRadius, 1.35, true, -1],
@@ -1600,9 +1718,12 @@ export function createSesfikileTaxi(
     group: root,
     bodyGroup,
     hiaceBodyMesh: hiaceShellContainer,
-    slidingDoor: isGlx2020 ? slidingDoor : slidingDoor,
+    slidingDoor,
+    doorwayStepwell,
+    doorTargetLocal: new THREE.Vector3(isGlx2020 ? -1.16 : -1.04, 0, isGlx2020 ? 0.08 : 0.0),
     gaardjieGroup: gaardjie.group,
     gaardjieArm: gaardjie.arm,
+    gaardjieElbow: gaardjie.elbow,
     steeringWheel: shared.steeringWheel,
     speedNeedle: shared.speedNeedle,
     rpmNeedle: shared.rpmNeedle,
@@ -1639,6 +1760,8 @@ export function createDrivableVehicleRig(
   let visualWheels: THREE.Group[] = [];
   let lightRed: THREE.Mesh | undefined;
   let lightBlue: THREE.Mesh | undefined;
+  let redLights: THREE.Mesh[] | undefined;
+  let blueLights: THREE.Mesh[] | undefined;
   let hlZ = 2.48;
   let hlY = 0.72;
 
@@ -1648,6 +1771,8 @@ export function createDrivableVehicleRig(
     visualWheels = em.wheels;
     lightRed = em.lightRed;
     lightBlue = em.lightBlue;
+    redLights = em.redLights;
+    blueLights = em.blueLights;
     hlZ = 2.62;
     hlY = 0.84;
   } else if (kind === 'ambulance') {
@@ -1688,6 +1813,7 @@ export function createDrivableVehicleRig(
     bodyGroup,
     hiaceBodyMesh: null,
     slidingDoor: shared.slidingDoor,
+    doorTargetLocal: new THREE.Vector3(-1.05, 0, -0.1),
     steeringWheel: shared.steeringWheel,
     speedNeedle: shared.speedNeedle,
     rpmNeedle: shared.rpmNeedle,
@@ -1704,6 +1830,8 @@ export function createDrivableVehicleRig(
     driverGroup: shared.driverGroup,
     lightRed,
     lightBlue,
+    redLights,
+    blueLights,
   };
 }
 
@@ -1944,6 +2072,9 @@ export function createPoliceVehicle(
   wheelDetail: 'hero' | 'lod' = 'hero'
 ): EmergencyRig {
   const g = new THREE.Group();
+  const fallbackGroup = new THREE.Group();
+  g.add(fallbackGroup);
+
   const isMetro = agency === 'Metro Police';
   void chassis;
 
@@ -2005,7 +2136,7 @@ export function createPoliceVehicle(
   const lowerBody = new THREE.Mesh(getHiluxBodyGeometry(), whitePaintMat);
   lowerBody.castShadow = true;
   lowerBody.receiveShadow = true;
-  g.add(lowerBody);
+  fallbackGroup.add(lowerBody);
 
   // Dark inner wheel-well liners + front & rear black rubber mudflaps
   [1.56, -1.52].forEach((wz) => {
@@ -2015,14 +2146,14 @@ export function createPoliceVehicle(
     );
     liner.rotation.z = Math.PI / 2;
     liner.position.set(0, 0.36, wz);
-    g.add(liner);
+    fallbackGroup.add(liner);
   });
   ([-0.82, 0.82] as const).forEach((mx) => {
     const frontFlap = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.3, 0.03), trimMat);
     frontFlap.position.set(mx, 0.23, 1.11);
     const rearFlap = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.3, 0.03), trimMat);
     rearFlap.position.set(mx, 0.23, -1.97);
-    g.add(frontFlap, rearFlap);
+    fallbackGroup.add(frontFlap, rearFlap);
   });
 
   // Bold "POLICE" / "SAPS" name cleanly on top of the sloped white Hilux bonnet
@@ -2030,62 +2161,57 @@ export function createPoliceVehicle(
   bonnetDecal.position.set(0, 1.09, 1.94);
   bonnetDecal.rotation.x = -Math.PI / 2 + 0.153;
   bonnetDecal.rotation.z = Math.PI;
-  g.add(bonnetDecal);
+  fallbackGroup.add(bonnetDecal);
 
   // 2. Authentic Hilux Revo 3-Slat Grille, Swept-Back Headlights & Fog-Light Bumper Pockets
   const grilleHousing = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.28, 0.08), grilleMat);
   grilleHousing.position.set(0, 0.83, 2.58);
-  g.add(grilleHousing);
+  fallbackGroup.add(grilleHousing);
   [0.77, 0.83, 0.89].forEach((gy) => {
     const slat = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.03, 0.1), chromeMat);
     slat.position.set(0, gy, 2.6);
-    g.add(slat);
+    fallbackGroup.add(slat);
   });
   const emblemRing = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.04, 14), chromeMat);
   emblemRing.rotation.x = Math.PI / 2;
   emblemRing.position.set(0, 0.83, 2.64);
-  g.add(emblemRing);
+  fallbackGroup.add(emblemRing);
 
   const lowerAirDam = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.16, 0.08), trimMat);
   lowerAirDam.position.set(0, 0.5, 2.63);
-  g.add(lowerAirDam);
+  fallbackGroup.add(lowerAirDam);
 
   ([-1, 1] as const).forEach((side) => {
-    // Large swept-back wraparound Hilux headlights
     const hl = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.16, 0.22), headlightMat);
     hl.position.set(side * 0.67, 0.85, 2.48);
     hl.rotation.y = side * 0.28;
     hl.rotation.x = 0.08;
-    // Recessed lower fog-light corner pocket
     const fogPocket = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.13, 0.1), trimMat);
     fogPocket.position.set(side * 0.68, 0.52, 2.59);
     fogPocket.rotation.y = side * 0.24;
-    // Vertical wraparound taillights
     const tl = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.34, 0.12), tailMat);
     tl.position.set(side * 0.83, 0.88, -2.51);
-    g.add(hl, fogPocket, tl);
+    fallbackGroup.add(hl, fogPocket, tl);
   });
 
   // 3. Sculpted 4-Door Toyota Hilux Double Cab + Black Trim & Raked Windshield
   const cab = new THREE.Mesh(getHiluxCabGeometry(), whitePaintMat);
   cab.castShadow = true;
   cab.receiveShadow = true;
-  g.add(cab);
+  fallbackGroup.add(cab);
 
   const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.72, 0.03), glassMat);
   windshield.position.set(0, 1.44, 1.07);
   windshield.rotation.x = -0.82;
-  g.add(windshield);
+  fallbackGroup.add(windshield);
 
-  // Small black roof radio antenna near front-left of cab roof
   const antennaBase = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.04, 0.07), trimMat);
   antennaBase.position.set(-0.42, 1.83, 0.64);
   const antennaMast = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.01, 0.22, 6), trimMat);
   antennaMast.position.set(-0.42, 1.93, 0.57);
   antennaMast.rotation.x = -0.45;
-  g.add(antennaBase, antennaMast);
+  fallbackGroup.add(antennaBase, antennaMast);
 
-  // Double Cab Side Door Windows, Black B-Pillar, Door Handles & Wing Mirrors
   ([-1, 1] as const).forEach((side) => {
     const frontWin = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.44, 0.66), glassMat);
     frontWin.position.set(side * 0.825, 1.42, 0.62);
@@ -2094,26 +2220,24 @@ export function createPoliceVehicle(
     const bPillar = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.48, 0.08), trimMat);
     bPillar.position.set(side * 0.822, 1.42, 0.25);
 
-    // Matte black door handles (front & rear doors)
     [0.36, -0.34].forEach((hz) => {
       const handle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.045, 0.14), trimMat);
       handle.position.set(side * 0.895, 1.0, hz);
-      g.add(handle);
+      fallbackGroup.add(handle);
     });
 
-    // Black aerodynamic Hilux wing mirror
     const mirrorStem = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.05, 0.06), trimMat);
     mirrorStem.position.set(side * 0.88, 1.15, 0.92);
     const mirrorHead = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.13, 0.12), trimMat);
     mirrorHead.position.set(side * 0.96, 1.17, 0.92);
-    g.add(frontWin, rearWin, bPillar, mirrorStem, mirrorHead);
+    fallbackGroup.add(frontWin, rearWin, bPillar, mirrorStem, mirrorHead);
   });
 
-  // 4. Sculpted Contoured Fiberglass Prisoner Transporter Canopy + Rounded Side Windows
+  // 4. Sculpted Contoured Fiberglass Prisoner Transporter Canopy + Internal Holding Bay Cage
   const canopy = new THREE.Mesh(getHiluxCanopyGeometry(), whitePaintMat);
   canopy.castShadow = true;
   canopy.receiveShadow = true;
-  g.add(canopy);
+  fallbackGroup.add(canopy);
 
   const canopyWinShape = makeRoundedRectShape(1.36, 0.44, 0.09);
   const canopyWinGeo = new THREE.ShapeGeometry(canopyWinShape);
@@ -2129,19 +2253,34 @@ export function createPoliceVehicle(
     win.position.set(side * 0.873, 1.46, -1.52);
     win.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
 
-    // Center sliding-vent window divider inside canopy glass
     const splitBar = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.44, 0.035), trimMat);
     splitBar.position.set(side * 0.875, 1.46, -1.56);
-    g.add(frame, win, splitBar);
+    fallbackGroup.add(frame, win, splitBar);
+
+    // Steel security bars & interior wooden/steel prisoner bench inside holding bay
+    for (let bz = -2.02; bz <= -1.04; bz += 0.24) {
+      const cageBar = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.42, 6), grilleMat);
+      cageBar.position.set(side * 0.78, 1.46, bz);
+      fallbackGroup.add(cageBar);
+    }
+    const bench = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.06, 1.42), grilleMat);
+    bench.position.set(side * 0.52, 1.18, -1.52);
+    fallbackGroup.add(bench);
   });
 
-  // Canopy rear tailgate glass + roof grab rail bar (visible in attached 3D photo)
+  // Rear canopy holding bay partition grille & rear door mesh
+  for (let gx = -0.5; gx <= 0.5; gx += 0.2) {
+    const rearGrilleBar = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.4, 6), grilleMat);
+    rearGrilleBar.position.set(gx, 1.46, -2.35);
+    fallbackGroup.add(rearGrilleBar);
+  }
+
   const canopyRearWin = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.42, 0.03), glassMat);
   canopyRearWin.position.set(0, 1.46, -2.44);
   canopyRearWin.rotation.x = 0.2;
   const canopyRoofHandle = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.04, 0.05), chromeMat);
   canopyRoofHandle.position.set(0, 1.88, -2.14);
-  g.add(canopyRearWin, canopyRoofHandle);
+  fallbackGroup.add(canopyRearWin, canopyRoofHandle);
 
   // 5. Crisp SAPS / Metro Yellow-Blue-Yellow Side Livery + SAPS Star + Bold Lower Door "SAPS"
   ([-1, 1] as const).forEach((side) => {
@@ -2151,39 +2290,38 @@ export function createPoliceVehicle(
     );
     liveryPanel.position.set(side * 0.902, 0.73, -0.03);
     liveryPanel.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
-    g.add(liveryPanel);
+    fallbackGroup.add(liveryPanel);
   });
 
-  // 6. Sleek Low-Profile Aerodynamic Roof Police Lightbar
-  const barBase = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.06, 0.22), trimMat);
+  // 6. Dual Red/Blue Rooftop AND Prisoner Canopy Emergency Lightbars (active during patrols, roadblocks & chases)
+  const makeLightbarMat = (colHex: number, emHex: number) =>
+    new THREE.MeshPhysicalMaterial({
+      color: colHex,
+      emissive: emHex,
+      emissiveIntensity: 1.5,
+      roughness: 0.12,
+      transparent: true,
+      opacity: 0.92,
+    });
+
+  const barBase = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.06, 0.22), trimMat);
   barBase.position.set(0, 1.82, -0.14);
   const centerPod = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.09, 0.21), chromeMat);
   centerPod.position.set(0, 1.86, -0.14);
-  const lightRed = new THREE.Mesh(
-    new THREE.BoxGeometry(0.44, 0.1, 0.2),
-    new THREE.MeshPhysicalMaterial({
-      color: isMetro ? 0xef4444 : 0x3b82f6,
-      emissive: isMetro ? 0xef4444 : 0x2563eb,
-      emissiveIntensity: 1.4,
-      roughness: 0.12,
-      transparent: true,
-      opacity: 0.9,
-    })
-  );
+  const lightRed = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.1, 0.2), makeLightbarMat(0xef4444, 0xef4444));
   lightRed.position.set(-0.34, 1.86, -0.14);
-  const lightBlue = new THREE.Mesh(
-    new THREE.BoxGeometry(0.44, 0.1, 0.2),
-    new THREE.MeshPhysicalMaterial({
-      color: 0x38bdf8,
-      emissive: 0x0284c7,
-      emissiveIntensity: 1.4,
-      roughness: 0.12,
-      transparent: true,
-      opacity: 0.9,
-    })
-  );
+  const lightBlue = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.1, 0.2), makeLightbarMat(0x38bdf8, 0x2563eb));
   lightBlue.position.set(0.34, 1.86, -0.14);
   g.add(barBase, centerPod, lightRed, lightBlue);
+
+  // Secondary Canopy Roof Beacon Bar (rear prisoner holding bay flashers)
+  const canopyBarBase = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.05, 0.18), trimMat);
+  canopyBarBase.position.set(0, 1.86, -2.14);
+  const canopyLightRed = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.085, 0.16), makeLightbarMat(0xef4444, 0xef4444));
+  canopyLightRed.position.set(-0.28, 1.9, -2.14);
+  const canopyLightBlue = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.085, 0.16), makeLightbarMat(0x38bdf8, 0x2563eb));
+  canopyLightBlue.position.set(0.28, 1.9, -2.14);
+  g.add(canopyBarBase, canopyLightRed, canopyLightBlue);
 
   // 7. Authentic Silver 16-Hole Stamped Steel Hilux Wheels
   const wheels: THREE.Group[] = [];
@@ -2195,12 +2333,36 @@ export function createPoliceVehicle(
   ] as [number, number, number, -1 | 1][]).forEach(([wx, wy, wz, side]) => {
     const w = createDetailedTaxiWheel(0.36, 0.24, 0xcbd5e1, side, 'steelie', wheelDetail);
     w.position.set(wx, wy, wz);
-    g.add(w);
+    fallbackGroup.add(w);
     wheels.push(w);
   });
 
+  // Load /Saps_Hilux-Update3.glb (5.33m, y=0, +Z forward) for SAPS patrols, roadblocks & pursuit units
+  if (!isMetro) {
+    const attachSapsGlb = (raw: THREE.Group) => {
+      const normalized = buildNormalizedSapsHilux(raw);
+      g.add(normalized);
+      fallbackGroup.visible = false;
+    };
+    const cachedRaw = rawGlbCache.get(SAPS_HILUX_GLB_PATH);
+    if (cachedRaw) {
+      attachSapsGlb(cachedRaw);
+    } else {
+      void loadRawGlbOnce(SAPS_HILUX_GLB_PATH).then((raw) => {
+        if (raw) attachSapsGlb(raw);
+      });
+    }
+  }
+
   addContactShadow(g, 2.38, 5.45);
-  return { group: g, wheels, lightRed, lightBlue };
+  return {
+    group: g,
+    wheels,
+    lightRed,
+    lightBlue,
+    redLights: [lightRed, canopyLightRed],
+    blueLights: [lightBlue, canopyLightBlue],
+  };
 }
 
 export function createSecuritySuv(wheelDetail: 'hero' | 'lod' = 'hero', skipHeavyGlb = false): EmergencyRig {
@@ -2347,21 +2509,22 @@ export function createCivilianVehicle(
   const isBakkie = kind === 'bakkie';
 
   if (isTaxi) {
-    const hiaceBody = buildOriginalQuantumHiaceBody(colorHex, '#f59e0b', undefined, false);
-    g.add(hiaceBody);
+    // All AI commuter minibus taxis & rank minibuses reuse /toyota_hiace_passenger_van_l2h3_glx_2020.glb
+    const glxBody = buildQuantumGlx2020Container(colorHex, '#f59e0b');
+    g.add(glxBody);
     const wheels: THREE.Group[] = [];
     ([
-      [-0.785, 0.33, 1.35, -1],
-      [0.785, 0.33, 1.35, 1],
-      [-0.785, 0.33, -1.44, -1],
-      [0.785, 0.33, -1.44, 1],
+      [-0.822, 0.368, 1.836, -1],
+      [0.822, 0.368, 1.836, 1],
+      [-0.822, 0.368, -1.93, -1],
+      [0.822, 0.368, -1.93, 1],
     ] as [number, number, number, -1 | 1][]).forEach(([wx, wy, wz, side]) => {
-      const wh = createDetailedTaxiWheel(0.33, 0.21, 0xf8fafc, side, 'alloy', wheelDetail);
+      const wh = createDetailedTaxiWheel(0.368, 0.235, 0xf8fafc, side, 'alloy', wheelDetail);
       wh.position.set(wx, wy, wz);
       g.add(wh);
       wheels.push(wh);
     });
-    addContactShadow(g, 2.4, 5.2);
+    addContactShadow(g, 2.55, 5.7);
     return { group: g, wheels };
   }
 
@@ -2417,51 +2580,347 @@ export function createCivilianVehicle(
   return { group: g, wheels };
 }
 
-export function createPedestrian(shirtColor = 0xf59e0b, pantsColor = 0x1e293b): PedestrianRig {
+// --- Shared Low-Poly Geometries & Cached Materials for Mobile-Fast Articulated Humans ---
+interface SharedHumanGeos {
+  pelvis: THREE.BufferGeometry;
+  torso: THREE.BufferGeometry;
+  vestStripe: THREE.BufferGeometry;
+  neck: THREE.BufferGeometry;
+  head: THREE.BufferGeometry;
+  eye: THREE.BufferGeometry;
+  brow: THREE.BufferGeometry;
+  nose: THREE.BufferGeometry;
+  mouth: THREE.BufferGeometry;
+  ear: THREE.BufferGeometry;
+  upperArm: THREE.BufferGeometry;
+  forearm: THREE.BufferGeometry;
+  hand: THREE.BufferGeometry;
+  thigh: THREE.BufferGeometry;
+  shin: THREE.BufferGeometry;
+  shoe: THREE.BufferGeometry;
+  afro: THREE.BufferGeometry;
+  fade: THREE.BufferGeometry;
+  braidCrown: THREE.BufferGeometry;
+  braidBun: THREE.BufferGeometry;
+  beanie: THREE.BufferGeometry;
+  capCrown: THREE.BufferGeometry;
+  capBrim: THREE.BufferGeometry;
+  capBadge: THREE.BufferGeometry;
+}
+
+let sharedHumanGeos: SharedHumanGeos | null = null;
+function tagSharedGeo(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  geo.userData = { ...(geo.userData || {}), sharedPool: true };
+  return geo;
+}
+
+function getSharedHumanGeometries(): SharedHumanGeos {
+  if (sharedHumanGeos) return sharedHumanGeos;
+  sharedHumanGeos = {
+    pelvis: tagSharedGeo(new THREE.BoxGeometry(0.32, 0.14, 0.19)),
+    torso: tagSharedGeo(new THREE.BoxGeometry(0.36, 0.41, 0.2)),
+    vestStripe: tagSharedGeo(new THREE.BoxGeometry(0.375, 0.08, 0.212)),
+    neck: tagSharedGeo(new THREE.CylinderGeometry(0.052, 0.058, 0.1, 7)),
+    head: tagSharedGeo(new THREE.SphereGeometry(0.125, 10, 9)),
+    eye: tagSharedGeo(new THREE.BoxGeometry(0.022, 0.016, 0.016)),
+    brow: tagSharedGeo(new THREE.BoxGeometry(0.032, 0.01, 0.018)),
+    nose: tagSharedGeo(new THREE.BoxGeometry(0.022, 0.032, 0.028)),
+    mouth: tagSharedGeo(new THREE.BoxGeometry(0.044, 0.012, 0.014)),
+    ear: tagSharedGeo(new THREE.BoxGeometry(0.02, 0.038, 0.026)),
+    upperArm: tagSharedGeo(new THREE.BoxGeometry(0.092, 0.23, 0.092)),
+    forearm: tagSharedGeo(new THREE.BoxGeometry(0.076, 0.22, 0.076)),
+    hand: tagSharedGeo(new THREE.SphereGeometry(0.042, 6, 6)),
+    thigh: tagSharedGeo(new THREE.BoxGeometry(0.128, 0.4, 0.138)),
+    shin: tagSharedGeo(new THREE.BoxGeometry(0.106, 0.39, 0.114)),
+    shoe: tagSharedGeo(new THREE.BoxGeometry(0.12, 0.07, 0.2)),
+    afro: tagSharedGeo(new THREE.SphereGeometry(0.148, 9, 8)),
+    fade: tagSharedGeo(new THREE.CylinderGeometry(0.112, 0.106, 0.085, 9)),
+    braidCrown: tagSharedGeo(new THREE.SphereGeometry(0.132, 8, 7)),
+    braidBun: tagSharedGeo(new THREE.SphereGeometry(0.068, 7, 6)),
+    beanie: tagSharedGeo(new THREE.SphereGeometry(0.134, 9, 7)),
+    capCrown: tagSharedGeo(new THREE.CylinderGeometry(0.122, 0.132, 0.09, 10)),
+    capBrim: tagSharedGeo(new THREE.BoxGeometry(0.22, 0.022, 0.135)),
+    capBadge: tagSharedGeo(new THREE.BoxGeometry(0.034, 0.034, 0.018)),
+  };
+  return sharedHumanGeos;
+}
+
+const humanMatCache = new Map<string, THREE.MeshStandardMaterial>();
+function getCachedHumanMat(
+  colorHex: number,
+  roughness = 0.78,
+  metalness = 0.04,
+  emissiveHex = 0,
+  emissiveIntensity = 0
+): THREE.MeshStandardMaterial {
+  const key = `${colorHex}_${roughness}_${metalness}_${emissiveHex}_${emissiveIntensity}`;
+  const existing = humanMatCache.get(key);
+  if (existing) return existing;
+  const mat = new THREE.MeshStandardMaterial({
+    color: colorHex,
+    roughness,
+    metalness,
+    emissive: emissiveHex,
+    emissiveIntensity,
+  });
+  mat.userData = { ...(mat.userData || {}), sharedPool: true };
+  humanMatCache.set(key, mat);
+  return mat;
+}
+
+const SA_SKIN_TONES = [0x4a2c1a, 0x6b3f24, 0x8d5534, 0xb57c52, 0xd4a17a, 0xe8bfa0];
+const SA_HAIR_COLORS = [0x09090b, 0x18181b, 0x271c15, 0x3f2314];
+const SA_BEANIE_COLORS = [0xeab308, 0xdc2626, 0x15803d, 0x1e293b, 0x0284c7];
+
+export type HumanRole = 'civilian' | 'saps' | 'driver';
+export type HumanHairStyle = 'afro' | 'fade' | 'braids' | 'beanie' | 'cap' | 'saps-cap';
+
+export function createPedestrian(
+  shirtColor = 0xf59e0b,
+  pantsColor = 0x1e293b,
+  options?: { role?: HumanRole; seed?: number; hairStyle?: HumanHairStyle }
+): PedestrianRig {
+  const seed = options?.seed ?? Math.abs(shirtColor + pantsColor) % 97;
+  const role: HumanRole = options?.role ?? 'civilian';
+  const geos = getSharedHumanGeometries();
+
+  const skinHex = SA_SKIN_TONES[seed % SA_SKIN_TONES.length];
+  const hairHex = SA_HAIR_COLORS[seed % SA_HAIR_COLORS.length];
+  const resolvedShirtHex = role === 'saps' ? 0x1e3a8a : shirtColor;
+  const resolvedPantsHex = role === 'saps' ? 0x0f172a : pantsColor;
+
+  const skinMat = getCachedHumanMat(skinHex, 0.72);
+  const hairMat = getCachedHumanMat(hairHex, 0.9);
+  const eyeMat = getCachedHumanMat(0x09090b, 0.35);
+  const shirtMat = getCachedHumanMat(resolvedShirtHex, 0.82);
+  const pantsMat = getCachedHumanMat(resolvedPantsHex, 0.85);
+  const shoeMat = getCachedHumanMat(role === 'saps' ? 0x020617 : seed % 2 === 0 ? 0x18181b : 0xf1f5f9, 0.72);
+
+  const styles: HumanHairStyle[] = ['afro', 'fade', 'braids', 'beanie', 'cap'];
+  const hairStyle: HumanHairStyle =
+    options?.hairStyle ?? (role === 'saps' ? 'saps-cap' : styles[seed % styles.length]);
+
   const group = new THREE.Group();
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0x7c4a2d, roughness: 0.72 });
-  const shirtMat = new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.85 });
-  const pantsMat = new THREE.MeshStandardMaterial({ color: pantsColor, roughness: 0.85 });
+  const bodyRoot = new THREE.Group();
+  group.add(bodyRoot);
 
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.56, 0.22), shirtMat);
-  torso.position.y = 1.18;
-  torso.castShadow = true;
-  group.add(torso);
+  // Torso group pivoted at hip height (y = 0.84)
+  const torso = new THREE.Group();
+  torso.position.set(0, 0.84, 0);
+  bodyRoot.add(torso);
 
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 10), skinMat);
-  head.position.y = 1.62;
-  head.castShadow = true;
-  group.add(head);
+  const pelvis = new THREE.Mesh(geos.pelvis, pantsMat);
+  pelvis.position.y = 0.06;
+  const chest = new THREE.Mesh(geos.torso, shirtMat);
+  chest.position.y = 0.31;
+  chest.castShadow = true;
+  const neck = new THREE.Mesh(geos.neck, skinMat);
+  neck.position.y = 0.55;
+  torso.add(pelvis, chest, neck);
 
-  const rightArm = new THREE.Group();
-  rightArm.position.set(0.25, 1.42, 0);
-  const rMesh = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.48, 0.1), shirtMat);
-  rMesh.position.y = -0.22;
-  rightArm.add(rMesh);
-  group.add(rightArm);
+  if (role === 'saps') {
+    const vestMat = getCachedHumanMat(0xa3e635, 0.45, 0.05, 0x84cc16, 0.25);
+    const vestStripe = new THREE.Mesh(geos.vestStripe, vestMat);
+    vestStripe.position.y = 0.26;
+    const badge = new THREE.Mesh(geos.capBadge, getCachedHumanMat(0xfacc15, 0.25, 0.75));
+    badge.position.set(0.09, 0.39, 0.105);
+    torso.add(vestStripe, badge);
+  }
 
-  const leftArm = new THREE.Group();
-  leftArm.position.set(-0.25, 1.42, 0);
-  const lMesh = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.48, 0.1), shirtMat);
-  lMesh.position.y = -0.22;
-  leftArm.add(lMesh);
-  group.add(leftArm);
+  // Head + Facial Features + Hairstyles
+  const head = new THREE.Group();
+  head.position.set(0, 0.66, 0);
+  torso.add(head);
 
-  const leftLeg = new THREE.Group();
-  leftLeg.position.set(-0.1, 0.9, 0);
-  const llMesh = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.78, 0.14), pantsMat);
-  llMesh.position.y = -0.44;
-  leftLeg.add(llMesh);
-  group.add(leftLeg);
+  const cranium = new THREE.Mesh(geos.head, skinMat);
+  cranium.scale.set(0.92, 1.08, 0.96);
+  cranium.castShadow = true;
 
-  const rightLeg = new THREE.Group();
-  rightLeg.position.set(0.1, 0.9, 0);
-  const rlMesh = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.78, 0.14), pantsMat);
-  rlMesh.position.y = -0.44;
-  rightLeg.add(rlMesh);
-  group.add(rightLeg);
+  const eyeL = new THREE.Mesh(geos.eye, eyeMat);
+  eyeL.position.set(-0.042, 0.02, 0.112);
+  const eyeR = new THREE.Mesh(geos.eye, eyeMat);
+  eyeR.position.set(0.042, 0.02, 0.112);
+  const browL = new THREE.Mesh(geos.brow, hairMat);
+  browL.position.set(-0.042, 0.042, 0.112);
+  const browR = new THREE.Mesh(geos.brow, hairMat);
+  browR.position.set(0.042, 0.042, 0.112);
+  const nose = new THREE.Mesh(geos.nose, skinMat);
+  nose.position.set(0, -0.008, 0.125);
+  const mouth = new THREE.Mesh(geos.mouth, hairMat);
+  mouth.position.set(0, -0.052, 0.114);
+  const earL = new THREE.Mesh(geos.ear, skinMat);
+  earL.position.set(-0.116, 0.0, -0.005);
+  const earR = new THREE.Mesh(geos.ear, skinMat);
+  earR.position.set(0.116, 0.0, -0.005);
+  head.add(cranium, eyeL, eyeR, browL, browR, nose, mouth, earL, earR);
 
-  return { group, rightArm, leftArm, leftLeg, rightLeg };
+  if (hairStyle === 'afro') {
+    const afro = new THREE.Mesh(geos.afro, hairMat);
+    afro.position.set(0, 0.052, -0.015);
+    head.add(afro);
+  } else if (hairStyle === 'fade') {
+    const fade = new THREE.Mesh(geos.fade, hairMat);
+    fade.position.set(0, 0.095, -0.008);
+    head.add(fade);
+  } else if (hairStyle === 'braids') {
+    const crown = new THREE.Mesh(geos.braidCrown, hairMat);
+    crown.position.set(0, 0.036, -0.015);
+    const bun = new THREE.Mesh(geos.braidBun, hairMat);
+    bun.position.set(0, 0.03, -0.145);
+    head.add(crown, bun);
+  } else if (hairStyle === 'beanie') {
+    const beanie = new THREE.Mesh(geos.beanie, getCachedHumanMat(SA_BEANIE_COLORS[seed % SA_BEANIE_COLORS.length], 0.85));
+    beanie.scale.set(0.95, 0.85, 0.98);
+    beanie.position.set(0, 0.065, -0.008);
+    head.add(beanie);
+  } else if (hairStyle === 'cap') {
+    const capCol = SA_BEANIE_COLORS[(seed + 2) % SA_BEANIE_COLORS.length];
+    const capMat = getCachedHumanMat(capCol, 0.78);
+    const capCrown = new THREE.Mesh(geos.capCrown, capMat);
+    capCrown.position.y = 0.08;
+    const capBrim = new THREE.Mesh(geos.capBrim, capMat);
+    capBrim.position.set(0, 0.056, 0.118);
+    head.add(capCrown, capBrim);
+  } else if (hairStyle === 'saps-cap') {
+    const capNavy = getCachedHumanMat(0x1e3a8a, 0.65);
+    const visorBlack = getCachedHumanMat(0x020617, 0.35);
+    const goldMat = getCachedHumanMat(0xfacc15, 0.25, 0.75);
+    const capCrown = new THREE.Mesh(geos.capCrown, capNavy);
+    capCrown.position.y = 0.082;
+    const capBrim = new THREE.Mesh(geos.capBrim, visorBlack);
+    capBrim.position.set(0, 0.055, 0.12);
+    const badge = new THREE.Mesh(geos.capBadge, goldMat);
+    badge.position.set(0, 0.09, 0.13);
+    head.add(capCrown, capBrim, badge);
+  }
+
+  // Hierarchical Articulated Arms (Shoulder -> Elbow)
+  const buildArm = (side: -1 | 1) => {
+    const shoulder = new THREE.Group();
+    shoulder.position.set(side * 0.23, 0.49, 0);
+    const upper = new THREE.Mesh(geos.upperArm, shirtMat);
+    upper.position.y = -0.11;
+    const elbow = new THREE.Group();
+    elbow.position.set(0, -0.22, 0);
+    const forearm = new THREE.Mesh(geos.forearm, skinMat);
+    forearm.position.y = -0.11;
+    const hand = new THREE.Mesh(geos.hand, skinMat);
+    hand.position.y = -0.22;
+    elbow.add(forearm, hand);
+    shoulder.add(upper, elbow);
+    torso.add(shoulder);
+    return { shoulder, elbow };
+  };
+  const leftArmRig = buildArm(-1);
+  const rightArmRig = buildArm(1);
+
+  // Hierarchical Articulated Legs (Hip -> Knee -> Shoe)
+  const buildLeg = (side: -1 | 1) => {
+    const hip = new THREE.Group();
+    hip.position.set(side * 0.095, 0.84, 0);
+    const thigh = new THREE.Mesh(geos.thigh, pantsMat);
+    thigh.position.y = -0.19;
+    thigh.castShadow = true;
+    const knee = new THREE.Group();
+    knee.position.set(0, -0.39, 0);
+    const shin = new THREE.Mesh(geos.shin, pantsMat);
+    shin.position.y = -0.19;
+    const shoe = new THREE.Mesh(geos.shoe, shoeMat);
+    shoe.position.set(0, -0.415, 0.035);
+    knee.add(shin, shoe);
+    hip.add(thigh, knee);
+    bodyRoot.add(hip);
+    return { hip, knee };
+  };
+  const leftLegRig = buildLeg(-1);
+  const rightLegRig = buildLeg(1);
+
+  return {
+    group,
+    bodyRoot,
+    torso,
+    head,
+    rightShoulder: rightArmRig.shoulder,
+    rightElbow: rightArmRig.elbow,
+    leftShoulder: leftArmRig.shoulder,
+    leftElbow: leftArmRig.elbow,
+    rightHip: rightLegRig.hip,
+    rightKnee: rightLegRig.knee,
+    leftHip: leftLegRig.hip,
+    leftKnee: leftLegRig.knee,
+    rightArm: rightArmRig.shoulder,
+    leftArm: leftArmRig.shoulder,
+    leftLeg: leftLegRig.hip,
+    rightLeg: rightLegRig.hip,
+  };
+}
+
+export function animateHumanWalk(rig: PedestrianRig, phase: number, speedFactor = 1) {
+  const amp = THREE.MathUtils.clamp(speedFactor, 0, 1.3);
+  const s = Math.sin(phase);
+  const c = Math.cos(phase);
+
+  rig.bodyRoot.position.y = Math.abs(s) * 0.032 * amp;
+  rig.torso.rotation.x = 0.06 * amp;
+  rig.torso.rotation.y = s * 0.07 * amp;
+  rig.head.rotation.x = 0;
+
+  // Opposite hip & shoulder stride
+  rig.leftHip.rotation.x = s * 0.56 * amp;
+  rig.rightHip.rotation.x = -s * 0.56 * amp;
+  // Positive X rotation folds shin backward realistically during foot clearance
+  rig.leftKnee.rotation.x = Math.max(0.06, (-c * 0.68 + 0.22) * amp);
+  rig.rightKnee.rotation.x = Math.max(0.06, (c * 0.68 + 0.22) * amp);
+
+  rig.leftShoulder.rotation.z = 0.06;
+  rig.rightShoulder.rotation.z = -0.06;
+  rig.leftShoulder.rotation.x = -s * 0.48 * amp;
+  rig.rightShoulder.rotation.x = s * 0.48 * amp;
+  // Negative X rotation bends forearm forward/up at the elbow
+  rig.leftElbow.rotation.x = -(0.22 + Math.max(0, -s) * 0.42) * amp;
+  rig.rightElbow.rotation.x = -(0.22 + Math.max(0, s) * 0.42) * amp;
+}
+
+export function animateHumanWave(rig: PedestrianRig, elapsed: number, phaseOffset = 0) {
+  const w = Math.sin(elapsed * 8.5 + phaseOffset);
+  rig.bodyRoot.position.y = 0;
+  rig.torso.rotation.x = 0.03;
+  rig.torso.rotation.y = Math.sin(elapsed * 2 + phaseOffset) * 0.05;
+  rig.head.rotation.x = 0;
+
+  rig.leftHip.rotation.x = 0;
+  rig.rightHip.rotation.x = 0;
+  rig.leftKnee.rotation.x = 0.05;
+  rig.rightKnee.rotation.x = 0.05;
+
+  rig.leftShoulder.rotation.set(0.04, 0, 0.08);
+  rig.leftElbow.rotation.set(-0.22, 0, 0);
+
+  // Raise right arm & articulate forearm at elbow to hail taxi
+  rig.rightShoulder.rotation.set(-0.28, 0, -2.25 + w * 0.24);
+  rig.rightElbow.rotation.set(-0.48 - w * 0.4, 0, -0.3 + w * 0.26);
+}
+
+export function resetHumanPose(rig: PedestrianRig, dt: number) {
+  const damp = 10;
+  rig.bodyRoot.position.y = THREE.MathUtils.damp(rig.bodyRoot.position.y, 0, damp, dt);
+  rig.torso.rotation.x = THREE.MathUtils.damp(rig.torso.rotation.x, 0, damp, dt);
+  rig.torso.rotation.y = THREE.MathUtils.damp(rig.torso.rotation.y, 0, damp, dt);
+  rig.head.rotation.x = THREE.MathUtils.damp(rig.head.rotation.x, 0, damp, dt);
+
+  rig.leftHip.rotation.x = THREE.MathUtils.damp(rig.leftHip.rotation.x, 0, damp, dt);
+  rig.rightHip.rotation.x = THREE.MathUtils.damp(rig.rightHip.rotation.x, 0, damp, dt);
+  rig.leftKnee.rotation.x = THREE.MathUtils.damp(rig.leftKnee.rotation.x, 0, damp, dt);
+  rig.rightKnee.rotation.x = THREE.MathUtils.damp(rig.rightKnee.rotation.x, 0, damp, dt);
+
+  rig.leftShoulder.rotation.x = THREE.MathUtils.damp(rig.leftShoulder.rotation.x, 0, damp, dt);
+  rig.leftShoulder.rotation.z = THREE.MathUtils.damp(rig.leftShoulder.rotation.z, 0.05, damp, dt);
+  rig.leftElbow.rotation.x = THREE.MathUtils.damp(rig.leftElbow.rotation.x, -0.15, damp, dt);
+
+  rig.rightShoulder.rotation.x = THREE.MathUtils.damp(rig.rightShoulder.rotation.x, 0, damp, dt);
+  rig.rightShoulder.rotation.z = THREE.MathUtils.damp(rig.rightShoulder.rotation.z, -0.05, damp, dt);
+  rig.rightElbow.rotation.x = THREE.MathUtils.damp(rig.rightElbow.rotation.x, -0.15, damp, dt);
+  rig.rightElbow.rotation.z = THREE.MathUtils.damp(rig.rightElbow.rotation.z, 0, damp, dt);
 }
 
 export function createCapeTownProp(kind: Exclude<CustomPropKind, 'glb'>): THREE.Group {

@@ -157,11 +157,10 @@ async function startServer() {
             input: [
               {
                 type: 'text',
-                text: `${persona.speaker}: ${cleanText}`,
+                text: cleanText,
                 annotations: [
                   {
                     type: 'speech_metadata',
-                    speaker: persona.speaker,
                     style: persona.style,
                   },
                 ],
@@ -169,14 +168,12 @@ async function startServer() {
             ],
             response_format: { type: 'audio' },
             generation_config: {
-              speech_config: {
-                speakers: [
-                  {
-                    speaker: persona.speaker,
-                    voice: persona.voice,
-                  },
-                ],
-              },
+              speech_config: [
+                {
+                  language: 'en-US',
+                  voice: persona.voice,
+                },
+              ],
             },
             store: false,
           });

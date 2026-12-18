@@ -15,7 +15,13 @@ import {
   Z_ROADS,
   isPointOnRoad,
 } from './mapData';
-import { createCivilianVehicle } from './models';
+import {
+  EmergencyRig,
+  PedestrianRig,
+  createCivilianVehicle,
+  createPedestrian,
+  createPoliceVehicle,
+} from './models';
 import { GraphicsQualityProfile, resolveGraphicsProfile } from './graphicsProfile';
 import { DrivableVehicleKind } from '../types/game';
 
@@ -56,6 +62,8 @@ export interface WorldRefs {
   buildingEmissiveMats: THREE.MeshStandardMaterial[];
   colliders: StaticCollider[];
   parkedSpots: WorldParkedSpot[];
+  roadblockUnits: { rig: EmergencyRig; x: number; z: number }[];
+  roadblockOfficers: { rig: PedestrianRig; x: number; z: number; phase: number }[];
   starField: THREE.Points;
   lampGlowMats: THREE.MeshStandardMaterial[];
   lampPools: (THREE.Mesh | THREE.InstancedMesh)[];
@@ -986,15 +994,18 @@ export function buildCapeTownWorld(
     worldGroup.add(g);
   });
 
-  // 7. SAPS / Metro Police Roadblock Props
+  // 7. SAPS / Metro Police Roadblock Props, Parked Hilux Patrol Units & Articulated SAPS Officers
   const coneGeo = new THREE.ConeGeometry(0.28, 0.72, 10);
   const coneMat = new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 0.25 });
   const barrierMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.5 });
+  const roadblockUnits: { rig: EmergencyRig; x: number; z: number }[] = [];
+  const roadblockOfficers: { rig: PedestrianRig; x: number; z: number; phase: number }[] = [];
 
-  ROADBLOCKS.forEach((rb) => {
+  ROADBLOCKS.forEach((rb, rbIdx) => {
     const g = new THREE.Group();
     g.position.set(rb.x, 0, rb.z);
-    if (rb.orientation === 'ew') g.rotation.y = Math.PI / 2;
+    const isEW = rb.orientation === 'ew';
+    if (isEW) g.rotation.y = Math.PI / 2;
 
     [-5.5, -2.8, 0, 2.8, 5.5].forEach((cx) => {
       const cone = new THREE.Mesh(coneGeo, coneMat);
@@ -1005,6 +1016,37 @@ export function buildCapeTownWorld(
     const barrier = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.9, 0.24), barrierMat);
     barrier.position.set(-4.2, 0.45, 2.2);
     g.add(barrier);
+
+    // Park a SAPS / Metro Hilux Patrol & Prisoner Transporter angled beside the roadblock shoulder
+    const patrolRig = createPoliceVehicle(rb.agency, 'toyota-hilux', 'lod');
+    patrolRig.group.position.set(-6.4, 0, -2.4);
+    patrolRig.group.rotation.y = 0.38;
+    g.add(patrolRig.group);
+
+    // Compute world coordinates for distance-culled lightbar pulsing & officer waving
+    const cosY = isEW ? 0 : 1;
+    const sinY = isEW ? 1 : 0;
+    const toWorld = (lx: number, lz: number) => ({
+      wx: rb.x + lx * cosY + lz * sinY,
+      wz: rb.z - lx * sinY + lz * cosY,
+    });
+
+    const unitPos = toWorld(-6.4, -2.4);
+    roadblockUnits.push({ rig: patrolRig, x: unitPos.wx, z: unitPos.wz });
+    colliders.push({ x: unitPos.wx, z: unitPos.wz, halfW: 1.35, halfD: 2.35, kind: 'car' });
+
+    // Spawn 2 articulated SAPS officers in uniform beside the barrier and patrol bay
+    ([
+      { lx: -2.2, lz: 2.5, rotY: 0.15, phase: rbIdx * 1.3 },
+      { lx: 4.8, lz: -1.4, rotY: -0.45, phase: rbIdx * 1.3 + 1.8 },
+    ] as const).forEach((o, oIdx) => {
+      const officerRig = createPedestrian(0x1e3a8a, 0x0f172a, { role: 'saps', seed: rbIdx * 4 + oIdx });
+      officerRig.group.position.set(o.lx, 0, o.lz);
+      officerRig.group.rotation.y = o.rotY;
+      g.add(officerRig.group);
+      const oWorld = toWorld(o.lx, o.lz);
+      roadblockOfficers.push({ rig: officerRig, x: oWorld.wx, z: oWorld.wz, phase: o.phase });
+    });
 
     worldGroup.add(g);
   });
@@ -1243,6 +1285,8 @@ export function buildCapeTownWorld(
     buildingEmissiveMats,
     colliders,
     parkedSpots,
+    roadblockUnits,
+    roadblockOfficers,
     starField,
     lampGlowMats,
     lampPools,

@@ -41,6 +41,8 @@ import {
   EmergencyRig,
   PedestrianRig,
   TaxiRig,
+  animateHumanWalk,
+  animateHumanWave,
   createCapeTownProp,
   createCivilianVehicle,
   createDrivableVehicleRig,
@@ -50,6 +52,7 @@ import {
   createSecuritySuv,
   createSesfikileTaxi,
   makeHiaceLiveryMaterial,
+  resetHumanPose,
 } from '../game/models';
 import { buildCapeTownWorld } from '../game/worldBuilder';
 import { resolveGraphicsProfile } from '../game/graphicsProfile';
@@ -227,6 +230,8 @@ interface PedAgent {
   boardedCooldown: number;
   destinationRankIdx: number;
   walkPhase: number;
+  state: 'idle' | 'walking_to_door' | 'climbing_in';
+  stateTimer: number;
 }
 
 // Module-level preallocated math objects for zero-GC animation loop
@@ -498,7 +503,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
     sceneRefs.current.playerRig = initialRig;
     sceneRefs.current.vehicleKind = 'taxi';
 
-    const driverWalkRig = createPedestrian(0xf59e0b, 0x1e293b);
+    const driverWalkRig = createPedestrian(0xf59e0b, 0x1e293b, { role: 'driver', seed: 1, hairStyle: 'cap' });
     driverWalkRig.group.visible = false;
     scene.add(driverWalkRig.group);
 
@@ -665,7 +670,10 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
     const pantsPalette = [0x1e293b, 0x334155, 0x1e3a8a, 0x3f3f46];
 
     for (let i = 0; i < quality.pedCount; i++) {
-      const rig = createPedestrian(shirtPalette[i % shirtPalette.length], pantsPalette[i % pantsPalette.length]);
+      const rig = createPedestrian(shirtPalette[i % shirtPalette.length], pantsPalette[i % pantsPalette.length], {
+        role: 'civilian',
+        seed: i,
+      });
       let px = 0;
       let pz = 0;
       if (i < CAPE_TOWN_RANKS.length * 2) {
@@ -695,6 +703,8 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         boardedCooldown: 0,
         destinationRankIdx: (i * 3 + 2) % CAPE_TOWN_RANKS.length,
         walkPhase: i * 0.7,
+        state: 'idle',
+        stateTimer: 0,
       });
     }
 
@@ -1000,7 +1010,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       },
       toggleDoorPickup: () => {
         phys.doorOpen = !phys.doorOpen;
-        phys.doorTimer = phys.doorOpen ? 3.5 : 0;
+        phys.doorTimer = phys.doorOpen ? 4.2 : 0;
         audioEngine.playDoorSlide();
       },
       toggleEnterExitVehicle: () => {
@@ -1691,15 +1701,9 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
 
         if (Math.abs(walkSpeed) > 0.35) {
           phys.walkPhase += dt * (sprint ? 12 : 7.5);
-          driverWalkRig.leftLeg.rotation.x = Math.sin(phys.walkPhase) * 0.65;
-          driverWalkRig.rightLeg.rotation.x = -Math.sin(phys.walkPhase) * 0.65;
-          driverWalkRig.leftArm.rotation.x = -Math.sin(phys.walkPhase) * 0.55;
-          driverWalkRig.rightArm.rotation.x = Math.sin(phys.walkPhase) * 0.55;
+          animateHumanWalk(driverWalkRig, phys.walkPhase, sprint ? 1.15 : 0.88);
         } else {
-          driverWalkRig.leftLeg.rotation.x = THREE.MathUtils.damp(driverWalkRig.leftLeg.rotation.x, 0, 10, dt);
-          driverWalkRig.rightLeg.rotation.x = THREE.MathUtils.damp(driverWalkRig.rightLeg.rotation.x, 0, 10, dt);
-          driverWalkRig.leftArm.rotation.x = THREE.MathUtils.damp(driverWalkRig.leftArm.rotation.x, 0, 10, dt);
-          driverWalkRig.rightArm.rotation.x = THREE.MathUtils.damp(driverWalkRig.rightArm.rotation.x, 0, 10, dt);
+          resetHumanPose(driverWalkRig, dt);
         }
         driverWalkRig.group.position.set(phys.x, 0, phys.z);
         driverWalkRig.group.rotation.y = phys.heading;
@@ -2110,20 +2114,27 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           phys.doorTimer -= dt;
           if (phys.doorTimer <= 0) phys.doorOpen = false;
         }
-        playerRig.slidingDoor.visible =
-          phys.vehicleKind === 'taxi' && sceneRefs.current.taxiId !== 'quantum-glx-2020';
-        const targetDoorZ = phys.doorOpen ? -1.16 : 0.0;
+        const isGlxRig = phys.vehicleKind === 'taxi' && sceneRefs.current.taxiId === 'quantum-glx-2020';
+        const closedDoorX = isGlxRig ? -0.964 : -0.855;
+        const closedDoorZ = isGlxRig ? 0.08 : 0.0;
+        const targetDoorZ = phys.doorOpen ? closedDoorZ - 1.14 : closedDoorZ;
+        const targetDoorX = phys.doorOpen ? closedDoorX - 0.11 : closedDoorX;
         playerRig.slidingDoor.position.z = THREE.MathUtils.damp(playerRig.slidingDoor.position.z, targetDoorZ, 9, dt);
-        playerRig.slidingDoor.position.x = THREE.MathUtils.damp(
-          playerRig.slidingDoor.position.x,
-          phys.doorOpen ? -0.975 : -0.855,
-          9,
-          dt
-        );
+        playerRig.slidingDoor.position.x = THREE.MathUtils.damp(playerRig.slidingDoor.position.x, targetDoorX, 9, dt);
+        const doorInMotion = Math.abs(playerRig.slidingDoor.position.z - closedDoorZ) > 0.04;
+        if (isGlxRig) {
+          playerRig.slidingDoor.visible = camMode !== 'cockpit' && (phys.doorOpen || doorInMotion);
+          if (playerRig.doorwayStepwell) {
+            playerRig.doorwayStepwell.visible = camMode !== 'cockpit' && (phys.doorOpen || doorInMotion);
+          }
+        } else {
+          playerRig.slidingDoor.visible = phys.vehicleKind === 'taxi';
+        }
+
         if (playerRig.gaardjieGroup && playerRig.gaardjieArm) {
           playerRig.gaardjieGroup.visible = camMode !== 'cockpit' && phys.vehicleKind === 'taxi';
           const gaardjieWaving = phys.doorOpen || phys.nearWaving;
-          const targetGX = phys.doorOpen ? -0.84 : -0.66;
+          const targetGX = phys.doorOpen ? (isGlxRig ? -0.86 : -0.84) : isGlxRig ? -0.78 : -0.66;
           playerRig.gaardjieGroup.position.x = THREE.MathUtils.damp(playerRig.gaardjieGroup.position.x, targetGX, 8, dt);
           playerRig.gaardjieGroup.rotation.y = THREE.MathUtils.damp(
             playerRig.gaardjieGroup.rotation.y,
@@ -2132,11 +2143,18 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
             dt
           );
           if (gaardjieWaving) {
-            playerRig.gaardjieArm.rotation.z = -1.9 + Math.sin(elapsed * 8.5) * 0.45;
-            playerRig.gaardjieArm.rotation.x = phys.doorOpen ? -0.35 : 0;
+            const w = Math.sin(elapsed * 8.5);
+            playerRig.gaardjieArm.rotation.z = -1.95 + w * 0.35;
+            playerRig.gaardjieArm.rotation.x = phys.doorOpen ? -0.35 : -0.15;
+            if (playerRig.gaardjieElbow) {
+              playerRig.gaardjieElbow.rotation.x = -0.55 - w * 0.38;
+            }
           } else {
-            playerRig.gaardjieArm.rotation.z = THREE.MathUtils.damp(playerRig.gaardjieArm.rotation.z, -0.25, 8, dt);
+            playerRig.gaardjieArm.rotation.z = THREE.MathUtils.damp(playerRig.gaardjieArm.rotation.z, -0.18, 8, dt);
             playerRig.gaardjieArm.rotation.x = THREE.MathUtils.damp(playerRig.gaardjieArm.rotation.x, 0, 8, dt);
+            if (playerRig.gaardjieElbow) {
+              playerRig.gaardjieElbow.rotation.x = THREE.MathUtils.damp(playerRig.gaardjieElbow.rotation.x, -0.15, 8, dt);
+            }
           }
         }
 
@@ -2169,18 +2187,18 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         playerRig.wiperLeft.rotation.z = weatherState.wiperAngle;
         playerRig.wiperRight.rotation.z = weatherState.wiperAngle;
 
-        if (playerRig.lightRed && playerRig.lightBlue) {
+        const reds = playerRig.redLights || (playerRig.lightRed ? [playerRig.lightRed] : []);
+        const blues = playerRig.blueLights || (playerRig.lightBlue ? [playerRig.lightBlue] : []);
+        if (reds.length > 0 || blues.length > 0) {
           const flash = phys.sirenActive && Math.sin(elapsed * 15) > 0;
-          (playerRig.lightRed.material as THREE.MeshStandardMaterial).emissiveIntensity = phys.sirenActive
-            ? flash
-              ? 2.6
-              : 0.2
-            : 0.35;
-          (playerRig.lightBlue.material as THREE.MeshStandardMaterial).emissiveIntensity = phys.sirenActive
-            ? !flash
-              ? 2.6
-              : 0.2
-            : 0.35;
+          const rIntBar = phys.sirenActive ? (flash ? 2.6 : 0.2) : 0.35;
+          const bIntBar = phys.sirenActive ? (!flash ? 2.6 : 0.2) : 0.35;
+          reds.forEach((m) => {
+            (m.material as THREE.MeshStandardMaterial).emissiveIntensity = rIntBar;
+          });
+          blues.forEach((m) => {
+            (m.material as THREE.MeshStandardMaterial).emissiveIntensity = bIntBar;
+          });
         }
       }
 
@@ -2333,8 +2351,47 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
 
           if (agent.rigEmergency) {
             const flash = Math.sin(elapsed * 14) > 0;
-            (agent.rigEmergency.lightRed.material as THREE.MeshStandardMaterial).emissiveIntensity = flash ? 2.2 : 0.15;
-            (agent.rigEmergency.lightBlue.material as THREE.MeshStandardMaterial).emissiveIntensity = !flash ? 2.2 : 0.15;
+            const reds = agent.rigEmergency.redLights || [agent.rigEmergency.lightRed];
+            const blues = agent.rigEmergency.blueLights || [agent.rigEmergency.lightBlue];
+            reds.forEach((m) => {
+              (m.material as THREE.MeshStandardMaterial).emissiveIntensity = flash ? 2.2 : 0.15;
+            });
+            blues.forEach((m) => {
+              (m.material as THREE.MeshStandardMaterial).emissiveIntensity = !flash ? 2.2 : 0.15;
+            });
+          }
+        }
+      }
+
+      // 5a. Pulse SAPS Roadblock Hilux Emergency Lightbars & Animate Roadblock Officers
+      const rbFlash = Math.sin(elapsed * 15) > 0;
+      for (const unit of worldRefs.roadblockUnits) {
+        const dRb = Math.hypot(unit.x - phys.x, unit.z - phys.z);
+        const vis = dRb < quality.trafficCullDist;
+        if (unit.rig.group.visible !== vis) unit.rig.group.visible = vis;
+        if (vis) {
+          const reds = unit.rig.redLights || [unit.rig.lightRed];
+          const blues = unit.rig.blueLights || [unit.rig.lightBlue];
+          reds.forEach((m) => {
+            (m.material as THREE.MeshStandardMaterial).emissiveIntensity = rbFlash ? 2.4 : 0.18;
+          });
+          blues.forEach((m) => {
+            (m.material as THREE.MeshStandardMaterial).emissiveIntensity = !rbFlash ? 2.4 : 0.18;
+          });
+        }
+      }
+      for (const off of worldRefs.roadblockOfficers) {
+        const dOff = Math.hypot(off.x - phys.x, off.z - phys.z);
+        const vis = dOff < quality.pedCullDist;
+        if (off.rig.group.visible !== vis) off.rig.group.visible = vis;
+        if (vis) {
+          if (dOff < 28) {
+            // Officer signals passing traffic cleanly
+            const sig = Math.sin(elapsed * 4.5 + off.phase);
+            off.rig.rightShoulder.rotation.set(-0.65, 0, -1.25 + sig * 0.25);
+            off.rig.rightElbow.rotation.set(-0.85 - sig * 0.3, 0, 0);
+          } else {
+            resetHumanPose(off.rig, dt);
           }
         }
       }
@@ -2392,10 +2449,22 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         phys.nearbyVehicleJobHint = null;
       }
 
-      // 6. Pedestrians & Vehicle-Specific Job State Machines
+      // 6. Pedestrians, Commuter Hailing & Climbing-Into-Minibus Boarding Sequence
       let nearWaving = false;
       const canBoardPeds = !phys.onFoot && (phys.vehicleKind === 'taxi' || phys.vehicleKind === 'sedan');
       const maxSeatCap = phys.vehicleKind === 'sedan' ? 1 : vProfile.capacity;
+
+      const doorLocalX = playerRig?.doorTargetLocal.x ?? -1.08;
+      const doorLocalZ = playerRig?.doorTargetLocal.z ?? 0.08;
+      const doorWorldX = phys.x + nrx * doorLocalX + nfx * doorLocalZ;
+      const doorWorldZ = phys.z + nrz * doorLocalX + nfz * doorLocalZ;
+      const cabinWorldX = phys.x + nrx * -0.34 + nfx * doorLocalZ;
+      const cabinWorldZ = phys.z + nrz * -0.34 + nfz * doorLocalZ;
+
+      let activeBoarders = 0;
+      for (const p of peds) {
+        if (p.state !== 'idle') activeBoarders++;
+      }
 
       for (const ped of peds) {
         if (ped.boardedCooldown > 0) {
@@ -2403,62 +2472,158 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           ped.rig.group.visible = false;
           continue;
         }
+
         const dist = Math.hypot(ped.x - phys.x, ped.z - phys.z);
-        const pedVisible = dist < quality.pedCullDist;
+        const pedVisible = ped.state !== 'idle' || dist < quality.pedCullDist;
         if (ped.rig.group.visible !== pedVisible) {
           ped.rig.group.visible = pedVisible;
         }
-        if (dist < 42) {
+
+        if (ped.state === 'walking_to_door') {
+          ped.stateTimer += dt;
+          if (!canBoardPeds || Math.abs(phys.speed) > 4.2 || phys.passengers >= maxSeatCap || ped.stateTimer > 5.0) {
+            ped.state = 'idle';
+            ped.stateTimer = 0;
+            activeBoarders = Math.max(0, activeBoarders - 1);
+            resetHumanPose(ped.rig, dt);
+          } else {
+            if (phys.vehicleKind === 'taxi') {
+              phys.doorOpen = true;
+              phys.doorTimer = Math.max(phys.doorTimer, 1.8);
+            }
+            const dxDoor = doorWorldX - ped.x;
+            const dzDoor = doorWorldZ - ped.z;
+            const distDoor = Math.hypot(dxDoor, dzDoor);
+            if (distDoor < 0.55) {
+              ped.state = 'climbing_in';
+              ped.stateTimer = 0;
+              audioEngine.playDoorSlide();
+            } else {
+              const stepDist = Math.min(distDoor, 3.5 * dt);
+              ped.x += (dxDoor / distDoor) * stepDist;
+              ped.z += (dzDoor / distDoor) * stepDist;
+              ped.walkPhase += dt * 8.4;
+              ped.rig.group.position.set(ped.x, 0, ped.z);
+              ped.rig.group.rotation.y = Math.atan2(dxDoor, dzDoor);
+              animateHumanWalk(ped.rig, ped.walkPhase, 1.05);
+            }
+          }
+          continue;
+        }
+
+        if (ped.state === 'climbing_in') {
+          ped.stateTimer += dt;
+          const climbDur = 0.72;
+          const p = Math.min(1, ped.stateTimer / climbDur);
+          if (phys.vehicleKind === 'taxi') {
+            phys.doorOpen = true;
+            phys.doorTimer = Math.max(phys.doorTimer, 1.2);
+          }
+
+          // Smoothly step up onto the stepwell and duck into the minibus cabin doorway
+          const cx = THREE.MathUtils.lerp(doorWorldX, cabinWorldX, p);
+          const cz = THREE.MathUtils.lerp(doorWorldZ, cabinWorldZ, p);
+          const cy = Math.sin(p * Math.PI * 0.72) * 0.46;
+          ped.rig.group.position.set(cx, cy, cz);
+          ped.rig.group.rotation.y = phys.heading + Math.PI / 2;
+
+          // Knee-lift climb & doorway duck animation
+          const lift1 = Math.sin(Math.min(1, p * 2) * Math.PI);
+          const lift2 = Math.sin(Math.max(0, Math.min(1, (p - 0.35) * 2)) * Math.PI);
+          ped.rig.rightHip.rotation.x = -0.95 * lift1;
+          ped.rig.rightKnee.rotation.x = 1.25 * lift1;
+          ped.rig.leftHip.rotation.x = -0.82 * lift2;
+          ped.rig.leftKnee.rotation.x = 1.12 * lift2;
+
+          // Grab doorframe rail with left hand & duck head/torso smoothly
+          ped.rig.leftShoulder.rotation.set(-0.9, 0, 0.12);
+          ped.rig.leftElbow.rotation.set(-0.72, 0, 0);
+          ped.rig.rightShoulder.rotation.set(-0.35, 0, -0.15);
+          ped.rig.rightElbow.rotation.set(-0.45, 0, 0);
+          const duck = Math.sin(p * Math.PI);
+          ped.rig.torso.rotation.x = 0.46 * duck;
+          ped.rig.head.rotation.x = 0.34 * duck;
+
+          if (p >= 1) {
+            if (canBoardPeds && phys.passengers < maxSeatCap) {
+              phys.passengers += 1;
+              const destRank = CAPE_TOWN_RANKS[ped.destinationRankIdx];
+              phys.activeDestination = destRank;
+              if (phys.vehicleKind === 'sedan') {
+                phys.jobStage = 'dropoff';
+                phys.jobTargetX = destRank.plazaX;
+                phys.jobTargetZ = destRank.plazaZ;
+                phys.jobTargetName = destRank.name;
+                phys.cleanRun = true;
+                audioEngine.playFareCollect();
+                propsRef.current.onEarnMoney(40, `VIP Pickup -> ${destRank.name}`);
+                propsRef.current.onVoiceToast(
+                  'VIP Rider',
+                  `Molo driver! Take me smoothly to ${destRank.name} (+R40 flagfall)!`,
+                  'passenger'
+                );
+              } else {
+                const fare = destRank.fareBase + Math.floor(Math.random() * 6);
+                audioEngine.playFareCollect();
+                propsRef.current.onEarnMoney(fare, `Fare -> ${destRank.name}`);
+                const line = pickRandom(SLANG_VOICE_LINES.pickup);
+                propsRef.current.onVoiceToast('Gaardjie', `${line} (+R${fare})`, 'gaardjie');
+                audioEngine.speakSlang(line, 'gaardjie');
+              }
+            }
+            ped.state = 'idle';
+            ped.stateTimer = 0;
+            ped.boardedCooldown = 22;
+            ped.x = ped.baseX;
+            ped.z = ped.baseZ;
+            ped.rig.group.position.set(ped.baseX, 0, ped.baseZ);
+            ped.rig.bodyRoot.position.y = 0;
+            ped.rig.torso.rotation.set(0, 0, 0);
+            ped.rig.head.rotation.set(0, 0, 0);
+            ped.rig.group.visible = false;
+            activeBoarders = Math.max(0, activeBoarders - 1);
+            if (activeBoarders === 0) {
+              phys.doorTimer = Math.min(phys.doorTimer, 0.9);
+            }
+          }
+          continue;
+        }
+
+        // Idle / Hailing commuters on sidewalks & ranks
+        if (dist < 42 || (phys.honkingTimer > 0 && dist < 58)) {
           ped.waving = true;
         }
         if (canBoardPeds && dist < 13.5 && ped.waving) {
           nearWaving = true;
-          if (Math.abs(phys.speed) < 3.4 && phys.passengers < maxSeatCap) {
-            ped.boardedCooldown = 22;
-            phys.passengers += 1;
-            phys.doorOpen = true;
-            phys.doorTimer = 2.4;
-            const destRank = CAPE_TOWN_RANKS[ped.destinationRankIdx];
-            phys.activeDestination = destRank;
-            if (phys.vehicleKind === 'sedan') {
-              phys.jobStage = 'dropoff';
-              phys.jobTargetX = destRank.plazaX;
-              phys.jobTargetZ = destRank.plazaZ;
-              phys.jobTargetName = destRank.name;
-              phys.cleanRun = true;
-              audioEngine.playFareCollect();
-              propsRef.current.onEarnMoney(40, `VIP Pickup -> ${destRank.name}`);
-              propsRef.current.onVoiceToast(
-                'VIP Rider',
-                `Molo driver! Take me smoothly to ${destRank.name} (+R40 flagfall)!`,
-                'passenger'
-              );
-            } else {
-              const fare = destRank.fareBase + Math.floor(Math.random() * 6);
+          if (
+            Math.abs(phys.speed) < 3.4 &&
+            phys.passengers + activeBoarders < maxSeatCap &&
+            activeBoarders < 2 &&
+            (phys.doorOpen || dist < 11.2)
+          ) {
+            ped.state = 'walking_to_door';
+            ped.stateTimer = 0;
+            activeBoarders++;
+            if (phys.vehicleKind === 'taxi') {
+              phys.doorOpen = true;
+              phys.doorTimer = Math.max(phys.doorTimer, 4.2);
               audioEngine.playDoorSlide();
-              audioEngine.playFareCollect();
-              propsRef.current.onEarnMoney(fare, `Fare -> ${destRank.name}`);
-              const line = pickRandom(SLANG_VOICE_LINES.pickup);
-              propsRef.current.onVoiceToast('Gaardjie', `${line} (+R${fare})`, 'gaardjie');
-              audioEngine.speakSlang(line, 'gaardjie');
             }
           }
         }
 
-        // Animate waving arm or walking stride only when visible
+        // Animate waving arm toward taxi or natural sidewalk walking stride only when visible
         if (pedVisible) {
           if (ped.waving) {
             ped.rig.group.lookAt(phys.x, 0, phys.z);
-            ped.rig.rightArm.rotation.z = -2.4 + Math.sin(elapsed * 9 + ped.walkPhase) * 0.45;
-            ped.rig.leftArm.rotation.z = 0.15;
+            animateHumanWave(ped.rig, elapsed, ped.walkPhase);
           } else {
-            ped.walkPhase += dt * 2.2;
-            ped.x = ped.baseX + Math.sin(ped.walkPhase * 0.4) * 2.5;
+            ped.walkPhase += dt * 3.8;
+            const prevX = ped.x;
+            ped.x = ped.baseX + Math.sin(ped.walkPhase * 0.25) * 2.5;
             ped.rig.group.position.set(ped.x, 0, ped.z);
-            ped.rig.rightArm.rotation.x = Math.sin(ped.walkPhase) * 0.45;
-            ped.rig.leftArm.rotation.x = -Math.sin(ped.walkPhase) * 0.45;
-            ped.rig.leftLeg.rotation.x = Math.sin(ped.walkPhase) * 0.45;
-            ped.rig.rightLeg.rotation.x = -Math.sin(ped.walkPhase) * 0.45;
+            ped.rig.group.rotation.y = ped.x >= prevX ? Math.PI / 2 : -Math.PI / 2;
+            animateHumanWalk(ped.rig, ped.walkPhase, 0.78);
           }
         }
       }
@@ -3021,10 +3186,14 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       scene.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh || (obj as THREE.LineSegments).isLineSegments) {
           const m = obj as THREE.Mesh;
-          m.geometry.dispose();
+          if (!m.geometry.userData?.sharedPool) {
+            m.geometry.dispose();
+          }
           if (Array.isArray(m.material)) {
-            m.material.forEach((mat) => mat.dispose());
-          } else if (m.material) {
+            m.material.forEach((mat) => {
+              if (!mat.userData?.sharedPool) mat.dispose();
+            });
+          } else if (m.material && !m.material.userData?.sharedPool) {
             m.material.dispose();
           }
         }
