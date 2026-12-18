@@ -5,14 +5,14 @@ import {
   PARKING_LOTS,
   PETROL_STATIONS,
   POTHOLES,
-  RANK_PLAZA_HALF_D,
-  RANK_PLAZA_HALF_W,
   ROADBLOCKS,
   ROAD_WIDTH,
   TRAFFIC_LIGHTS,
   WORLD_HALF_SIZE,
   X_ROADS,
   Z_ROADS,
+  getRankFeederZ,
+  getRankHalfSize,
   isPointOnRoad,
 } from './mapData';
 import {
@@ -752,9 +752,12 @@ export function buildCapeTownWorld(
 
   CAPE_TOWN_RANKS.forEach((rank, rIdx) => {
     const sz = rank.plazaZ >= rank.z ? 1 : -1;
+    const { halfW: plazaHalfW, halfD: plazaHalfD } = getRankHalfSize(rank);
+    const feederZ = getRankFeederZ(rank);
+    const isLargeTerminus = (rank.bayCount ?? 5) > 10;
 
     const plazaPad = new THREE.Mesh(
-      new THREE.PlaneGeometry(RANK_PLAZA_HALF_W * 2, RANK_PLAZA_HALF_D * 2),
+      new THREE.PlaneGeometry(plazaHalfW * 2, plazaHalfD * 2),
       roadMat
     );
     plazaPad.rotation.x = -Math.PI / 2;
@@ -763,14 +766,14 @@ export function buildCapeTownWorld(
     worldGroup.add(plazaPad);
 
     const xFeederLen = Math.abs(rank.plazaX - rank.x);
-    const xFeeder = new THREE.Mesh(new THREE.PlaneGeometry(xFeederLen, 11.5), roadMat);
+    const xFeeder = new THREE.Mesh(new THREE.PlaneGeometry(xFeederLen, isLargeTerminus ? 13.0 : 11.5), roadMat);
     xFeeder.rotation.x = -Math.PI / 2;
-    xFeeder.position.set((rank.x + rank.plazaX) / 2, 0.043, rank.plazaZ);
+    xFeeder.position.set((rank.x + rank.plazaX) / 2, 0.043, feederZ);
     xFeeder.receiveShadow = true;
     worldGroup.add(xFeeder);
 
     const zFeederLen = Math.abs(rank.plazaZ - rank.z);
-    const zFeeder = new THREE.Mesh(new THREE.PlaneGeometry(11.5, zFeederLen), roadMat);
+    const zFeeder = new THREE.Mesh(new THREE.PlaneGeometry(isLargeTerminus ? 13.0 : 11.5, zFeederLen), roadMat);
     zFeeder.rotation.x = -Math.PI / 2;
     zFeeder.position.set(rank.plazaX, 0.043, (rank.z + rank.plazaZ) / 2);
     zFeeder.receiveShadow = true;
@@ -780,6 +783,305 @@ export function buildCapeTownWorld(
     g.position.set(rank.plazaX, 0, rank.plazaZ);
 
     const rankAccentMat = new THREE.MeshStandardMaterial({ color: rank.color, roughness: 0.4, metalness: 0.2 });
+
+    if (isLargeTerminus) {
+      const totalBays = rank.bayCount ?? 24;
+      const baysPerRow = Math.ceil(totalBays / 2);
+      const southBays = totalBays - baysPerRow;
+      const bayPitch = 4.6;
+      const platWidth = baysPerRow * bayPitch + 2.4;
+      const platDepth = 6.0;
+
+      // Central elevated concrete passenger boarding concourse
+      const platform = new THREE.Mesh(new THREE.BoxGeometry(platWidth, 0.22, platDepth), concretePlatformMat);
+      platform.position.set(0, 0.11, 0);
+      platform.receiveShadow = true;
+      g.add(platform);
+
+      [-1, 1].forEach((side) => {
+        const curbStripe = new THREE.Mesh(new THREE.BoxGeometry(platWidth + 0.04, 0.23, 0.28), lineMat);
+        curbStripe.position.set(0, 0.115, side * (platDepth / 2 - 0.14));
+        g.add(curbStripe);
+      });
+
+      colliders.push({
+        x: rank.plazaX,
+        z: rank.plazaZ,
+        halfW: platWidth / 2 + 0.15,
+        halfD: platDepth / 2 + 0.1,
+        kind: 'barrier',
+      });
+
+      const dummy = new THREE.Object3D();
+
+      // Instanced commuter benches along both sides of the central island
+      const benchXs: number[] = [];
+      for (let bx = -platWidth / 2 + 6; bx <= platWidth / 2 - 6; bx += 11) {
+        benchXs.push(bx);
+      }
+      if (benchXs.length > 0) {
+        const benchGeo = new THREE.BoxGeometry(2.2, 0.1, 0.56);
+        const legGeo = new THREE.BoxGeometry(0.14, 0.42, 0.5);
+        const seatInst = new THREE.InstancedMesh(benchGeo, benchWoodMat, benchXs.length * 2);
+        const legInst = new THREE.InstancedMesh(legGeo, rankSteelMat, benchXs.length * 4);
+        let sIdx = 0;
+        let lIdx = 0;
+        [-0.95, 0.95].forEach((bz) => {
+          benchXs.forEach((bx) => {
+            dummy.position.set(bx, 0.65, bz);
+            dummy.rotation.set(0, 0, 0);
+            dummy.scale.setScalar(1);
+            dummy.updateMatrix();
+            seatInst.setMatrixAt(sIdx++, dummy.matrix);
+
+            [-0.85, 0.85].forEach((lox) => {
+              dummy.position.set(bx + lox, 0.43, bz);
+              dummy.updateMatrix();
+              legInst.setMatrixAt(lIdx++, dummy.matrix);
+            });
+          });
+        });
+        seatInst.instanceMatrix.needsUpdate = true;
+        legInst.instanceMatrix.needsUpdate = true;
+        g.add(seatInst, legInst);
+      }
+
+      // Instanced yellow safety bollards along both boarding curbs
+      const bollardXs: number[] = [];
+      for (let bx = -platWidth / 2 + 1.5; bx <= platWidth / 2 - 1.5; bx += 5.5) {
+        bollardXs.push(bx);
+      }
+      if (bollardXs.length > 0) {
+        const bollardGeo = new THREE.CylinderGeometry(0.11, 0.13, 0.85, 8);
+        const bollardInst = new THREE.InstancedMesh(bollardGeo, lineMat, bollardXs.length * 2);
+        let bi = 0;
+        [-2.62, 2.62].forEach((bz) => {
+          bollardXs.forEach((bx) => {
+            dummy.position.set(bx, 0.52, bz);
+            dummy.rotation.set(0, 0, 0);
+            dummy.scale.setScalar(1);
+            dummy.updateMatrix();
+            bollardInst.setMatrixAt(bi++, dummy.matrix);
+          });
+        });
+        bollardInst.instanceMatrix.needsUpdate = true;
+        g.add(bollardInst);
+      }
+
+      // Instanced painted bay divider lines (North & South rows)
+      const northLines = baysPerRow + 1;
+      const southLines = southBays + 1;
+      const divGeo = new THREE.PlaneGeometry(0.18, 7.0);
+      divGeo.rotateX(-Math.PI / 2);
+      const divInst = new THREE.InstancedMesh(divGeo, lineMat, northLines + southLines);
+      let di = 0;
+      const northStartLineX = -(baysPerRow * bayPitch) / 2;
+      for (let i = 0; i <= baysPerRow; i++) {
+        dummy.position.set(northStartLineX + i * bayPitch, 0.068, -6.7);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.setScalar(1);
+        dummy.updateMatrix();
+        divInst.setMatrixAt(di++, dummy.matrix);
+      }
+      const southStartLineX = -(southBays * bayPitch) / 2;
+      for (let i = 0; i <= southBays; i++) {
+        dummy.position.set(southStartLineX + i * bayPitch, 0.068, 6.7);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.setScalar(1);
+        dummy.updateMatrix();
+        divInst.setMatrixAt(di++, dummy.matrix);
+      }
+      divInst.instanceMatrix.needsUpdate = true;
+      g.add(divInst);
+
+      // Instanced yellow wheel-stop bars for every bay
+      const stopGeo = new THREE.BoxGeometry(2.6, 0.09, 0.24);
+      const stopInst = new THREE.InstancedMesh(stopGeo, lineMat, totalBays);
+      let sti = 0;
+      for (let i = 0; i < baysPerRow; i++) {
+        const bx = -((baysPerRow - 1) * bayPitch) / 2 + i * bayPitch;
+        dummy.position.set(bx, 0.045, -3.95);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.setScalar(1);
+        dummy.updateMatrix();
+        stopInst.setMatrixAt(sti++, dummy.matrix);
+      }
+      for (let i = 0; i < southBays; i++) {
+        const bx = -((southBays - 1) * bayPitch) / 2 + i * bayPitch;
+        dummy.position.set(bx, 0.045, 3.95);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.setScalar(1);
+        dummy.updateMatrix();
+        stopInst.setMatrixAt(sti++, dummy.matrix);
+      }
+      stopInst.instanceMatrix.needsUpdate = true;
+      g.add(stopInst);
+
+      // Steel shelter columns + cross rafters along central spine
+      const colXs: number[] = [];
+      const colCount = Math.max(5, Math.round(platWidth / 12) + 1);
+      for (let c = 0; c < colCount; c++) {
+        colXs.push(-platWidth / 2 + 2.5 + (c * (platWidth - 5)) / (colCount - 1));
+      }
+      const plinthGeo = new THREE.BoxGeometry(0.68, 0.45, 0.68);
+      const colGeo = new THREE.BoxGeometry(0.32, 4.75, 0.32);
+      const rafterGeo = new THREE.BoxGeometry(0.24, 0.28, 20.8);
+      const plinthInst = new THREE.InstancedMesh(plinthGeo, concretePlatformMat, colXs.length);
+      const colInst = new THREE.InstancedMesh(colGeo, rankSteelMat, colXs.length);
+      const rafterInst = new THREE.InstancedMesh(rafterGeo, rankSteelMat, colXs.length);
+      colInst.castShadow = castShadows;
+      colXs.forEach((cx, ci) => {
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.setScalar(1);
+        dummy.position.set(cx, 0.34, 0);
+        dummy.updateMatrix();
+        plinthInst.setMatrixAt(ci, dummy.matrix);
+
+        dummy.position.set(cx, 2.58, 0);
+        dummy.updateMatrix();
+        colInst.setMatrixAt(ci, dummy.matrix);
+
+        dummy.position.set(cx, 4.92, 0);
+        dummy.updateMatrix();
+        rafterInst.setMatrixAt(ci, dummy.matrix);
+      });
+      plinthInst.instanceMatrix.needsUpdate = true;
+      colInst.instanceMatrix.needsUpdate = true;
+      rafterInst.instanceMatrix.needsUpdate = true;
+      g.add(plinthInst, colInst, rafterInst);
+
+      // Roof deck covering both bay rows & central island
+      const roofW = platWidth + 2.0;
+      const roofD = 21.0;
+      const shelterRoof = new THREE.Mesh(new THREE.BoxGeometry(roofW, 0.18, roofD), rankRoofMat);
+      shelterRoof.position.set(0, 5.1, 0);
+      shelterRoof.castShadow = castShadows;
+      shelterRoof.receiveShadow = true;
+      g.add(shelterRoof);
+
+      // Instanced roof ribs
+      const ribCount = Math.floor(roofW / 2.2) + 1;
+      const ribGeo = new THREE.BoxGeometry(0.14, 0.08, roofD + 0.04);
+      const ribInst = new THREE.InstancedMesh(ribGeo, rankSteelMat, ribCount);
+      for (let ri = 0; ri < ribCount; ri++) {
+        const rx = -roofW / 2 + 0.4 + (ri * (roofW - 0.8)) / Math.max(1, ribCount - 1);
+        dummy.position.set(rx, 5.21, 0);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.setScalar(1);
+        dummy.updateMatrix();
+        ribInst.setMatrixAt(ri, dummy.matrix);
+      }
+      ribInst.instanceMatrix.needsUpdate = true;
+      g.add(ribInst);
+
+      // Accent fascia & dual illuminated rank signs facing North & South drive aisles
+      const signTex = makeRankSignTexture(`${rank.name} RANK`, `${rank.suburb} · Bays 1-${totalBays}`, rank.color);
+      const signMat = new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.38 });
+      [-1, 1].forEach((side) => {
+        const edgeZ = side * (roofD / 2 - 0.05);
+        const fascia = new THREE.Mesh(new THREE.BoxGeometry(roofW + 0.1, 0.36, 0.2), rankAccentMat);
+        fascia.position.set(0, 5.32, edgeZ);
+        const signBoard = new THREE.Mesh(new THREE.BoxGeometry(14.5, 2.3, 0.3), signMat);
+        signBoard.position.set(0, 6.58, edgeZ);
+        signBoard.rotation.y = side > 0 ? 0 : Math.PI;
+        g.add(fascia, signBoard);
+      });
+
+      // Under-canopy LED bars + night light pool
+      const underGlowMat = new THREE.MeshStandardMaterial({
+        color: 0xfef9c3,
+        emissive: 0xfde68a,
+        emissiveIntensity: 0.35,
+      });
+      lampGlowMats.push(underGlowMat);
+      const ledGeo = new THREE.BoxGeometry(4.2, 0.08, 0.24);
+      const ledXs: number[] = [];
+      for (let lx = -platWidth / 2 + 8; lx <= platWidth / 2 - 8; lx += 12) {
+        ledXs.push(lx);
+      }
+      if (ledXs.length > 0) {
+        const ledInst = new THREE.InstancedMesh(ledGeo, underGlowMat, ledXs.length * 2);
+        let li = 0;
+        [-6.5, 6.5].forEach((lz) => {
+          ledXs.forEach((lx) => {
+            dummy.position.set(lx, 4.95, lz);
+            dummy.rotation.set(0, 0, 0);
+            dummy.scale.setScalar(1);
+            dummy.updateMatrix();
+            ledInst.setMatrixAt(li++, dummy.matrix);
+          });
+        });
+        ledInst.instanceMatrix.needsUpdate = true;
+        g.add(ledInst);
+      }
+
+      const rankLightPool = new THREE.Mesh(
+        new THREE.PlaneGeometry(platWidth, roofD),
+        new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.0, depthWrite: false })
+      );
+      rankLightPool.rotation.x = -Math.PI / 2;
+      rankLightPool.position.set(0, 0.069, 0);
+      lampPools.push(rankLightPool);
+      g.add(rankLightPool);
+
+      // Park 11–15 drivable Toyota Quantum minibuses spaced across North & South bays (leaving empty bays open)
+      const parkedCount = Math.min(totalBays, rank.parkedMiniCount ?? 12);
+      const rankPaintColors = ['#f8fafc', '#fef08a', '#e2e8f0', '#f1f5f9'];
+      const pickedBays: number[] = [];
+      for (let k = 0; k < parkedCount; k++) {
+        let bayIdx = Math.floor(((k + 0.5) * totalBays) / parkedCount);
+        while (pickedBays.includes(bayIdx) && bayIdx + 1 < totalBays) bayIdx++;
+        if (!pickedBays.includes(bayIdx)) pickedBays.push(bayIdx);
+      }
+
+      pickedBays.forEach((bayIdx, k) => {
+        const isNorthRow = bayIdx < baysPerRow;
+        const rowSlot = isNorthRow ? bayIdx : bayIdx - baysPerRow;
+        const rowCount = isNorthRow ? baysPerRow : southBays;
+        const bayX = -((rowCount - 1) * bayPitch) / 2 + rowSlot * bayPitch;
+        const bayZ = isNorthRow ? -6.7 : 6.7;
+        const heading = isNorthRow ? (k % 3 === 0 ? 0 : Math.PI) : (k % 3 === 0 ? Math.PI : 0);
+        const parkedCol = rankPaintColors[(rIdx + k) % rankPaintColors.length];
+
+        const { group: taxiMesh } = createCivilianVehicle('rival-taxi', parkedCol, 'lod');
+        taxiMesh.position.set(bayX, 0, bayZ);
+        taxiMesh.rotation.y = heading;
+        g.add(taxiMesh);
+
+        const worldX = rank.plazaX + bayX;
+        const worldZ = rank.plazaZ + bayZ;
+        const colliderIndex = colliders.length;
+        colliders.push({
+          x: worldX,
+          z: worldZ,
+          halfW: 1.05,
+          halfD: 2.5,
+          kind: 'car',
+        });
+        parkedSpots.push({
+          id: `rank_${rank.id}_${k}`,
+          kind: 'taxi',
+          colorHex: parkedCol,
+          x: worldX,
+          z: worldZ,
+          heading,
+          mesh: taxiMesh,
+          colliderIndex,
+        });
+      });
+
+      const bayRing = new THREE.Mesh(
+        new THREE.RingGeometry(2.3, 3.0, 32),
+        new THREE.MeshBasicMaterial({ color: rank.color, side: THREE.DoubleSide, transparent: true, opacity: 0.88 })
+      );
+      bayRing.rotation.x = -Math.PI / 2;
+      bayRing.position.set(0, 0.08, -sz * 15);
+      g.add(bayRing);
+      rankBeaconRings.push(bayRing);
+
+      worldGroup.add(g);
+      return;
+    }
 
     const platZ = sz * 8.2;
     const platform = new THREE.Mesh(new THREE.BoxGeometry(25, 0.22, 3.6), concretePlatformMat);
@@ -1098,11 +1400,13 @@ export function buildCapeTownWorld(
   const nearIntersection = (x: number, z: number) =>
     X_ROADS.some((rx) => Math.abs(x - rx) < 22) && Z_ROADS.some((rz) => Math.abs(z - rz) < 22);
   const nearReservedZone = (x: number, z: number) =>
-    CAPE_TOWN_RANKS.some(
-      (r) =>
+    CAPE_TOWN_RANKS.some((r) => {
+      const { halfW, halfD } = getRankHalfSize(r);
+      return (
         Math.hypot(x - r.x, z - r.z) < 24 ||
-        (Math.abs(x - r.plazaX) < RANK_PLAZA_HALF_W + 6 && Math.abs(z - r.plazaZ) < RANK_PLAZA_HALF_D + 6)
-    ) ||
+        (Math.abs(x - r.plazaX) < halfW + 6 && Math.abs(z - r.plazaZ) < halfD + 6)
+      );
+    }) ||
     PETROL_STATIONS.some((s) => Math.hypot(x - s.x, z - s.z) < 22) ||
     PARKING_LOTS.some((l) => Math.abs(x - l.x) < l.halfW + 6 && Math.abs(z - l.z) < l.halfD + 6);
 
@@ -1182,9 +1486,13 @@ export function buildCapeTownWorld(
     for (let gz = -480; gz <= 500; gz += 62) {
       if (isPointOnRoad(gx, gz, 16)) continue;
       if (
-        CAPE_TOWN_RANKS.some(
-          (r) => Math.hypot(gx - r.x, gz - r.z) < 32 || (Math.abs(gx - r.plazaX) < 28 && Math.abs(gz - r.plazaZ) < 24)
-        )
+        CAPE_TOWN_RANKS.some((r) => {
+          const { halfW, halfD } = getRankHalfSize(r);
+          return (
+            Math.hypot(gx - r.x, gz - r.z) < 32 ||
+            (Math.abs(gx - r.plazaX) < halfW + 14 && Math.abs(gz - r.plazaZ) < halfD + 14)
+          );
+        })
       ) {
         continue;
       }

@@ -678,9 +678,16 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       let pz = 0;
       if (i < CAPE_TOWN_RANKS.length * 2) {
         const rank = CAPE_TOWN_RANKS[i % CAPE_TOWN_RANKS.length];
-        const sz = rank.plazaZ >= rank.z ? 1 : -1;
-        px = rank.plazaX + (i < CAPE_TOWN_RANKS.length ? -4.8 : 0.4);
-        pz = rank.plazaZ + sz * 5.9;
+        const isLarge = (rank.bayCount ?? 5) > 10;
+        if (isLarge) {
+          const slot = Math.floor(i / CAPE_TOWN_RANKS.length);
+          px = rank.plazaX + (slot === 0 ? -12 : 12);
+          pz = rank.plazaZ + (slot === 0 ? -2.2 : 2.2);
+        } else {
+          const sz = rank.plazaZ >= rank.z ? 1 : -1;
+          px = rank.plazaX + (i < CAPE_TOWN_RANKS.length ? -4.8 : 0.4);
+          pz = rank.plazaZ + sz * 5.9;
+        }
       } else {
         const onZ = i % 2 === 0;
         if (onZ) {
@@ -1255,9 +1262,15 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         const matched = CAPE_TOWN_RANKS.find((r) => r.x === rx && r.z === rz);
         if (matched) {
           const sz = matched.plazaZ >= matched.z ? 1 : -1;
-          phys.x = matched.plazaX;
-          phys.z = matched.plazaZ - sz * 5.5;
-          phys.heading = sz > 0 ? 0 : Math.PI;
+          if ((matched.bayCount ?? 5) > 10) {
+            phys.x = matched.plazaX;
+            phys.z = matched.plazaZ - sz * 15.5;
+            phys.heading = Math.PI / 2;
+          } else {
+            phys.x = matched.plazaX;
+            phys.z = matched.plazaZ - sz * 5.5;
+            phys.heading = sz > 0 ? 0 : Math.PI;
+          }
         } else {
           phys.x = rx + 4;
           phys.z = rz;
@@ -2057,10 +2070,19 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           }
           if (!hitCurb) {
             for (const r of CAPE_TOWN_RANKS) {
-              const sz = r.plazaZ >= r.z ? 1 : -1;
-              if (Math.abs(phys.x - r.plazaX) <= 12.6 && Math.abs(phys.z - (r.plazaZ + sz * 8.2)) <= 1.8) {
-                hitCurb = true;
-                break;
+              if ((r.bayCount ?? 5) > 10) {
+                const baysPerRow = Math.ceil((r.bayCount ?? 24) / 2);
+                const platHalfW = (baysPerRow * 4.6 + 2.4) / 2;
+                if (Math.abs(phys.x - r.plazaX) <= platHalfW + 0.2 && Math.abs(phys.z - r.plazaZ) <= 3.1) {
+                  hitCurb = true;
+                  break;
+                }
+              } else {
+                const sz = r.plazaZ >= r.z ? 1 : -1;
+                if (Math.abs(phys.x - r.plazaX) <= 12.6 && Math.abs(phys.z - (r.plazaZ + sz * 8.2)) <= 1.8) {
+                  hitCurb = true;
+                  break;
+                }
               }
             }
           }

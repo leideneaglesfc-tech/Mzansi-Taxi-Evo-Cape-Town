@@ -31,11 +31,15 @@ export const CAPE_TOWN_RANKS: RankLocation[] = [
     suburb: 'Station Deck Rank',
     x: -560,
     z: -520,
-    plazaX: -528,
-    plazaZ: -490,
+    plazaX: -494,
+    plazaZ: -480,
+    plazaHalfW: 42,
+    plazaHalfD: 22,
+    bayCount: 32,
+    parkedMiniCount: 14,
     color: '#f59e0b',
     fareBase: 24,
-    description: 'Bustling Grand Parade & Station Deck commuter hub under Table Mountain.',
+    description: 'Massive 32-bay Grand Parade & Station Deck commuter terminus under Table Mountain.',
   },
   {
     id: 'parow',
@@ -43,11 +47,15 @@ export const CAPE_TOWN_RANKS: RankLocation[] = [
     suburb: 'Voortrekker Rd Rank',
     x: -120,
     z: -520,
-    plazaX: -88,
-    plazaZ: -490,
+    plazaX: -62,
+    plazaZ: -480,
+    plazaHalfW: 34,
+    plazaHalfD: 22,
+    bayCount: 24,
+    parkedMiniCount: 11,
     color: '#38bdf8',
     fareBase: 18,
-    description: 'Busy commercial strip along Voortrekker Road with peak-hour robots.',
+    description: 'Expansive 24-bay Voortrekker Road commercial rank with twin covered lanes.',
   },
   {
     id: 'bellville',
@@ -55,11 +63,15 @@ export const CAPE_TOWN_RANKS: RankLocation[] = [
     suburb: 'Bellville Interchange',
     x: 560,
     z: -520,
-    plazaX: 528,
-    plazaZ: -490,
+    plazaX: 490,
+    plazaZ: -478,
+    plazaHalfW: 44,
+    plazaHalfD: 22,
+    bayCount: 34,
+    parkedMiniCount: 15,
     color: '#a855f7',
     fareBase: 22,
-    description: 'Major northern suburbs taxi & train transport interchange.',
+    description: 'Major 34-bay northern suburbs taxi & train transport interchange.',
   },
   {
     id: 'gugulethu',
@@ -208,6 +220,21 @@ export const TRAFFIC_LIGHTS: TrafficLightNode[] = [
 export const RANK_PLAZA_HALF_W = 15;
 export const RANK_PLAZA_HALF_D = 12;
 
+export function getRankHalfSize(r: RankLocation): { halfW: number; halfD: number } {
+  return {
+    halfW: r.plazaHalfW ?? RANK_PLAZA_HALF_W,
+    halfD: r.plazaHalfD ?? RANK_PLAZA_HALF_D,
+  };
+}
+
+export function getRankFeederZ(r: RankLocation): number {
+  if ((r.bayCount ?? 5) > 10) {
+    const sz = r.plazaZ >= r.z ? 1 : -1;
+    return r.plazaZ - sz * 14;
+  }
+  return r.plazaZ;
+}
+
 export function isPointOnRoad(x: number, z: number, margin = 1): boolean {
   const half = ROAD_WIDTH / 2 + margin;
   for (const rx of X_ROADS) {
@@ -237,17 +264,19 @@ export function isPointOnRoad(x: number, z: number, margin = 1): boolean {
     }
   }
   for (const r of CAPE_TOWN_RANKS) {
-    if (Math.abs(x - r.plazaX) <= RANK_PLAZA_HALF_W + margin && Math.abs(z - r.plazaZ) <= RANK_PLAZA_HALF_D + margin) {
+    const { halfW, halfD } = getRankHalfSize(r);
+    if (Math.abs(x - r.plazaX) <= halfW + margin && Math.abs(z - r.plazaZ) <= halfD + margin) {
       return true;
     }
+    const feederZ = getRankFeederZ(r);
     const minX = Math.min(r.x, r.plazaX);
     const maxX = Math.max(r.x, r.plazaX);
-    if (x >= minX - margin && x <= maxX + margin && Math.abs(z - r.plazaZ) <= 6 + margin) {
+    if (x >= minX - margin && x <= maxX + margin && Math.abs(z - feederZ) <= 6.5 + margin) {
       return true;
     }
     const minZ = Math.min(r.z, r.plazaZ);
     const maxZ = Math.max(r.z, r.plazaZ);
-    if (z >= minZ - margin && z <= maxZ + margin && Math.abs(x - r.plazaX) <= 6 + margin) {
+    if (z >= minZ - margin && z <= maxZ + margin && Math.abs(x - r.plazaX) <= 6.5 + margin) {
       return true;
     }
   }
@@ -258,7 +287,10 @@ export function getNearestRank(x: number, z: number): { rank: RankLocation; dist
   let best = CAPE_TOWN_RANKS[0];
   let bestDist = Infinity;
   for (const r of CAPE_TOWN_RANKS) {
-    const d = Math.min(Math.hypot(x - r.x, z - r.z), Math.hypot(x - r.plazaX, z - r.plazaZ));
+    const { halfW, halfD } = getRankHalfSize(r);
+    const clampedX = Math.max(r.plazaX - halfW, Math.min(x, r.plazaX + halfW));
+    const clampedZ = Math.max(r.plazaZ - halfD, Math.min(z, r.plazaZ + halfD));
+    const d = Math.min(Math.hypot(x - r.x, z - r.z), Math.hypot(x - clampedX, z - clampedZ));
     if (d < bestDist) {
       bestDist = d;
       best = r;

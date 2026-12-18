@@ -29,6 +29,10 @@ export interface RankLocation {
   z: number;
   plazaX: number;
   plazaZ: number;
+  plazaHalfW?: number;
+  plazaHalfD?: number;
+  bayCount?: number;
+  parkedMiniCount?: number;
   color: string;
   fareBase: number;
   description: string;

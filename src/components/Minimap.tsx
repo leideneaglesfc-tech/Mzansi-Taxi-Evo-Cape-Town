@@ -1,5 +1,5 @@
 import React from 'react';
-import { CAPE_TOWN_RANKS, PETROL_STATIONS, ROADBLOCKS, X_ROADS, Z_ROADS } from '../game/mapData';
+import { CAPE_TOWN_RANKS, PETROL_STATIONS, ROADBLOCKS, X_ROADS, Z_ROADS, getRankHalfSize } from '../game/mapData';
 import { RemotePlayer } from '../types/game';
 
 interface MinimapProps {
@@ -130,25 +130,30 @@ export const Minimap: React.FC<MinimapProps> = ({
           ))}
 
           {/* 7 Covered Taxi Ranks & Parking Plazas */}
-          {CAPE_TOWN_RANKS.map((r) => (
-            <g
-              key={r.id}
-              className="cursor-pointer"
-              onClick={() => onSelectRank(r.x, r.z, r.name)}
-            >
-              <rect
-                x={toMap(r.plazaX) - 3.5}
-                y={toMap(r.plazaZ) - 2.8}
-                width="7"
-                height="5.6"
-                rx="1"
-                fill="#475569"
-                stroke={r.color}
-                strokeWidth="0.9"
-              />
-              <circle cx={toMap(r.x)} cy={toMap(r.z)} r="3.6" fill={r.color} stroke="#020617" strokeWidth="1" />
-            </g>
-          ))}
+          {CAPE_TOWN_RANKS.map((r) => {
+            const { halfW, halfD } = getRankHalfSize(r);
+            const rectW = Math.max(7, halfW * 2 * MAP_SCALE);
+            const rectH = Math.max(5.6, halfD * 2 * MAP_SCALE);
+            return (
+              <g
+                key={r.id}
+                className="cursor-pointer"
+                onClick={() => onSelectRank(r.x, r.z, r.name)}
+              >
+                <rect
+                  x={toMap(r.plazaX) - rectW / 2}
+                  y={toMap(r.plazaZ) - rectH / 2}
+                  width={rectW}
+                  height={rectH}
+                  rx="1"
+                  fill="#475569"
+                  stroke={r.color}
+                  strokeWidth="0.9"
+                />
+                <circle cx={toMap(r.x)} cy={toMap(r.z)} r="3.6" fill={r.color} stroke="#020617" strokeWidth="1" />
+              </g>
+            );
+          })}
 
           {/* Active Vehicle Job Target */}
           {jobTarget && (
