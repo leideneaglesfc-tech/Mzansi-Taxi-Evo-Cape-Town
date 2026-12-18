@@ -1,7 +1,7 @@
 import React from 'react';
-import { X, MapPin, Navigation } from 'lucide-react';
-import { CAPE_TOWN_RANKS, PETROL_STATIONS, ROADBLOCKS, X_ROADS, Z_ROADS, getRankHalfSize } from '../game/mapData';
-import { RemotePlayer } from '../types/game';
+import { X, MapPin, Navigation, ShieldAlert } from 'lucide-react';
+import { CAPE_TOWN_RANKS, PETROL_STATIONS, ROADBLOCKS, SHOPS, X_ROADS, Z_ROADS, getRankHalfSize } from '../game/mapData';
+import { ActiveIncident, RemotePlayer } from '../types/game';
 
 interface FullscreenMapModalProps {
   open: boolean;
@@ -13,7 +13,9 @@ interface FullscreenMapModalProps {
   remotePlayers: RemotePlayer[];
   collisionStrikes?: number;
   jobTarget?: { x: number; z: number; color: string; label: string } | null;
+  activeIncident?: ActiveIncident | null;
   onSelectRank: (x: number, z: number, name: string) => void;
+  onRespondToIncident?: () => void;
   onClose: () => void;
 }
 
@@ -32,7 +34,9 @@ export const FullscreenMapModal: React.FC<FullscreenMapModalProps> = ({
   remotePlayers,
   collisionStrikes = 0,
   jobTarget = null,
+  activeIncident = null,
   onSelectRank,
+  onRespondToIncident,
   onClose,
 }) => {
   if (!open) return null;
@@ -109,19 +113,40 @@ export const FullscreenMapModal: React.FC<FullscreenMapModalProps> = ({
               ))
             )}
 
-            {/* Petrol Stations */}
+            {/* Gas Station Convenience Stores */}
             {PETROL_STATIONS.map((st) => (
               <g key={st.id}>
                 <rect
-                  x={toMap(st.x) - 4}
-                  y={toMap(st.z) - 4}
-                  width="8"
-                  height="8"
+                  x={toMap(st.x) - 4.5}
+                  y={toMap(st.z) - 4.5}
+                  width="9"
+                  height="9"
                   fill="#22c55e"
+                  stroke="#020617"
+                  strokeWidth="1"
                   rx="1.5"
                 />
-                <text x={toMap(st.x)} y={toMap(st.z) - 6} fill="#22c55e" fontSize="8" fontWeight="bold" textAnchor="middle">
-                  ENGEN
+                <text x={toMap(st.x)} y={toMap(st.z) - 7} fill="#4ade80" fontSize="8" fontWeight="bold" textAnchor="middle">
+                  {st.brand}
+                </text>
+              </g>
+            ))}
+
+            {/* Cape Town Shops & Spaza Stores */}
+            {SHOPS.map((shop) => (
+              <g key={shop.id}>
+                <rect
+                  x={toMap(shop.x) - 3.6}
+                  y={toMap(shop.z) - 3.6}
+                  width="7.2"
+                  height="7.2"
+                  fill="#f59e0b"
+                  stroke="#020617"
+                  strokeWidth="0.9"
+                  rx="1.2"
+                />
+                <text x={toMap(shop.x)} y={toMap(shop.z) + 12} fill="#fcd34d" fontSize="7" fontWeight="bold" textAnchor="middle">
+                  Shop
                 </text>
               </g>
             ))}
@@ -217,21 +242,44 @@ export const FullscreenMapModal: React.FC<FullscreenMapModalProps> = ({
               );
             })}
 
-            {/* Job Target */}
+            {/* Active Incident / Job Target & GPS Route Vector */}
             {jobTarget && (
               <g>
+                <line
+                  x1={toMap(px)}
+                  y1={toMap(pz)}
+                  x2={toMap(jobTarget.x)}
+                  y2={toMap(jobTarget.z)}
+                  stroke={activeIncident?.kind === 'robbery' ? '#ef4444' : jobTarget.color}
+                  strokeWidth="2.4"
+                  strokeDasharray="6 4"
+                />
                 <circle
                   cx={toMap(jobTarget.x)}
                   cy={toMap(jobTarget.z)}
-                  r="12"
-                  fill="none"
-                  stroke={jobTarget.color}
+                  r="15"
+                  fill={activeIncident?.kind === 'robbery' ? 'rgba(239,68,68,0.18)' : 'rgba(56,189,248,0.16)'}
+                  stroke={activeIncident?.kind === 'robbery' ? '#ef4444' : jobTarget.color}
                   strokeWidth="2.2"
                   strokeDasharray="4 2"
                 />
-                <circle cx={toMap(jobTarget.x)} cy={toMap(jobTarget.z)} r="4.5" fill={jobTarget.color} stroke="#fff" strokeWidth="1.2" />
-                <text x={toMap(jobTarget.x)} y={toMap(jobTarget.z) - 16} fill={jobTarget.color} fontSize="10" fontWeight="bold" textAnchor="middle">
-                  {jobTarget.label}
+                <circle
+                  cx={toMap(jobTarget.x)}
+                  cy={toMap(jobTarget.z)}
+                  r="5.2"
+                  fill={activeIncident?.kind === 'robbery' ? '#ef4444' : jobTarget.color}
+                  stroke="#fff"
+                  strokeWidth="1.4"
+                />
+                <text
+                  x={toMap(jobTarget.x)}
+                  y={toMap(jobTarget.z) - 19}
+                  fill="#ffffff"
+                  fontSize="10"
+                  fontWeight="bold"
+                  textAnchor="middle"
+                >
+                  {activeIncident ? activeIncident.kind.toUpperCase() : jobTarget.label}
                 </text>
               </g>
             )}
@@ -243,23 +291,56 @@ export const FullscreenMapModal: React.FC<FullscreenMapModalProps> = ({
           </svg>
 
           {/* Floating Instructions Overlay */}
-          <div className="absolute top-3 left-3 bg-slate-950/90 border border-white/15 rounded-xl px-3 py-2 text-[11px] text-slate-300 shadow-lg pointer-events-none flex items-center gap-2">
-            <MapPin className="w-4 h-4 text-amber-400 shrink-0" />
-            <span>Click/Tap any colored rank badge to instantly teleport your taxi there</span>
+          <div className="absolute top-3 left-3 bg-slate-950/90 border border-white/15 rounded-xl px-3 py-2 text-[11px] text-slate-300 shadow-lg pointer-events-none flex flex-wrap items-center gap-3">
+            <span className="flex items-center gap-1.5">
+              <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              Ranks
+            </span>
+            <span className="text-emerald-400 font-semibold">Fuel &amp; Convenience</span>
+            <span className="text-amber-300 font-semibold">Shops</span>
+            <span className="text-red-400 font-semibold">Roadblocks / Incidents</span>
           </div>
+
+          {/* Active Dispatch Incident Callout */}
+          {activeIncident && (
+            <div className="absolute bottom-3 left-3 right-3 sm:right-auto sm:max-w-sm bg-slate-950/94 border border-red-400/40 rounded-xl p-3 shadow-2xl">
+              <div className="flex items-center justify-between gap-2 text-[11px] font-semibold">
+                <span className="text-red-400 flex items-center gap-1.5">
+                  <ShieldAlert className="w-3.5 h-3.5" />
+                  {activeIncident.priority} · {activeIncident.kind.toUpperCase()}
+                </span>
+                <span className="text-emerald-400 font-mono-tabular">+R{activeIncident.reward}</span>
+              </div>
+              <div className="text-sm font-display font-bold text-white mt-1">{activeIncident.title}</div>
+              <div className="text-xs text-slate-300 mt-0.5">{activeIncident.locationName}</div>
+              <div className="text-[11px] text-slate-400 mt-1">{activeIncident.description}</div>
+              {onRespondToIncident && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onRespondToIncident();
+                    onClose();
+                  }}
+                  className="mt-2.5 w-full min-h-[38px] px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold text-xs cursor-pointer"
+                >
+                  Respond Nearby Scene
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Footer Ranks Quick List */}
         <div className="mt-4 pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
           <div className="text-xs text-slate-400">
-            Active Ranks: <span className="text-amber-400 font-semibold">7 Terminals</span> (CBD, Bellville, Nyanga, Gugulethu, Mitchells Plain, Delft, Khayelitsha)
+            7 Taxi Ranks · {PETROL_STATIONS.length} Fuel Convenience Stores · {SHOPS.length} Shops
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs"
+            className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer"
           >
-            Resume Driving
+            Resume
           </button>
         </div>
       </div>

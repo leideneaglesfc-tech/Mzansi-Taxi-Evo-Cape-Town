@@ -8,6 +8,7 @@ import {
   POTHOLES,
   ROADBLOCKS,
   ROAD_WIDTH,
+  SHOPS,
   TRAFFIC_GLB_MODELS,
   TRAFFIC_LIGHTS,
   WORLD_HALF_SIZE,
@@ -524,6 +525,13 @@ export function buildCapeTownWorld(
     centerLine.rotation.x = -Math.PI / 2;
     centerLine.position.set(rx, 0.052, zRoadMidZ);
     worldGroup.add(centerLine);
+
+    [-8.35, 8.35].forEach((edgeOff) => {
+      const edgeLine = new THREE.Mesh(new THREE.PlaneGeometry(0.2, zRoadSpan), whiteLineMat);
+      edgeLine.rotation.x = -Math.PI / 2;
+      edgeLine.position.set(rx + edgeOff, 0.051, zRoadMidZ);
+      worldGroup.add(edgeLine);
+    });
   });
 
   Z_ROADS.forEach((rz) => {
@@ -539,10 +547,17 @@ export function buildCapeTownWorld(
     road.receiveShadow = true;
     worldGroup.add(road);
 
-    const centerLine = new THREE.Mesh(new THREE.PlaneGeometry(xRoadSpan, 0.28), whiteLineMat);
+    const centerLine = new THREE.Mesh(new THREE.PlaneGeometry(xRoadSpan, 0.28), lineMat);
     centerLine.rotation.x = -Math.PI / 2;
     centerLine.position.set(xRoadMidX, 0.058, rz);
     worldGroup.add(centerLine);
+
+    [-8.35, 8.35].forEach((edgeOff) => {
+      const edgeLine = new THREE.Mesh(new THREE.PlaneGeometry(xRoadSpan, 0.2), whiteLineMat);
+      edgeLine.rotation.x = -Math.PI / 2;
+      edgeLine.position.set(xRoadMidX, 0.057, rz + edgeOff);
+      worldGroup.add(edgeLine);
+    });
   });
 
   // 3a. Instanced Curved Intersection Corner Fillets, Curved Sidewalk Curbs & Crosswalks
@@ -1271,48 +1286,319 @@ export function buildCapeTownWorld(
     worldGroup.add(g);
   });
 
-  // 6. Petrol Stations
+  // Helper for crisp shop / convenience store sign textures
+  const makeShopSignTexture = (title: string, subtitle: string, bg: string, accent: string) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, 512, 128);
+      ctx.fillStyle = accent;
+      ctx.fillRect(0, 0, 512, 16);
+      ctx.fillRect(0, 112, 512, 16);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 38px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(title.toUpperCase().slice(0, 22), 256, 54);
+      ctx.fillStyle = '#fde68a';
+      ctx.font = 'bold 20px sans-serif';
+      ctx.fillText(subtitle.toUpperCase(), 256, 92);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  };
+
+  // 6. Gas Station Forecourts & Convenience Stores
   PETROL_STATIONS.forEach((st) => {
     const g = new THREE.Group();
     g.position.set(st.x, 0, st.z);
 
-    const canopy = new THREE.Mesh(
-      new THREE.BoxGeometry(14, 0.5, 9),
-      new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.35, metalness: 0.3 })
+    // Brand colors
+    const isShell = st.brand === 'Shell';
+    const isTotal = st.brand === 'Total';
+    const isAstron = st.brand === 'Astron';
+    const primaryHex = isShell ? 0xdc2626 : isTotal ? 0xe11d48 : isAstron ? 0x16a34a : 0x0284c7;
+    const accentHex = isShell ? 0xfacc15 : isTotal ? 0xf59e0b : isAstron ? 0xf97316 : 0xf59e0b;
+    const primaryCss = isShell ? '#dc2626' : isTotal ? '#e11d48' : isAstron ? '#16a34a' : '#0284c7';
+    const accentCss = isShell ? '#facc15' : '#f59e0b';
+
+    // Connected forecourt concrete apron flush with road shoulder
+    const apron = new THREE.Mesh(
+      new THREE.PlaneGeometry(24, 24),
+      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.86 })
     );
-    canopy.position.set(0, 4.4, -12.5);
+    apron.rotation.x = -Math.PI / 2;
+    apron.position.set(0, 0.036, -18.5);
+    apron.receiveShadow = true;
+    g.add(apron);
+
+    // Overhead Fuel Canopy
+    const canopy = new THREE.Mesh(
+      new THREE.BoxGeometry(16, 0.72, 10),
+      new THREE.MeshStandardMaterial({ color: primaryHex, roughness: 0.32, metalness: 0.28 })
+    );
+    canopy.position.set(0, 4.7, -14.2);
     canopy.castShadow = true;
     g.add(canopy);
 
-    const trim = new THREE.Mesh(
-      new THREE.BoxGeometry(14.1, 0.18, 9.1),
-      new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xf59e0b, emissiveIntensity: 0.5 })
+    const canopyUnder = new THREE.Mesh(
+      new THREE.PlaneGeometry(15.2, 9.2),
+      new THREE.MeshStandardMaterial({
+        color: 0xfef9c3,
+        emissive: 0xfef08a,
+        emissiveIntensity: 0.55,
+        side: THREE.DoubleSide,
+      })
     );
-    trim.position.set(0, 4.15, -12.5);
+    canopyUnder.rotation.x = Math.PI / 2;
+    canopyUnder.position.set(0, 4.32, -14.2);
+    g.add(canopyUnder);
+
+    const trim = new THREE.Mesh(
+      new THREE.BoxGeometry(16.2, 0.22, 10.2),
+      new THREE.MeshStandardMaterial({ color: accentHex, emissive: accentHex, emissiveIntensity: 0.5 })
+    );
+    trim.position.set(0, 4.38, -14.2);
     g.add(trim);
 
-    [-4.2, 4.2].forEach((px) => {
+    // Canopy sign band
+    const canopySign = new THREE.Mesh(
+      new THREE.PlaneGeometry(11.5, 0.65),
+      new THREE.MeshStandardMaterial({
+        map: makeShopSignTexture(st.brand, st.storeName, primaryCss, accentCss),
+        emissive: 0xffffff,
+        emissiveMap: makeShopSignTexture(st.brand, st.storeName, primaryCss, accentCss),
+        emissiveIntensity: 0.25,
+      })
+    );
+    canopySign.position.set(0, 4.72, -9.12);
+    g.add(canopySign);
+
+    // Twin Fuel Islands with Pumps & Columns
+    [-4.6, 4.6].forEach((px) => {
+      const island = new THREE.Mesh(
+        new THREE.BoxGeometry(1.8, 0.22, 5.2),
+        new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.8 })
+      );
+      island.position.set(px, 0.11, -14.2);
+      g.add(island);
+
       const col = new THREE.Mesh(
-        new THREE.BoxGeometry(0.45, 4.4, 0.45),
-        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4 })
+        new THREE.BoxGeometry(0.48, 4.6, 0.48),
+        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.35 })
       );
-      col.position.set(px, 2.2, -12.5);
-      const pump = new THREE.Mesh(
-        new THREE.BoxGeometry(0.9, 1.6, 0.6),
-        new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.4 })
+      col.position.set(px, 2.3, -14.2);
+      g.add(col);
+
+      [-1.55, 1.55].forEach((pzOff) => {
+        const pump = new THREE.Mesh(
+          new THREE.BoxGeometry(0.92, 1.75, 0.68),
+          new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.38 })
+        );
+        pump.position.set(px, 0.98, -14.2 + pzOff);
+        const screen = new THREE.Mesh(
+          new THREE.BoxGeometry(0.6, 0.36, 0.7),
+          new THREE.MeshStandardMaterial({ color: 0x0f172a, emissive: 0x38bdf8, emissiveIntensity: 0.45 })
+        );
+        screen.position.set(px, 1.45, -14.2 + pzOff);
+        g.add(pump, screen);
+      });
+    });
+
+    // Convenience Store Building behind forecourt
+    const storeW = 16.4;
+    const storeH = 4.6;
+    const storeD = 8.4;
+    const storeZ = -25.6;
+    const storeBody = new THREE.Mesh(
+      new THREE.BoxGeometry(storeW, storeH, storeD),
+      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.7 })
+    );
+    storeBody.position.set(0, storeH / 2, storeZ);
+    storeBody.castShadow = castShadows;
+    storeBody.receiveShadow = true;
+    g.add(storeBody);
+
+    const storeFascia = new THREE.Mesh(
+      new THREE.BoxGeometry(storeW + 0.4, 1.05, storeD + 0.4),
+      new THREE.MeshStandardMaterial({ color: primaryHex, roughness: 0.36 })
+    );
+    storeFascia.position.set(0, storeH - 0.3, storeZ);
+    g.add(storeFascia);
+
+    const storeSignTex = makeShopSignTexture(st.storeName, 'OPEN 24 HOURS · FUEL & ATM', '#0f172a', accentCss);
+    const storeSign = new THREE.Mesh(
+      new THREE.PlaneGeometry(11.8, 1.15),
+      new THREE.MeshBasicMaterial({ map: storeSignTex })
+    );
+    storeSign.position.set(0, storeH - 0.25, storeZ + storeD / 2 + 0.24);
+    g.add(storeSign);
+
+    // Lit Glass Storefront Window + Sliding Door
+    const storeWindowMat = new THREE.MeshStandardMaterial({
+      color: 0xfef3c7,
+      emissive: 0xfde68a,
+      emissiveIntensity: 0.6,
+      roughness: 0.15,
+      metalness: 0.2,
+    });
+    const leftWin = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 2.4), storeWindowMat);
+    leftWin.position.set(-4.6, 1.5, storeZ + storeD / 2 + 0.03);
+    const rightWin = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 2.4), storeWindowMat);
+    rightWin.position.set(4.6, 1.5, storeZ + storeD / 2 + 0.03);
+    const doorFrame = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.4, 2.6),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, emissive: 0x38bdf8, emissiveIntensity: 0.25 })
+    );
+    doorFrame.position.set(0, 1.32, storeZ + storeD / 2 + 0.04);
+    g.add(leftWin, rightWin, doorFrame);
+
+    // Roadside Price Pylon
+    const pylonPole = new THREE.Mesh(
+      new THREE.BoxGeometry(1.5, 6.2, 0.45),
+      new THREE.MeshStandardMaterial({ color: primaryHex, roughness: 0.36 })
+    );
+    pylonPole.position.set(10.5, 3.1, -10.5);
+    const pylonFace = new THREE.Mesh(
+      new THREE.BoxGeometry(1.25, 2.4, 0.5),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, emissive: 0x22c55e, emissiveIntensity: 0.42 })
+    );
+    pylonFace.position.set(10.5, 4.4, -10.5);
+    g.add(pylonPole, pylonFace);
+
+    // Safety Bollards
+    [-6.2, -3.0, 3.0, 6.2].forEach((bx) => {
+      const bollard = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.11, 0.13, 0.9, 8),
+        new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.45 })
       );
-      pump.position.set(px, 0.8, -11.5);
-      g.add(col, pump);
+      bollard.position.set(bx, 0.45, storeZ + storeD / 2 + 1.1);
+      g.add(bollard);
     });
 
     const fuelPad = new THREE.Mesh(
       new THREE.RingGeometry(4.0, 4.8, 28),
-      new THREE.MeshBasicMaterial({ color: 0x22c55e, side: THREE.DoubleSide, transparent: true, opacity: 0.8 })
+      new THREE.MeshBasicMaterial({ color: 0x22c55e, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
     );
     fuelPad.rotation.x = -Math.PI / 2;
-    fuelPad.position.set(0, 0.08, -9.5);
+    fuelPad.position.set(0, 0.08, -10.8);
     g.add(fuelPad);
 
+    colliders.push({ x: st.x, z: st.z + storeZ, halfW: storeW / 2, halfD: storeD / 2, kind: 'building' });
+    worldGroup.add(g);
+  });
+
+  // 6b. Named Cape Town Shops, Spaza Stores & Corner Cafés
+  SHOPS.forEach((shop) => {
+    const g = new THREE.Group();
+    g.position.set(shop.x, 0, shop.z);
+    g.rotation.y = shop.rotationY;
+
+    const w = shop.category === 'spaza' ? 10.5 : 14.5;
+    const h = shop.category === 'spaza' ? 3.8 : 5.2;
+    const d = shop.category === 'spaza' ? 7.2 : 9.0;
+
+    // Apron paving pad connecting shopfront toward road
+    const apron = new THREE.Mesh(
+      new THREE.PlaneGeometry(w + 4.5, d + 7.5),
+      new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.85 })
+    );
+    apron.rotation.x = -Math.PI / 2;
+    apron.position.set(0, 0.035, 3.0);
+    apron.receiveShadow = true;
+    g.add(apron);
+
+    // Main store body
+    const wallColor = shop.category === 'spaza' ? 0xfef3c7 : 0xe2e8f0;
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(w, h, d),
+      new THREE.MeshStandardMaterial({ color: wallColor, roughness: 0.72 })
+    );
+    body.position.set(0, h / 2, 0);
+    body.castShadow = castShadows;
+    body.receiveShadow = true;
+    g.add(body);
+
+    // Colored parapet stripe & rooftop AC box
+    const parapet = new THREE.Mesh(
+      new THREE.BoxGeometry(w + 0.35, 0.85, d + 0.35),
+      new THREE.MeshStandardMaterial({ color: new THREE.Color(shop.accentColor), roughness: 0.42 })
+    );
+    parapet.position.set(0, h - 0.1, 0);
+    g.add(parapet);
+
+    const acBox = new THREE.Mesh(
+      new THREE.BoxGeometry(1.8, 0.9, 1.3),
+      new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.5, metalness: 0.45 })
+    );
+    acBox.position.set(w * 0.25, h + 0.75, -d * 0.2);
+    g.add(acBox);
+
+    // Slanted storefront awning
+    const awning = new THREE.Mesh(
+      new THREE.BoxGeometry(w + 0.2, 0.18, 2.3),
+      new THREE.MeshStandardMaterial({ color: new THREE.Color(shop.awningColor), roughness: 0.55 })
+    );
+    awning.position.set(0, 2.85, d / 2 + 1.0);
+    awning.rotation.x = 0.24;
+    awning.castShadow = true;
+    g.add(awning);
+
+    // Branded storefront signboard
+    const signTex = makeShopSignTexture(
+      shop.name,
+      shop.category === 'spaza' ? 'AIRTIME · COLD DRINKS · GROCERIES' : 'CONVENIENCE STORE · OPEN LATE',
+      '#0f172a',
+      shop.accentColor
+    );
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(Math.min(11.5, w - 0.8), 1.2),
+      new THREE.MeshBasicMaterial({ map: signTex })
+    );
+    sign.position.set(0, h - 0.15, d / 2 + 0.22);
+    g.add(sign);
+
+    // Illuminated display windows & entrance door
+    const winMat = new THREE.MeshStandardMaterial({
+      color: 0xfef08a,
+      emissive: 0xfde047,
+      emissiveIntensity: 0.5,
+      roughness: 0.18,
+    });
+    const winW = w * 0.34;
+    const winL = new THREE.Mesh(new THREE.PlaneGeometry(winW, 2.0), winMat);
+    winL.position.set(-w * 0.28, 1.4, d / 2 + 0.03);
+    const winR = new THREE.Mesh(new THREE.PlaneGeometry(winW, 2.0), winMat);
+    winR.position.set(w * 0.28, 1.4, d / 2 + 0.03);
+    const door = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.9, 2.35),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35 })
+    );
+    door.position.set(0, 1.18, d / 2 + 0.04);
+    g.add(winL, winR, door);
+
+    // Security bollards outside door
+    [-2.4, 2.4].forEach((bx) => {
+      const b = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.1, 0.12, 0.85, 8),
+        new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.45 })
+      );
+      b.position.set(bx, 0.42, d / 2 + 2.1);
+      g.add(b);
+    });
+
+    const isRotated = Math.abs(Math.sin(shop.rotationY)) > 0.5;
+    colliders.push({
+      x: shop.x,
+      z: shop.z,
+      halfW: isRotated ? d / 2 : w / 2,
+      halfD: isRotated ? w / 2 : d / 2,
+      kind: 'building',
+    });
     worldGroup.add(g);
   });
 
@@ -1435,7 +1721,8 @@ export function buildCapeTownWorld(
         (Math.abs(x - r.plazaX) < halfW + 6 && Math.abs(z - r.plazaZ) < halfD + 6)
       );
     }) ||
-    PETROL_STATIONS.some((s) => Math.hypot(x - s.x, z - s.z) < 22) ||
+    PETROL_STATIONS.some((s) => Math.hypot(x - s.x, z - s.z) < 30) ||
+    SHOPS.some((s) => Math.hypot(x - s.x, z - s.z) < 20) ||
     PARKING_LOTS.some((l) => Math.abs(x - l.x) < l.halfW + 6 && Math.abs(z - l.z) < l.halfD + 6);
 
   X_ROADS.forEach((rx) => {
@@ -1524,7 +1811,8 @@ export function buildCapeTownWorld(
       ) {
         continue;
       }
-      if (PETROL_STATIONS.some((s) => Math.hypot(gx - s.x, gz - s.z) < 28)) continue;
+      if (PETROL_STATIONS.some((s) => Math.hypot(gx - s.x, gz - s.z) < 36)) continue;
+      if (SHOPS.some((s) => Math.hypot(gx - s.x, gz - s.z) < 26)) continue;
       if (PARKING_LOTS.some((l) => Math.abs(gx - l.x) < l.halfW + 15 && Math.abs(gz - l.z) < l.halfD + 15)) continue;
 
       const isCBD = gx < -200 && gz < -240;

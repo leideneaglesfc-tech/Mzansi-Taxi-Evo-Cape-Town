@@ -3,10 +3,13 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import {
+  ActiveIncident,
   CameraMode,
   CheckpointEncounter,
   CustomPropKind,
   DrivableVehicleKind,
+  GameOverState,
+  GameRole,
   GlbVehicleRosterEntry,
   GraphicsQualitySetting,
   HudTelemetry,
@@ -19,6 +22,7 @@ import {
   TimeOfDay,
   TransmissionMode,
   UpgradeState,
+  WeaponKind,
   WeatherMode,
   WeatherSetting,
   WiperMode,
@@ -27,19 +31,29 @@ import {
   CAPE_TOWN_RANKS,
   EMERGENCY_GLB_MODELS,
   INTERSECTION_CURVE_RADIUS,
+  LANE_CENTER_OFFSET,
   PARKING_LOTS,
   PETROL_STATIONS,
   POTHOLES,
   ROADBLOCKS,
   ROAD_WIDTH,
+  SHOPS,
   TRAFFIC_GLB_MODELS,
   WORLD_HALF_SIZE,
   X_ROADS,
   Z_ROADS,
   getDistrictName,
+  getLeftHandLaneHeading,
+  getLeftHandLaneOffset,
   getNearestRank,
   isPointOnRoad,
 } from '../game/mapData';
+import {
+  IncidentSceneRig,
+  buildAccidentIncidentScene,
+  buildPursuitBeacon,
+  buildRobberyIncidentScene,
+} from '../game/incidents';
 import {
   EmergencyRig,
   GlbImportRole,
@@ -102,6 +116,14 @@ export interface SimulatorActions {
   spawnRosterVehicle: (rosterId: string, onDone?: (label: string, isPolice: boolean) => void) => void;
   removeProp: (id: string) => void;
   clearProps: () => void;
+  startRole: (role: GameRole) => void;
+  restartCurrentRoleOrJob: () => void;
+  nextResponderJob: () => void;
+  respondToIncidentScene: () => void;
+  toggleWeapon: () => void;
+  fireWeapon: () => void;
+  reloadWeapon: () => void;
+  switchWeapon: () => void;
 }
 
 interface TaxiCanvasProps {
@@ -142,7 +164,10 @@ interface TaxiCanvasProps {
     traffic: { x: number; z: number; type: string }[];
     peds: { x: number; z: number; waving: boolean }[];
     jobTarget?: { x: number; z: number; color: string; label: string } | null;
+    activeIncident?: ActiveIncident | null;
   }) => void;
+  homeMenuOpen?: boolean;
+  onGameOver?: (state: GameOverState | null) => void;
 }
 
 interface TrafficAgent {
@@ -163,6 +188,12 @@ interface TrafficAgent {
   curSpeed: number;
   aggressive: boolean;
   rageTimer: number;
+  tiresDamaged?: number;
+  chasingPlayer?: boolean;
+  chaseX?: number;
+  chaseZ?: number;
+  chaseHeading?: number;
+  suspectHp?: number;
 }
 
 interface ParkedVehicleEntry {
@@ -315,6 +346,8 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
   onCheckpointTrigger,
   onStateBroadcast,
   onMinimapUpdate,
+  homeMenuOpen = false,
+  onGameOver,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const persistedPhysRef = useRef<{
@@ -347,6 +380,8 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
     onCheckpointTrigger,
     onStateBroadcast,
     onMinimapUpdate,
+    homeMenuOpen,
+    onGameOver,
   });
   propsRef.current = {
     cameraMode,
@@ -366,6 +401,8 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
     onCheckpointTrigger,
     onStateBroadcast,
     onMinimapUpdate,
+    homeMenuOpen,
+    onGameOver,
   };
 
   const sceneRefs = useRef<{
@@ -697,17 +734,17 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
 
       const axis: 'x' | 'z' = idx % 2 === 0 ? 'x' : 'z';
       const dir: 1 | -1 = idx % 4 < 2 ? 1 : -1;
-      const laneOffset = dir === 1 ? -4.2 : 4.2;
+      const laneOffset = getLeftHandLaneOffset(axis, dir);
       const laneCoord =
         (axis === 'x' ? Z_ROADS[idx % Z_ROADS.length] : X_ROADS[idx % X_ROADS.length]) + laneOffset;
       const posAlong = -510 + ((idx * 107) % 1020);
 
       if (axis === 'x') {
         built.group.position.set(posAlong, 0, laneCoord);
-        built.group.rotation.y = dir === 1 ? Math.PI / 2 : -Math.PI / 2;
+        built.group.rotation.y = getLeftHandLaneHeading('x', dir);
       } else {
         built.group.position.set(laneCoord, 0, posAlong);
-        built.group.rotation.y = dir === 1 ? 0 : Math.PI;
+        built.group.rotation.y = getLeftHandLaneHeading('z', dir);
       }
 
       scene.add(built.group);
@@ -813,7 +850,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       const axis: 'x' | 'z' = bestZDist <= bestXDist ? 'x' : 'z';
       const fwd = axis === 'x' ? Math.sin(phys.heading) : Math.cos(phys.heading);
       const dir: 1 | -1 = fwd >= 0 ? 1 : -1;
-      const laneCoord = (axis === 'x' ? bestZRoad : bestXRoad) + (dir === 1 ? -4.2 : 4.2);
+      const laneCoord = (axis === 'x' ? bestZRoad : bestXRoad) + getLeftHandLaneOffset(axis, dir);
       const posAlong = THREE.MathUtils.clamp(
         (axis === 'x' ? phys.x : phys.z) + dir * 18,
         axis === 'x' ? -565 : -535,
@@ -830,10 +867,10 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       const built = buildTrafficMeshForRoster(roster, colorHex);
       if (axis === 'x') {
         built.group.position.set(posAlong, 0, laneCoord);
-        built.group.rotation.y = dir === 1 ? Math.PI / 2 : -Math.PI / 2;
+        built.group.rotation.y = getLeftHandLaneHeading('x', dir);
       } else {
         built.group.position.set(laneCoord, 0, posAlong);
-        built.group.rotation.y = dir === 1 ? 0 : Math.PI;
+        built.group.rotation.y = getLeftHandLaneHeading('z', dir);
       }
       scene.add(built.group);
 
@@ -989,51 +1026,273 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       indicatorTimer: 0,
       indicatorBlinkOn: false,
       indicatorAutoCancelArmed: false,
+      role: 'taxi' as GameRole,
+      wantedLevel: 0,
+      bustProgress: 0,
+      gameOver: null as GameOverState | null,
+      weaponDrawn: false,
+      weaponKind: 'pistol' as WeaponKind,
+      ammo: 15,
+      maxAmmo: 15,
+      reloading: false,
+      reloadTimer: 0,
+      fireCooldown: 0,
+      activeIncident: null as ActiveIncident | null,
+      jobSequenceIdx: 0,
+      escapeTimer: 0,
+    };
+
+    // Active 3D incident scene, pursuit roof beacon, and firearm tracer/muzzle VFX
+    let activeIncidentRig: IncidentSceneRig | null = null;
+    const pursuitBeacon = buildPursuitBeacon();
+    pursuitBeacon.visible = false;
+    scene.add(pursuitBeacon);
+
+    const muzzleFlashMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.22, 8, 8),
+      new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.95 })
+    );
+    muzzleFlashMesh.visible = false;
+    scene.add(muzzleFlashMesh);
+
+    const tracerGeo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(0, 0, 1),
+    ]);
+    const tracerMat = new THREE.LineBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.92 });
+    const tracerLine = new THREE.Line(tracerGeo, tracerMat);
+    tracerLine.visible = false;
+    scene.add(tracerLine);
+
+    const impactSparkMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.28, 8, 8),
+      new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.9 })
+    );
+    impactSparkMesh.visible = false;
+    scene.add(impactSparkMesh);
+    let muzzleFlashTimer = 0;
+
+    // Reset all AI police units from active player chase
+    const clearAiPoliceChase = () => {
+      trafficAgents.forEach((a) => {
+        a.chasingPlayer = false;
+        a.chaseX = undefined;
+        a.chaseZ = undefined;
+        a.chaseHeading = undefined;
+      });
+    };
+
+    const clearActiveIncidentScene = () => {
+      if (activeIncidentRig) {
+        activeIncidentRig.dispose();
+        activeIncidentRig = null;
+      }
+      pursuitBeacon.visible = false;
+      phys.activeIncident = null;
+      phys.bustProgress = 0;
+    };
+
+    const triggerGameOverState = (
+      outcome: GameOverState['outcome'],
+      title: string,
+      subtitle: string,
+      reward?: number
+    ) => {
+      if (phys.gameOver) return;
+      const st: GameOverState = { outcome, role: phys.role, title, subtitle, reward };
+      phys.gameOver = st;
+      phys.vx = 0;
+      phys.vz = 0;
+      phys.speed = 0;
+      if (outcome === 'busted' || outcome === 'job_failed') {
+        audioEngine.playBustedSting();
+      } else {
+        audioEngine.playFareCollect();
+      }
+      propsRef.current.onGameOver?.(st);
     };
 
     const assignJobForVehicle = (kind: DrivableVehicleKind) => {
+      clearActiveIncidentScene();
       phys.jobStage = 'pickup';
       phys.cleanRun = true;
       phys.suspectAgentIdx = -1;
       phys.passengers = 0;
+      phys.escapeTimer = 0;
 
       if (kind === 'taxi') {
         phys.sirenActive = false;
+        phys.role = 'taxi';
+        phys.weaponDrawn = false;
         phys.activeDestination = CAPE_TOWN_RANKS[Math.floor(Math.random() * CAPE_TOWN_RANKS.length)];
-        const msg = 'Sesfikile ready! Pull up near waving commuters!';
+        const msg = 'Sesfikile ready! Stay in the left lane and pick up waving commuters!';
         propsRef.current.onVoiceToast('Gaardjie', msg, 'gaardjie');
         audioEngine.speakSlang(msg, 'gaardjie');
       } else if (kind === 'saps' || kind === 'metro') {
         phys.sirenActive = true;
         phys.policeChase = false;
-        const candidates = trafficAgents
-          .map((a, idx) => ({ a, idx }))
-          .filter(({ a }) => a.kind === 'rival-taxi' || a.kind === 'bakkie' || a.kind === 'sedan');
-        const chosen =
-          candidates.find(({ a }) => Math.hypot(a.group.position.x - phys.x, a.group.position.z - phys.z) > 120) ||
-          candidates[0];
-        if (chosen) {
-          phys.suspectAgentIdx = chosen.idx;
-          phys.jobTargetX = chosen.a.group.position.x;
-          phys.jobTargetZ = chosen.a.group.position.z;
+        clearAiPoliceChase();
+        const cycle = phys.jobSequenceIdx % 3;
+        phys.jobSequenceIdx += 1;
+
+        if (cycle === 0) {
+          // Armed robbery at a Shop or Gas Station Convenience Store!
+          const useFuelStore = Math.random() < 0.45;
+          if (useFuelStore) {
+            const st = pickRandom(PETROL_STATIONS);
+            const sx = st.x;
+            const sz = st.z - 16.5;
+            activeIncidentRig = buildRobberyIncidentScene(sx, sz, 2, 0);
+            scene.add(activeIncidentRig.group);
+            phys.jobTargetX = sx;
+            phys.jobTargetZ = sz;
+            phys.jobTargetName = st.storeName;
+            phys.activeIncident = {
+              id: `inc_rob_${Date.now()}`,
+              kind: 'robbery',
+              title: 'Armed Convenience Store Robbery',
+              locationName: st.storeName,
+              description: 'Armed suspects reported at the fuel store. Draw firearm to neutralize or arrest.',
+              x: sx,
+              z: sz,
+              priority: 'CRITICAL',
+              reward: 650,
+              arrived: false,
+              progress: 0,
+              suspectsRemaining: 2,
+              suspectsTotal: 2,
+            };
+          } else {
+            const shop = pickRandom(SHOPS);
+            const fx = Math.sin(shop.rotationY);
+            const fz = Math.cos(shop.rotationY);
+            const sx = shop.x + fx * 8.0;
+            const sz = shop.z + fz * 8.0;
+            activeIncidentRig = buildRobberyIncidentScene(sx, sz, 2, shop.rotationY);
+            scene.add(activeIncidentRig.group);
+            phys.jobTargetX = sx;
+            phys.jobTargetZ = sz;
+            phys.jobTargetName = shop.name;
+            phys.activeIncident = {
+              id: `inc_rob_${Date.now()}`,
+              kind: 'robbery',
+              title: 'Armed Shop Holdup',
+              locationName: shop.name,
+              description: 'Suspects outside the storefront. Respond Code 3 — firearm authorized.',
+              x: sx,
+              z: sz,
+              priority: 'CRITICAL',
+              reward: 650,
+              arrived: false,
+              progress: 0,
+              suspectsRemaining: 2,
+              suspectsTotal: 2,
+            };
+          }
+          audioEngine.playDispatchAlert();
+          const msg = `All units! Armed robbery in progress at ${phys.jobTargetName}. Respond Code 3!`;
+          propsRef.current.onVoiceToast(kind === 'saps' ? 'SAPS 10111' : 'Metro Dispatch', msg, 'police');
+          audioEngine.speakSlang(msg, 'police');
+        } else if (cycle === 1) {
+          // Pursuit of fleeing minibus taxi!
+          const taxis = trafficAgents
+            .map((a, idx) => ({ a, idx }))
+            .filter(({ a }) => a.kind === 'rival-taxi');
+          const others = trafficAgents
+            .map((a, idx) => ({ a, idx }))
+            .filter(({ a }) => a.kind === 'bakkie' || a.kind === 'sedan');
+          const pool = taxis.length > 0 ? taxis : others;
+          const chosen =
+            pool.find(({ a }) => Math.hypot(a.group.position.x - phys.x, a.group.position.z - phys.z) > 90) ||
+            pool[0];
+          if (chosen) {
+            chosen.a.tiresDamaged = 0;
+            chosen.a.suspectHp = 100;
+            phys.suspectAgentIdx = chosen.idx;
+            phys.jobTargetX = chosen.a.group.position.x;
+            phys.jobTargetZ = chosen.a.group.position.z;
+            phys.jobTargetName = getDistrictName(phys.jobTargetX, phys.jobTargetZ);
+            pursuitBeacon.visible = true;
+            phys.activeIncident = {
+              id: `inc_pur_${Date.now()}`,
+              kind: 'pursuit',
+              title: chosen.a.kind === 'rival-taxi' ? 'Fleeing Minibus Taxi Pursuit' : 'Reckless Vehicle Pursuit',
+              locationName: phys.jobTargetName,
+              description: 'Box in the vehicle or fire warning/tire shots from patrol car to stop & bust driver.',
+              x: phys.jobTargetX,
+              z: phys.jobTargetZ,
+              priority: 'CODE 3',
+              reward: 520,
+              arrived: false,
+              progress: 0,
+              suspectsRemaining: 1,
+              suspectsTotal: 1,
+              targetVehicleLabel: chosen.a.kind === 'rival-taxi' ? 'Toyota Quantum Minibus' : 'Suspect Vehicle',
+            };
+            audioEngine.playDispatchAlert();
+            const msg = `Pursuit! Fleeing ${chosen.a.kind === 'rival-taxi' ? 'minibus taxi' : 'suspect'} near ${phys.jobTargetName}. Firearm ready!`;
+            propsRef.current.onVoiceToast(kind === 'saps' ? 'SAPS 10111' : 'Metro Dispatch', msg, 'police');
+            audioEngine.speakSlang(msg, 'police');
+          }
+        } else {
+          // Road accident scene!
+          const roadZ = pickRandom(Z_ROADS);
+          const roadX = X_ROADS[1] + 55 + Math.random() * 110;
+          activeIncidentRig = buildAccidentIncidentScene(roadX, roadZ + getLeftHandLaneOffset('x', -1), Math.PI / 2);
+          scene.add(activeIncidentRig.group);
+          phys.jobTargetX = roadX;
+          phys.jobTargetZ = roadZ + getLeftHandLaneOffset('x', -1);
           phys.jobTargetName = getDistrictName(phys.jobTargetX, phys.jobTargetZ);
-          const msg = `Code 3 Pursuit! Intercept fleeing suspect near ${phys.jobTargetName}!`;
-          propsRef.current.onVoiceToast(
-            kind === 'saps' ? 'SAPS 10111' : 'Metro Dispatch',
-            msg,
-            'police'
-          );
+          phys.activeIncident = {
+            id: `inc_acc_${Date.now()}`,
+            kind: 'accident',
+            title: 'Multi-Vehicle Road Accident',
+            locationName: phys.jobTargetName,
+            description: 'Stop near the cones to secure the crash site and clear the lane.',
+            x: phys.jobTargetX,
+            z: phys.jobTargetZ,
+            priority: 'HIGH',
+            reward: 480,
+            arrived: false,
+            progress: 0,
+            suspectsRemaining: 0,
+            suspectsTotal: 0,
+          };
+          audioEngine.playDispatchAlert();
+          const msg = `Accident reported near ${phys.jobTargetName}! Secure the scene and direct traffic.`;
+          propsRef.current.onVoiceToast(kind === 'saps' ? 'SAPS 10111' : 'Metro Dispatch', msg, 'police');
           audioEngine.speakSlang(msg, 'police');
         }
       } else if (kind === 'ambulance') {
         phys.sirenActive = true;
         phys.policeChase = false;
-        const rx = X_ROADS[Math.floor(Math.random() * X_ROADS.length)];
-        const rz = Z_ROADS[Math.floor(Math.random() * Z_ROADS.length)];
-        phys.jobTargetX = rx + (Math.random() > 0.5 ? 6 : -6);
-        phys.jobTargetZ = rz + (Math.random() > 0.5 ? 6 : -6);
-        phys.jobTargetName = getDistrictName(phys.jobTargetX, phys.jobTargetZ);
-        const msg = `Priority 1 callout at ${phys.jobTargetName}! Lights and sirens, respond!`;
+        clearAiPoliceChase();
+        const roadZ = pickRandom(Z_ROADS);
+        const roadX = pickRandom(X_ROADS) + 60;
+        const ax = THREE.MathUtils.clamp(roadX, -520, 520);
+        const az = roadZ + getLeftHandLaneOffset('x', 1);
+        activeIncidentRig = buildAccidentIncidentScene(ax, az, Math.PI / 2);
+        scene.add(activeIncidentRig.group);
+        phys.jobTargetX = ax;
+        phys.jobTargetZ = az;
+        phys.jobTargetName = getDistrictName(ax, az);
+        phys.activeIncident = {
+          id: `inc_ems_${Date.now()}`,
+          kind: 'accident',
+          title: 'Road Crash Medical Rescue',
+          locationName: phys.jobTargetName,
+          description: 'Respond Code Red, stabilize the injured commuter, and rush to CBD Hospital.',
+          x: ax,
+          z: az,
+          priority: 'CRITICAL',
+          reward: 600,
+          arrived: false,
+          progress: 0,
+          suspectsRemaining: 0,
+          suspectsTotal: 0,
+        };
+        audioEngine.playDispatchAlert();
+        const msg = `Priority 1 crash rescue at ${phys.jobTargetName}! Lights and sirens, respond!`;
         propsRef.current.onVoiceToast('EMS 10177 Control', msg, 'radio');
         audioEngine.speakSlang(msg, 'radio');
       } else if (kind === 'security') {
@@ -1204,6 +1463,10 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       if (e.code === 'BracketLeft') actionsRef.current?.toggleIndicator('left');
       if (e.code === 'BracketRight') actionsRef.current?.toggleIndicator('right');
       if (e.code === 'KeyX') actionsRef.current?.toggleIndicator('hazard');
+      if (e.code === 'KeyC') actionsRef.current?.toggleWeapon();
+      if (e.code === 'KeyV' || e.code === 'KeyJ') actionsRef.current?.fireWeapon();
+      if (e.code === 'KeyR') actionsRef.current?.reloadWeapon();
+      if (e.code === 'KeyB') actionsRef.current?.switchWeapon();
     };
     const onKeyUp = (e: KeyboardEvent) => {
       keys[e.code] = false;
@@ -1591,10 +1854,33 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       },
       triggerPoliceChase: () => {
         phys.policeChase = true;
-        propsRef.current.onVoiceToast('Metro Dispatch', 'All units! White Sesfikile fleeing roadblock!', 'police');
+        phys.wantedLevel = Math.max(phys.wantedLevel, 2);
+        // Enlist nearest 2 patrolling SAPS/Metro units to actively pursue player
+        const units = trafficAgents
+          .filter((a) => a.kind === 'saps' || a.kind === 'metro')
+          .sort(
+            (a, b) =>
+              Math.hypot(a.group.position.x - phys.x, a.group.position.z - phys.z) -
+              Math.hypot(b.group.position.x - phys.x, b.group.position.z - phys.z)
+          );
+        units.slice(0, 2).forEach((u) => {
+          u.chasingPlayer = true;
+          u.chaseX = u.group.position.x;
+          u.chaseZ = u.group.position.z;
+          u.chaseHeading = u.group.rotation.y;
+        });
+        audioEngine.playDispatchAlert();
+        propsRef.current.onVoiceToast(
+          'Metro Dispatch',
+          'All units! Suspect fleeing — patrol cars in active pursuit!',
+          'police'
+        );
       },
       clearPoliceChase: () => {
         phys.policeChase = false;
+        phys.wantedLevel = 0;
+        phys.bustProgress = 0;
+        clearAiPoliceChase();
       },
       spawnProp: (kind, label, scale) => {
         const px = phys.x + Math.sin(phys.heading) * 9;
@@ -1769,6 +2055,311 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           scene.remove(item.mesh);
         }
         customObjectsMap.clear();
+      },
+      startRole: (role: GameRole) => {
+        const curSpec = TAXI_MODELS.find((m) => m.id === sceneRefs.current.taxiId) || TAXI_MODELS[0];
+        clearActiveIncidentScene();
+        clearAiPoliceChase();
+        phys.gameOver = null;
+        propsRef.current.onGameOver?.(null);
+        phys.policeChase = false;
+        phys.wantedLevel = 0;
+        phys.bustProgress = 0;
+        phys.collisionStrikes = 0;
+        phys.health = 100;
+        phys.fuel = 100;
+        phys.vx = 0;
+        phys.vz = 0;
+        phys.y = 0;
+        phys.vy = 0;
+        phys.yawRate = 0;
+        phys.speed = 0;
+        phys.onFoot = false;
+        phys.autoWalkingToVehicle = false;
+        phys.weaponDrawn = false;
+        phys.ammo = phys.weaponKind === 'rifle' ? 30 : 15;
+        phys.maxAmmo = phys.weaponKind === 'rifle' ? 30 : 15;
+        phys.reloading = false;
+        phys.reloadTimer = 0;
+        driverWalkRig.group.visible = false;
+        phys.role = role;
+
+        // Place vehicle squarely inside the South African LEFT-hand road lane!
+        let spawnX = X_ROADS[0] + getLeftHandLaneOffset('z', 1); // -560 + 4.5 = -555.5 facing +Z
+        let spawnZ = -440;
+        let spawnHeading = getLeftHandLaneHeading('z', 1);
+        let targetKind: DrivableVehicleKind = 'taxi';
+        let targetRosterId = 'toyota-hiace-glx-2020';
+        let targetColor = sceneRefs.current.upgrades.customColor;
+
+        if (role === 'saps') {
+          targetKind = 'saps';
+          targetRosterId = 'saps-gti-mk7';
+          targetColor = '#f8fafc';
+          spawnX = -450;
+          spawnZ = Z_ROADS[0] + getLeftHandLaneOffset('x', 1); // -520 - 4.5 = -524.5 facing +X
+          spawnHeading = getLeftHandLaneHeading('x', 1);
+        } else if (role === 'metro') {
+          targetKind = 'metro';
+          targetRosterId = 'metro-navara-2021';
+          targetColor = '#f8fafc';
+          spawnX = -220;
+          spawnZ = Z_ROADS[0] + getLeftHandLaneOffset('x', 1);
+          spawnHeading = getLeftHandLaneHeading('x', 1);
+        } else if (role === 'ems') {
+          targetKind = 'ambulance';
+          targetRosterId = 'wc-ems-ambulance';
+          targetColor = '#f8fafc';
+          spawnX = -380;
+          spawnZ = Z_ROADS[1] + getLeftHandLaneOffset('x', 1);
+          spawnHeading = getLeftHandLaneHeading('x', 1);
+        }
+
+        const prevRig = sceneRefs.current.playerRig;
+        if (prevRig) scene.remove(prevRig.group);
+
+        const roster = allRosterEntries.find((r) => r.id === targetRosterId);
+        const prof = getVehicleProfile(targetKind, curSpec);
+        const nextRig =
+          role === 'taxi'
+            ? createSesfikileTaxi(curSpec, sceneRefs.current.upgrades, curSpec.name.slice(0, 22))
+            : createDrivableVehicleRig(
+                targetKind,
+                curSpec,
+                { ...sceneRefs.current.upgrades, customColor: targetColor },
+                targetColor,
+                roster?.label || prof.label,
+                roster?.path,
+                roster?.targetLength
+              );
+        nextRig.group.position.set(spawnX, 0, spawnZ);
+        nextRig.group.rotation.y = spawnHeading;
+        scene.add(nextRig.group);
+        sceneRefs.current.playerRig = nextRig;
+        sceneRefs.current.vehicleKind = targetKind;
+
+        phys.x = spawnX;
+        phys.z = spawnZ;
+        phys.heading = spawnHeading;
+        phys.vehicleKind = targetKind;
+        phys.vehicleLabel = role === 'taxi' ? curSpec.name : roster?.label || prof.label;
+        phys.vehicleColor = targetColor;
+        audioEngine.playStarterCrank();
+        assignJobForVehicle(targetKind);
+      },
+      restartCurrentRoleOrJob: () => {
+        if (phys.role === 'taxi') {
+          actionsRef.current?.startRole('taxi');
+          return;
+        }
+        // Responder restart current job with fresh health/ammo/vehicle
+        phys.gameOver = null;
+        propsRef.current.onGameOver?.(null);
+        phys.health = 100;
+        phys.collisionStrikes = 0;
+        phys.fuel = 100;
+        phys.vx = 0;
+        phys.vz = 0;
+        phys.speed = 0;
+        phys.bustProgress = 0;
+        phys.ammo = phys.maxAmmo;
+        phys.reloading = false;
+        assignJobForVehicle(phys.vehicleKind);
+      },
+      nextResponderJob: () => {
+        phys.gameOver = null;
+        propsRef.current.onGameOver?.(null);
+        phys.health = Math.max(phys.health, 80);
+        phys.ammo = phys.maxAmmo;
+        phys.reloading = false;
+        assignJobForVehicle(phys.vehicleKind);
+      },
+      respondToIncidentScene: () => {
+        if (!phys.activeIncident) return;
+        const inc = phys.activeIncident;
+        const targetX = THREE.MathUtils.clamp(inc.x, -560, 560);
+        const targetZ = THREE.MathUtils.clamp(inc.z + 14, -520, 540);
+        phys.x = targetX;
+        phys.z = targetZ;
+        phys.heading = Math.atan2(inc.x - targetX, inc.z - targetZ);
+        phys.vx = 0;
+        phys.vz = 0;
+        phys.speed = 0;
+        phys.y = 0;
+        propsRef.current.onVoiceToast(
+          'Dispatch',
+          `Arriving at ${inc.title} — ${inc.locationName}!`,
+          'police'
+        );
+      },
+      toggleWeapon: () => {
+        const canUse = phys.role === 'saps' || phys.role === 'metro' || phys.vehicleKind === 'saps' || phys.vehicleKind === 'metro' || phys.vehicleKind === 'security';
+        if (!canUse) {
+          propsRef.current.onVoiceToast('Notice', 'Service firearms are reserved for SAPS / Metro officers.', 'radio');
+          return;
+        }
+        phys.weaponDrawn = !phys.weaponDrawn;
+        audioEngine.playIndicatorTick(phys.weaponDrawn);
+        propsRef.current.onVoiceToast(
+          phys.weaponKind === 'rifle' ? 'R5 Rifle' : '9mm Sidearm',
+          phys.weaponDrawn ? 'Weapon drawn & ready!' : 'Weapon holstered.',
+          'police'
+        );
+      },
+      switchWeapon: () => {
+        const canUse = phys.role === 'saps' || phys.role === 'metro' || phys.vehicleKind === 'saps' || phys.vehicleKind === 'metro' || phys.vehicleKind === 'security';
+        if (!canUse) return;
+        phys.weaponKind = phys.weaponKind === 'pistol' ? 'rifle' : 'pistol';
+        phys.maxAmmo = phys.weaponKind === 'rifle' ? 30 : 15;
+        phys.ammo = phys.maxAmmo;
+        phys.reloading = false;
+        phys.weaponDrawn = true;
+        audioEngine.playReload();
+        propsRef.current.onVoiceToast(
+          'Armory',
+          `Switched to ${phys.weaponKind === 'rifle' ? 'R5 Tactical Rifle (30 rnds)' : '9mm Service Sidearm (15 rnds)'}`,
+          'police'
+        );
+      },
+      reloadWeapon: () => {
+        if (phys.reloading || phys.ammo >= phys.maxAmmo) return;
+        phys.reloading = true;
+        phys.reloadTimer = phys.weaponKind === 'rifle' ? 1.5 : 1.05;
+        audioEngine.playReload();
+      },
+      fireWeapon: () => {
+        const canUse = phys.role === 'saps' || phys.role === 'metro' || phys.vehicleKind === 'saps' || phys.vehicleKind === 'metro' || phys.vehicleKind === 'security';
+        if (!canUse || phys.gameOver) return;
+        if (!phys.weaponDrawn) phys.weaponDrawn = true;
+        if (phys.reloading) return;
+        if (phys.fireCooldown > 0) return;
+        if (phys.ammo <= 0) {
+          actionsRef.current?.reloadWeapon();
+          return;
+        }
+        phys.ammo -= 1;
+        phys.fireCooldown = phys.weaponKind === 'rifle' ? 0.14 : 0.24;
+        audioEngine.playGunshot(phys.weaponKind);
+
+        const damage = phys.weaponKind === 'rifle' ? 34 : 24;
+        const originX = phys.x + Math.sin(phys.heading) * (phys.onFoot ? 0.6 : 1.4);
+        const originY = phys.onFoot ? 1.38 : 1.55;
+        const originZ = phys.z + Math.cos(phys.heading) * (phys.onFoot ? 0.6 : 1.4);
+
+        let hitX = originX + Math.sin(phys.heading) * 42;
+        let hitY = originY;
+        let hitZ = originZ + Math.cos(phys.heading) * 42;
+        let bestDist = 75;
+        let hitKind: 'none' | 'suspect' | 'vehicle' = 'none';
+        let hitSuspectIdx = -1;
+
+        // 1. Check armed robbery suspects (generous aim-assist for Android & PC!)
+        if (activeIncidentRig && activeIncidentRig.suspects.length > 0) {
+          activeIncidentRig.suspects.forEach((s, i) => {
+            if (s.neutralized) return;
+            const d = Math.hypot(s.x - phys.x, s.z - phys.z);
+            if (d < bestDist) {
+              bestDist = d;
+              hitX = s.x;
+              hitY = 1.25;
+              hitZ = s.z;
+              hitKind = 'suspect';
+              hitSuspectIdx = i;
+            }
+          });
+        }
+
+        // 2. Check fleeing suspect vehicle / minibus taxi (available even while chasing in patrol car!)
+        if (hitKind === 'none' && phys.suspectAgentIdx >= 0) {
+          const sus = trafficAgents[phys.suspectAgentIdx];
+          if (sus) {
+            const sx = sus.group.position.x;
+            const sz = sus.group.position.z;
+            const d = Math.hypot(sx - phys.x, sz - phys.z);
+            if (d < 85) {
+              hitX = sx;
+              hitY = 0.85;
+              hitZ = sz;
+              hitKind = 'vehicle';
+            }
+          }
+        }
+
+        // Trigger muzzle flash, tracer line, and impact spark
+        muzzleFlashMesh.position.set(originX, originY, originZ);
+        muzzleFlashMesh.visible = true;
+        const posAttr = tracerGeo.getAttribute('position') as THREE.BufferAttribute;
+        posAttr.setXYZ(0, originX, originY, originZ);
+        posAttr.setXYZ(1, hitX, hitY, hitZ);
+        posAttr.needsUpdate = true;
+        tracerLine.visible = true;
+        impactSparkMesh.position.set(hitX, hitY, hitZ);
+        impactSparkMesh.visible = hitKind !== 'none';
+        muzzleFlashTimer = 0.085;
+
+        if (hitKind === 'suspect' && activeIncidentRig && hitSuspectIdx >= 0) {
+          const s = activeIncidentRig.suspects[hitSuspectIdx];
+          s.hp -= damage;
+          if (s.hp <= 0 && !s.neutralized) {
+            s.neutralized = true;
+            s.rig.group.rotation.x = -Math.PI / 2;
+            s.rig.group.position.y = 0.16;
+            const rem = activeIncidentRig.suspects.filter((x) => !x.neutralized).length;
+            if (phys.activeIncident) {
+              phys.activeIncident.suspectsRemaining = rem;
+              phys.activeIncident.progress = Math.round(
+                ((phys.activeIncident.suspectsTotal - rem) / Math.max(1, phys.activeIncident.suspectsTotal)) * 100
+              );
+            }
+            propsRef.current.onVoiceToast(
+              'Dispatch',
+              rem > 0 ? `Suspect down! ${rem} armed suspect remaining!` : 'All robbery suspects neutralized!',
+              'police'
+            );
+            if (rem === 0 && phys.activeIncident) {
+              const reward = phys.activeIncident.reward;
+              phys.jobsCompleted += 1;
+              propsRef.current.onEarnMoney(reward, `${phys.activeIncident.title}`);
+              triggerGameOverState(
+                'job_complete',
+                'Robbery Stopped',
+                `All armed suspects at ${phys.activeIncident.locationName} neutralized & scene secured.`,
+                reward
+              );
+            }
+          }
+        } else if (hitKind === 'vehicle' && phys.suspectAgentIdx >= 0) {
+          const sus = trafficAgents[phys.suspectAgentIdx];
+          if (sus) {
+            sus.tiresDamaged = (sus.tiresDamaged || 0) + 1;
+            sus.suspectHp = Math.max(0, (sus.suspectHp ?? 100) - (phys.weaponKind === 'rifle' ? 22 : 14));
+            sus.curSpeed *= 0.68;
+            if (sus.tiresDamaged === 2 || sus.tiresDamaged === 4) {
+              audioEngine.playTirePop();
+              propsRef.current.onVoiceToast(
+                'Pursuit Unit',
+                'Direct hit! Suspect minibus tire punctured — slowing down!',
+                'police'
+              );
+            }
+            if ((sus.suspectHp ?? 100) <= 0) {
+              sus.curSpeed = 0;
+              const reward = phys.activeIncident?.reward ?? 520;
+              phys.jobsCompleted += 1;
+              propsRef.current.onEarnMoney(reward, 'Fleeing Vehicle Disabled & Driver Busted');
+              triggerGameOverState(
+                'job_complete',
+                'Suspect Busted',
+                'Fleeing minibus taxi disabled and driver taken into custody.',
+                reward
+              );
+            }
+          }
+        }
+
+        if (phys.ammo === 0) {
+          actionsRef.current?.reloadWeapon();
+        }
       },
     };
 

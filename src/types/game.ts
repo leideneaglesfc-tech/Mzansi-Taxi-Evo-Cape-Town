@@ -11,6 +11,34 @@ export type DrivableVehicleKind = 'taxi' | 'saps' | 'metro' | 'ambulance' | 'sec
 export type GraphicsTier = 'low' | 'medium' | 'high';
 export type GraphicsQualitySetting = 'auto' | GraphicsTier;
 export type IndicatorMode = 'off' | 'left' | 'right' | 'hazard';
+export type GameRole = 'taxi' | 'saps' | 'metro' | 'ems';
+export type IncidentKind = 'robbery' | 'accident' | 'pursuit' | 'alarm';
+export type WeaponKind = 'pistol' | 'rifle';
+
+export interface ActiveIncident {
+  id: string;
+  kind: IncidentKind;
+  title: string;
+  locationName: string;
+  description: string;
+  x: number;
+  z: number;
+  priority: 'HIGH' | 'CRITICAL' | 'CODE 3';
+  reward: number;
+  arrived: boolean;
+  progress: number; // 0..100
+  suspectsRemaining: number;
+  suspectsTotal: number;
+  targetVehicleLabel?: string;
+}
+
+export interface GameOverState {
+  outcome: 'busted' | 'job_failed' | 'job_complete';
+  role: GameRole;
+  title: string;
+  subtitle: string;
+  reward?: number;
+}
 
 export interface GlbVehicleRosterEntry {
   id: string;
@@ -155,6 +183,17 @@ export interface HudTelemetry {
   sirenActive: boolean;
   indicatorMode?: IndicatorMode;
   indicatorBlinkOn?: boolean;
+  role?: GameRole;
+  wantedLevel?: number;
+  bustProgress?: number;
+  weaponDrawn?: boolean;
+  weaponKind?: WeaponKind;
+  ammo?: number;
+  maxAmmo?: number;
+  reloading?: boolean;
+  canUseWeapon?: boolean;
+  activeIncident?: ActiveIncident | null;
+  incidentDistM?: number;
 }
 
 export interface VoiceToast {

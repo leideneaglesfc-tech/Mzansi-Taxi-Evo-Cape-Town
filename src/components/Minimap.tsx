@@ -1,6 +1,6 @@
 import React from 'react';
-import { CAPE_TOWN_RANKS, PETROL_STATIONS, ROADBLOCKS, X_ROADS, Z_ROADS, getRankHalfSize } from '../game/mapData';
-import { RemotePlayer } from '../types/game';
+import { CAPE_TOWN_RANKS, PETROL_STATIONS, ROADBLOCKS, SHOPS, X_ROADS, Z_ROADS, getRankHalfSize } from '../game/mapData';
+import { ActiveIncident, RemotePlayer } from '../types/game';
 
 interface MinimapProps {
   px: number;
@@ -11,6 +11,7 @@ interface MinimapProps {
   remotePlayers: RemotePlayer[];
   collisionStrikes?: number;
   jobTarget?: { x: number; z: number; color: string; label: string } | null;
+  activeIncident?: ActiveIncident | null;
   isCompact?: boolean;
   onSelectRank: (x: number, z: number, name: string) => void;
 }
@@ -29,6 +30,7 @@ export const Minimap: React.FC<MinimapProps> = ({
   remotePlayers,
   collisionStrikes = 0,
   jobTarget = null,
+  activeIncident = null,
   isCompact = false,
   onSelectRank,
 }) => {
@@ -87,7 +89,7 @@ export const Minimap: React.FC<MinimapProps> = ({
             ))
           )}
 
-          {/* Petrol Stations */}
+          {/* Petrol Stations & Convenience Stores */}
           {PETROL_STATIONS.map((st) => (
             <rect
               key={st.id}
@@ -96,6 +98,19 @@ export const Minimap: React.FC<MinimapProps> = ({
               width="4.4"
               height="4.4"
               fill="#22c55e"
+            />
+          ))}
+
+          {/* Shops & Spaza Stores */}
+          {SHOPS.map((shop) => (
+            <rect
+              key={shop.id}
+              x={toMap(shop.x) - 1.8}
+              y={toMap(shop.z) - 1.8}
+              width="3.6"
+              height="3.6"
+              fill="#f59e0b"
+              opacity="0.9"
             />
           ))}
 
@@ -165,19 +180,36 @@ export const Minimap: React.FC<MinimapProps> = ({
             );
           })}
 
-          {/* Active Vehicle Job Target */}
+          {/* Active Vehicle Job / Incident Target & GPS Route Vector */}
           {jobTarget && (
             <g>
+              <line
+                x1={toMap(px)}
+                y1={toMap(pz)}
+                x2={toMap(jobTarget.x)}
+                y2={toMap(jobTarget.z)}
+                stroke={activeIncident?.kind === 'robbery' ? '#ef4444' : jobTarget.color}
+                strokeWidth="1.35"
+                strokeDasharray="3 2"
+                opacity="0.85"
+              />
               <circle
                 cx={toMap(jobTarget.x)}
                 cy={toMap(jobTarget.z)}
                 r="6.2"
                 fill="none"
-                stroke={jobTarget.color}
+                stroke={activeIncident?.kind === 'robbery' ? '#ef4444' : jobTarget.color}
                 strokeWidth="1.4"
                 strokeDasharray="2.5 1.5"
               />
-              <circle cx={toMap(jobTarget.x)} cy={toMap(jobTarget.z)} r="2.6" fill={jobTarget.color} stroke="#fff" strokeWidth="0.8" />
+              <circle
+                cx={toMap(jobTarget.x)}
+                cy={toMap(jobTarget.z)}
+                r="2.8"
+                fill={activeIncident?.kind === 'robbery' ? '#ef4444' : jobTarget.color}
+                stroke="#fff"
+                strokeWidth="0.8"
+              />
             </g>
           )}
 

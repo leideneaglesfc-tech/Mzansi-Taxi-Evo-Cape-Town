@@ -1,0 +1,150 @@
+import React from 'react';
+import { Ambulance, Car, Shield, ShieldAlert } from 'lucide-react';
+import { GameRole } from '../types/game';
+
+interface HomeMenuProps {
+  selectedRole: GameRole;
+  onSelectRole: (role: GameRole) => void;
+  onStart: (role: GameRole) => void;
+  driverName: string;
+  money: number;
+}
+
+const ROLE_OPTIONS: {
+  id: GameRole;
+  title: string;
+  subtitle: string;
+  vehicle: string;
+  highlights: string;
+  ctaLabel: string;
+  accentClass: string;
+  iconBg: string;
+  icon: React.ReactNode;
+}[] = [
+  {
+    id: 'taxi',
+    title: 'Minibus Taxi Driver',
+    subtitle: 'Cape Flats & CBD Commuter Routes',
+    vehicle: "Toyota Hiace Ses'fikile",
+    highlights: 'Pick up passengers · Rank payouts · Evade SAPS chases',
+    ctaLabel: 'Drive Taxi',
+    accentClass: 'border-amber-400 bg-amber-500/12',
+    iconBg: 'bg-amber-500 text-slate-950',
+    icon: <Car className="w-5 h-5" />,
+  },
+  {
+    id: 'saps',
+    title: 'SAPS Police Officer',
+    subtitle: '10111 Tactical & Visible Policing',
+    vehicle: 'Golf GTI Mk7 & Hilux Patrol',
+    highlights: 'Shop robberies · Fleeing taxis · Service firearms',
+    ctaLabel: 'Start SAPS Shift',
+    accentClass: 'border-sky-400 bg-sky-500/12',
+    iconBg: 'bg-sky-500 text-slate-950',
+    icon: <Shield className="w-5 h-5" />,
+  },
+  {
+    id: 'metro',
+    title: 'Metro Police Officer',
+    subtitle: 'Cape Town Traffic & Pursuit Unit',
+    vehicle: 'Navara & GTI Interceptor',
+    highlights: 'High-speed intercepts · Road accidents · Sidearm & rifle',
+    ctaLabel: 'Start Metro Shift',
+    accentClass: 'border-indigo-400 bg-indigo-500/12',
+    iconBg: 'bg-indigo-500 text-white',
+    icon: <ShieldAlert className="w-5 h-5" />,
+  },
+  {
+    id: 'ems',
+    title: 'EMS 10177 Responder',
+    subtitle: 'Western Cape Emergency Medical',
+    vehicle: 'EMS Rescue Ambulance',
+    highlights: 'Highway accidents · Stabilize patients · Hospital rush',
+    ctaLabel: 'Start EMS Shift',
+    accentClass: 'border-rose-400 bg-rose-500/12',
+    iconBg: 'bg-rose-500 text-white',
+    icon: <Ambulance className="w-5 h-5" />,
+  },
+];
+
+export const HomeMenu: React.FC<HomeMenuProps> = ({
+  selectedRole,
+  onSelectRole,
+  onStart,
+  driverName,
+  money,
+}) => {
+  const active = ROLE_OPTIONS.find((r) => r.id === selectedRole) || ROLE_OPTIONS[0];
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/76 p-4 sm:p-6 overflow-y-auto">
+      <div className="w-full max-w-4xl bg-slate-950/92 border border-white/15 rounded-2xl p-5 sm:p-8 shadow-2xl">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-5 border-b border-white/10">
+          <div>
+            <p className="text-xs font-medium text-amber-400 tracking-wide">
+              Cape Town · Open-World Roleplay
+            </p>
+            <h1 className="text-2xl sm:text-4xl font-display font-bold text-white tracking-tight mt-1">
+              Mzansi Taxi Evo
+            </h1>
+            <p className="text-sm text-slate-300 mt-1 max-w-xl">
+              Choose your shift across Cape Town roads, shops, fuel stations, and emergency dispatch scenes.
+            </p>
+          </div>
+          <div className="text-xs text-slate-400 font-mono-tabular shrink-0 flex items-center gap-2">
+            <span className="text-slate-200">{driverName}</span>
+            <span aria-hidden="true">·</span>
+            <span className="text-emerald-400 font-semibold">R {money.toLocaleString()}</span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 mt-5">
+          {ROLE_OPTIONS.map((role) => {
+            const isSelected = role.id === selectedRole;
+            return (
+              <button
+                key={role.id}
+                type="button"
+                onClick={() => onSelectRole(role.id)}
+                className={`text-left rounded-xl p-4 border transition-colors min-h-[112px] flex flex-col justify-between cursor-pointer ${
+                  isSelected
+                    ? role.accentClass
+                    : 'border-white/12 bg-slate-900/75 hover:bg-slate-900 hover:border-white/25'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-display font-bold text-white">{role.title}</h2>
+                    <p className="text-xs text-slate-300 mt-0.5">{role.subtitle}</p>
+                  </div>
+                  <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${role.iconBg}`}>
+                    {role.icon}
+                  </div>
+                </div>
+                <div className="mt-3 pt-2.5 border-t border-white/10 text-xs text-slate-400 flex flex-col gap-0.5">
+                  <span className="text-slate-200 font-medium">{role.vehicle}</span>
+                  <span>{role.highlights}</span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="mt-6 pt-5 border-t border-white/10 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+          <div className="text-xs text-slate-400">
+            Selected role: <span className="text-white font-semibold">{active.title}</span>
+            <span className="mx-1.5" aria-hidden="true">·</span>
+            <span>Left-hand road driving active</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => onStart(selectedRole)}
+            className="min-h-[48px] px-8 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 active:bg-amber-600 text-slate-950 font-display font-bold text-sm sm:text-base transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {active.ctaLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

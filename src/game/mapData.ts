@@ -208,11 +208,29 @@ export const EMERGENCY_GLB_MODELS: GlbVehicleRosterEntry[] = [
 
 export const WORLD_HALF_SIZE = 740;
 export const ROAD_WIDTH = 18;
+export const LANE_CENTER_OFFSET = 4.5; // Exact center of each 9m half-road (SA left-hand driving)
 export const INTERSECTION_CURVE_RADIUS = 8.5;
 
 // Expanded 6x6 arterial grid coordinates in meters (~1.48km x 1.48km Cape Town basin)
 export const X_ROADS = [-560, -340, -120, 120, 340, 560];
 export const Z_ROADS = [-520, -300, -80, 140, 340, 540];
+
+/**
+ * Right-handed Y-up South African LEFT-hand lane offset.
+ * - Along X road (+X east => rotation.y = +PI/2): left side is -Z (-LANE_CENTER_OFFSET)
+ * - Along X road (-X west => rotation.y = -PI/2): left side is +Z (+LANE_CENTER_OFFSET)
+ * - Along Z road (+Z south => rotation.y = 0):    left side is +X (+LANE_CENTER_OFFSET)
+ * - Along Z road (-Z north => rotation.y = PI):   left side is -X (-LANE_CENTER_OFFSET)
+ */
+export function getLeftHandLaneOffset(axis: 'x' | 'z', dir: 1 | -1): number {
+  if (axis === 'x') return dir === 1 ? -LANE_CENTER_OFFSET : LANE_CENTER_OFFSET;
+  return dir === 1 ? LANE_CENTER_OFFSET : -LANE_CENTER_OFFSET;
+}
+
+export function getLeftHandLaneHeading(axis: 'x' | 'z', dir: 1 | -1): number {
+  if (axis === 'x') return dir === 1 ? Math.PI / 2 : -Math.PI / 2;
+  return dir === 1 ? 0 : Math.PI;
+}
 
 export interface ParkingLotZone {
   id: string;
@@ -333,17 +351,130 @@ export interface PetrolStation {
   id: string;
   name: string;
   brand: string;
+  storeName: string;
   x: number;
   z: number;
   pricePerLiter: number;
 }
 
 export const PETROL_STATIONS: PetrolStation[] = [
-  { id: 'fuel-cbd', name: 'CBD Forecourt', brand: 'Engen QuickShop', x: -430, z: -520, pricePerLiter: 24.5 },
-  { id: 'fuel-parow', name: 'Parow Motors', brand: 'Astron Energy', x: 120, z: -300, pricePerLiter: 24.2 },
-  { id: 'fuel-bellville', name: 'Bellville Shell', brand: 'Shell Select', x: 340, z: -520, pricePerLiter: 24.4 },
-  { id: 'fuel-gugs', name: 'NY1 Express Fuel', brand: 'Engen', x: -120, z: 140, pricePerLiter: 23.8 },
-  { id: 'fuel-khaya', name: 'Site C Fuel', brand: 'TotalEnergies', x: 340, z: 340, pricePerLiter: 23.9 },
+  { id: 'fuel-cbd', name: 'CBD Forecourt', brand: 'Engen', storeName: 'Engen QuickShop CBD', x: -430, z: -520, pricePerLiter: 24.5 },
+  { id: 'fuel-parow', name: 'Parow Motors', brand: 'Astron', storeName: 'FreshStop Parow', x: 120, z: -300, pricePerLiter: 24.2 },
+  { id: 'fuel-bellville', name: 'Bellville Shell', brand: 'Shell', storeName: 'Shell Select Bellville', x: 340, z: -520, pricePerLiter: 24.4 },
+  { id: 'fuel-gugs', name: 'NY1 Express Fuel', brand: 'Engen', storeName: 'QuickShop NY1 Gugulethu', x: -120, z: 140, pricePerLiter: 23.8 },
+  { id: 'fuel-khaya', name: 'Site C Fuel', brand: 'Total', storeName: 'Bonjour Store Site C', x: 340, z: 340, pricePerLiter: 23.9 },
+];
+
+export interface ShopLocation {
+  id: string;
+  name: string;
+  category: 'cafe' | 'spaza' | 'superette' | 'market' | 'bakery';
+  accentColor: string;
+  awningColor: string;
+  x: number;
+  z: number;
+  rotationY: number; // faces road
+  roadX: number;
+  roadZ: number;
+}
+
+export const SHOPS: ShopLocation[] = [
+  {
+    id: 'shop-cbd-cafe',
+    name: 'Long St Corner Café',
+    category: 'cafe',
+    accentColor: '#f59e0b',
+    awningColor: '#b45309',
+    x: -540,
+    z: -410,
+    rotationY: -Math.PI / 2,
+    roadX: -560,
+    roadZ: -410,
+  },
+  {
+    id: 'shop-woodstock-bakery',
+    name: 'Woodstock Bakery & Deli',
+    category: 'bakery',
+    accentColor: '#fb7185',
+    awningColor: '#be123c',
+    x: -320,
+    z: -190,
+    rotationY: -Math.PI / 2,
+    roadX: -340,
+    roadZ: -190,
+  },
+  {
+    id: 'shop-parow-plaza',
+    name: 'Parow QuickMart',
+    category: 'superette',
+    accentColor: '#38bdf8',
+    awningColor: '#0369a1',
+    x: -230,
+    z: -500,
+    rotationY: Math.PI,
+    roadX: -230,
+    roadZ: -520,
+  },
+  {
+    id: 'shop-bellville-express',
+    name: 'Bellville Express Store',
+    category: 'superette',
+    accentColor: '#a855f7',
+    awningColor: '#6b21a8',
+    x: 230,
+    z: -280,
+    rotationY: Math.PI,
+    roadX: 230,
+    roadZ: -300,
+  },
+  {
+    id: 'shop-gugs-spaza',
+    name: 'NY1 Mzansi Spaza',
+    category: 'spaza',
+    accentColor: '#22c55e',
+    awningColor: '#15803d',
+    x: -230,
+    z: 160,
+    rotationY: Math.PI,
+    roadX: -230,
+    roadZ: 140,
+  },
+  {
+    id: 'shop-delft-market',
+    name: 'Delft Superette',
+    category: 'market',
+    accentColor: '#fb923c',
+    awningColor: '#c2410c',
+    x: 450,
+    z: -60,
+    rotationY: Math.PI,
+    roadX: 450,
+    roadZ: -80,
+  },
+  {
+    id: 'shop-mitchells-mart',
+    name: 'Mitchells Plain Cash & Carry',
+    category: 'market',
+    accentColor: '#facc15',
+    awningColor: '#a16207',
+    x: -230,
+    z: 520,
+    rotationY: 0,
+    roadX: -230,
+    roadZ: 540,
+  },
+  {
+    id: 'shop-khaya-mini',
+    name: 'Site C Mini-Mart',
+    category: 'spaza',
+    accentColor: '#14b8a6',
+    awningColor: '#0f766e',
+    x: 450,
+    z: 360,
+    rotationY: Math.PI,
+    roadX: 450,
+    roadZ: 340,
+  },
 ];
 
 export interface PotholeSpot {
