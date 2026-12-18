@@ -3,6 +3,8 @@ import express from 'express';
 import http from 'http';
 import path from 'path';
 import fs from 'fs';
+import os from 'os';
+import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { GoogleGenAI } from '@google/genai';
@@ -10,7 +12,7 @@ import { GoogleGenAI } from '@google/genai';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Dedicated v1beta audio client for gemini-3.8-flash-tts Voice Design
+// Dedicated v1beta audio client for gemini-3.8-flash-lite-tts
 const audioAi = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
   apiVersion: 'v1beta',
@@ -67,6 +69,20 @@ const VOICE_PERSONAS: Record<
 
 const ttsWavCache = new Map<string, { audioBase64: string; mimeType: string }>();
 const ttsInflight = new Map<string, Promise<{ audioBase64: string; mimeType: string }>>();
+const ttsDiskCacheDir = path.join(os.tmpdir(), 'mzansi-taxi-tts-cache-v1');
+let ttsRateLimitedUntil = 0;
+let ttsRateLimitMessage = '';
+
+try {
+  fs.mkdirSync(ttsDiskCacheDir, { recursive: true });
+} catch {
+  // Ignore if temp dir is not writable; fall back to in-memory cache
+}
+
+function getTtsDiskCachePath(cacheKey: string): string {
+  const hash = crypto.createHash('sha256').update(cacheKey).digest('hex').slice(0, 24);
+  return path.join(ttsDiskCacheDir, `${hash}.json`);
+}
 
 interface PlayerState {
   id: string;
@@ -146,6 +162,36 @@ async function startServer() {
       return;
     }
 
+    const diskPath = getTtsDiskCachePath(cacheKey);
+    try {
+      if (fs.existsSync(diskPath)) {
+        const parsed = JSON.parse(fs.readFileSync(diskPath, 'utf8')) as {
+          audioBase64?: string;
+          mimeType?: string;
+        };
+        if (parsed.audioBase64 && parsed.mimeType) {
+          const hit = { audioBase64: parsed.audioBase64, mimeType: parsed.mimeType };
+          ttsWavCache.set(cacheKey, hit);
+          res.json({ ...hit, cached: true });
+          return;
+        }
+      }
+    } catch {
+      // Ignore corrupt disk cache entry and regenerate
+    }
+
+    if (Date.now() < ttsRateLimitedUntil) {
+      const retryAfterSec = Math.max(10, Math.ceil((ttsRateLimitedUntil - Date.now()) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({
+        error:
+          ttsRateLimitMessage ||
+          'TTS rate limit reached. Try again later or select a paid API key in Settings > Secrets.',
+        retryAfterSec,
+      });
+      return;
+    }
+
     const persona = VOICE_PERSONAS[role];
 
     try {
@@ -153,7 +199,7 @@ async function startServer() {
       if (!pending) {
         pending = (async () => {
           const interaction = await audioAi.interactions.create({
-            model: 'gemini-3.8-flash-tts',
+            model: 'gemini-3.8-flash-lite-tts',
             input: [
               {
                 type: 'text',
@@ -191,6 +237,11 @@ async function startServer() {
             if (firstKey) ttsWavCache.delete(firstKey);
           }
           ttsWavCache.set(cacheKey, result);
+          try {
+            fs.writeFileSync(diskPath, JSON.stringify(result), 'utf8');
+          } catch {
+            // Best-effort disk caching
+          }
           return result;
         })();
         ttsInflight.set(cacheKey, pending);
@@ -201,14 +252,28 @@ async function startServer() {
       res.json({ ...out, cached: false });
     } catch (err) {
       ttsInflight.delete(cacheKey);
-      const status =
+      const rawStatus =
         typeof (err as { status?: number })?.status === 'number'
           ? (err as { status: number }).status
           : 500;
       const message =
         err instanceof Error ? err.message : 'Failed to generate Cape Town voice audio.';
+      const isRateLimited =
+        rawStatus === 429 || /429|RESOURCE_EXHAUSTED|rate limit|quota/i.test(message);
+      const status = isRateLimited ? 429 : rawStatus >= 400 && rawStatus < 600 ? rawStatus : 500;
+
+      if (isRateLimited) {
+        ttsRateLimitedUntil = Date.now() + 120_000;
+        ttsRateLimitMessage =
+          'Voice TTS daily quota reached on Free Tier. Cached lines still play; upgrade tier in Settings > Secrets for higher limits.';
+        res.setHeader('Retry-After', '120');
+        console.warn('TTS rate limit reached:', message);
+        res.status(429).json({ error: ttsRateLimitMessage, retryAfterSec: 120 });
+        return;
+      }
+
       console.error('TTS error:', message);
-      res.status(status >= 400 && status < 600 ? status : 500).json({ error: message });
+      res.status(status).json({ error: message });
     }
   });
 

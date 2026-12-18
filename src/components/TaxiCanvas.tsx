@@ -24,12 +24,14 @@ import {
 } from '../types/game';
 import {
   CAPE_TOWN_RANKS,
+  EMERGENCY_GLB_MODELS,
   INTERSECTION_CURVE_RADIUS,
   PARKING_LOTS,
   PETROL_STATIONS,
   POTHOLES,
   ROADBLOCKS,
   ROAD_WIDTH,
+  TRAFFIC_GLB_MODELS,
   WORLD_HALF_SIZE,
   X_ROADS,
   Z_ROADS,
@@ -53,6 +55,7 @@ import {
   createSesfikileTaxi,
   makeHiaceLiveryMaterial,
   resetHumanPose,
+  setLightFlareIntensity,
 } from '../game/models';
 import { buildCapeTownWorld } from '../game/worldBuilder';
 import { resolveGraphicsProfile } from '../game/graphicsProfile';
@@ -127,8 +130,11 @@ interface TaxiCanvasProps {
 interface TrafficAgent {
   group: THREE.Group;
   wheels: THREE.Group[];
+  frontWheelPivots: THREE.Group[];
   kind: 'sedan' | 'bakkie' | 'rival-taxi' | 'saps' | 'metro' | 'ambulance' | 'security';
   colorHex: string;
+  glbPath?: string;
+  targetLength?: number;
   rigEmergency?: EmergencyRig;
   axis: 'x' | 'z';
   laneCoord: number;
@@ -149,6 +155,8 @@ interface ParkedVehicleEntry {
   z: number;
   heading: number;
   rig: TaxiRig;
+  glbPath?: string;
+  targetLength?: number;
 }
 
 function getVehicleProfile(kind: DrivableVehicleKind, spec: TaxiModelSpec) {
@@ -531,20 +539,38 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
     scene.add(jobBeaconGroup);
 
     const parkedVehicles: ParkedVehicleEntry[] = [];
-    const starterFleet: { kind: DrivableVehicleKind; colorHex: string; x: number; z: number; heading: number }[] = [
-      { kind: 'metro', colorHex: '#e2e8f0', x: -492, z: -404, heading: Math.PI },
-      { kind: 'security', colorHex: '#f97316', x: -480, z: -404, heading: Math.PI },
-      { kind: 'saps', colorHex: '#e2e8f0', x: -468, z: -404, heading: Math.PI },
-      { kind: 'ambulance', colorHex: '#f8fafc', x: -456, z: -404, heading: Math.PI },
-      { kind: 'bakkie', colorHex: '#b91c1c', x: -444, z: -404, heading: Math.PI },
-      { kind: 'sedan', colorHex: '#0369a1', x: -432, z: -404, heading: Math.PI },
+    const starterFleet: {
+      kind: DrivableVehicleKind;
+      rosterId: string;
+      colorHex: string;
+      x: number;
+      z: number;
+      heading: number;
+    }[] = [
+      { kind: 'metro', rosterId: 'saps-gti-5', colorHex: '#e2e8f0', x: -492, z: -404, heading: Math.PI },
+      { kind: 'security', rosterId: 'srg-security-everest', colorHex: '#f97316', x: -480, z: -404, heading: Math.PI },
+      { kind: 'saps', rosterId: 'saps-hilux-3', colorHex: '#e2e8f0', x: -468, z: -404, heading: Math.PI },
+      { kind: 'ambulance', rosterId: 'wc-ems-ambulance', colorHex: '#f8fafc', x: -456, z: -404, heading: Math.PI },
+      { kind: 'bakkie', rosterId: 'ford-ranger-2023', colorHex: '#b91c1c', x: -444, z: -404, heading: Math.PI },
+      { kind: 'sedan', rosterId: 'corolla-e180-2014', colorHex: '#0369a1', x: -432, z: -404, heading: Math.PI },
     ];
+    const allRosterEntries = [...TRAFFIC_GLB_MODELS, ...EMERGENCY_GLB_MODELS];
     starterFleet.forEach((sf, sIdx) => {
+      const roster = allRosterEntries.find((r) => r.id === sf.rosterId);
       const prof = getVehicleProfile(sf.kind, initialSpec);
-      const rig = createDrivableVehicleRig(sf.kind, initialSpec, sceneRefs.current.upgrades, sf.colorHex, prof.label);
+      const rig = createDrivableVehicleRig(
+        sf.kind,
+        initialSpec,
+        sceneRefs.current.upgrades,
+        sf.colorHex,
+        roster?.label || prof.label,
+        roster?.path,
+        roster?.targetLength
+      );
       rig.group.position.set(sf.x, 0, sf.z);
       rig.group.rotation.y = sf.heading;
       rig.headlightSpot.intensity = 0;
+      rig.headlights.forEach((hl) => setLightFlareIntensity(hl, false, 0.9, 0.1));
       rig.headlightBeams.forEach((b) => {
         b.visible = false;
       });
@@ -552,83 +578,90 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       parkedVehicles.push({
         id: `parked_${sf.kind}_${sIdx}`,
         kind: sf.kind,
-        label: prof.label,
+        label: roster?.label || prof.label,
         colorHex: sf.colorHex,
         x: sf.x,
         z: sf.z,
         heading: sf.heading,
         rig,
+        glbPath: rig.glbPath || roster?.path,
+        targetLength: rig.targetLength || roster?.targetLength,
       });
     });
 
-    // Spawn AI Traffic (SAPS Ford Rangers, Toyota Hilux, Metro Police Suzuki Double Cabs, Metro Ambulances, Sedans, Rival Taxis)
+    // Spawn AI Traffic strictly from real .glb vehicle rosters (TRAFFIC_GLB_MODELS & EMERGENCY_GLB_MODELS)
     const trafficAgents: TrafficAgent[] = [];
     const trafficSpecs: {
-      kind: TrafficAgent['kind'];
-      chassis?: 'ford-ranger' | 'toyota-hilux' | 'suzuki-double-cab';
+      rosterId: string;
       color?: string;
       aggressive: boolean;
     }[] = [
-      { kind: 'saps', chassis: 'ford-ranger', aggressive: false },
-      { kind: 'saps', chassis: 'toyota-hilux', aggressive: false },
-      { kind: 'metro', chassis: 'suzuki-double-cab', aggressive: false },
-      { kind: 'metro', chassis: 'ford-ranger', aggressive: false },
-      { kind: 'ambulance', aggressive: false },
-      { kind: 'rival-taxi', color: '#f8fafc', aggressive: true },
-      { kind: 'rival-taxi', color: '#fef08a', aggressive: true },
-      { kind: 'rival-taxi', color: '#e2e8f0', aggressive: true },
-      { kind: 'rival-taxi', color: '#f8fafc', aggressive: true },
-      { kind: 'bakkie', color: '#334155', aggressive: true },
-      { kind: 'bakkie', color: '#b91c1c', aggressive: false },
-      { kind: 'bakkie', color: '#0f766e', aggressive: false },
-      { kind: 'sedan', color: '#0369a1', aggressive: false },
-      { kind: 'sedan', color: '#475569', aggressive: false },
-      { kind: 'sedan', color: '#15803d', aggressive: false },
-      { kind: 'sedan', color: '#f1f5f9', aggressive: true },
-      { kind: 'sedan', color: '#eab308', aggressive: false },
-      { kind: 'sedan', color: '#be123c', aggressive: false },
-      { kind: 'security', color: '#f97316', aggressive: false },
-      { kind: 'saps', chassis: 'suzuki-double-cab', aggressive: false },
-      { kind: 'metro', chassis: 'toyota-hilux', aggressive: false },
-      { kind: 'ambulance', aggressive: false },
-      { kind: 'security', color: '#f97316', aggressive: false },
-      { kind: 'rival-taxi', color: '#fef08a', aggressive: true },
-      { kind: 'bakkie', color: '#1e293b', aggressive: false },
-      { kind: 'sedan', color: '#2563eb', aggressive: true },
+      { rosterId: 'saps-gti-4', aggressive: false },
+      { rosterId: 'saps-hilux-3', aggressive: false },
+      { rosterId: 'saps-gti-5', aggressive: false },
+      { rosterId: 'wc-ems-ambulance', aggressive: false },
+      { rosterId: 'toyota-hiace-glx-2020', color: '#f8fafc', aggressive: true },
+      { rosterId: 'toyota-hiace-glx-2020', color: '#fef08a', aggressive: true },
+      { rosterId: 'ford-transit-l2h2', color: '#e2e8f0', aggressive: true },
+      { rosterId: 'corolla-e180-2014', color: '#0369a1', aggressive: false },
+      { rosterId: 'fortuner-2015', color: '#475569', aggressive: false },
+      { rosterId: 'ford-ranger-2023', color: '#b91c1c', aggressive: true },
+      { rosterId: 'ford-everest-2018', color: '#0f766e', aggressive: false },
+      { rosterId: 'srg-security-everest', color: '#f97316', aggressive: false },
+      { rosterId: 'corolla-e180-2014', color: '#f1f5f9', aggressive: true },
+      { rosterId: 'toyota-hiace-glx-2020', color: '#f8fafc', aggressive: true },
+      { rosterId: 'fortuner-2015', color: '#15803d', aggressive: false },
+      { rosterId: 'ford-ranger-2023', color: '#334155', aggressive: false },
+      { rosterId: 'corolla-e180-2014', color: '#eab308', aggressive: false },
+      { rosterId: 'saps-gti-4', aggressive: false },
+      { rosterId: 'saps-gti-5', aggressive: false },
+      { rosterId: 'wc-ems-ambulance', aggressive: false },
+      { rosterId: 'srg-security-everest', color: '#f97316', aggressive: false },
+      { rosterId: 'ford-everest-2018', color: '#1e293b', aggressive: false },
+      { rosterId: 'toyota-hiace-glx-2020', color: '#fef08a', aggressive: true },
+      { rosterId: 'corolla-e180-2014', color: '#be123c', aggressive: false },
+      { rosterId: 'ford-ranger-2023', color: '#2563eb', aggressive: true },
+      { rosterId: 'saps-hilux-3', aggressive: false },
     ];
 
     trafficSpecs.slice(0, quality.trafficCount).forEach((ts, idx) => {
+      const roster =
+        allRosterEntries.find((e) => e.id === ts.rosterId) ||
+        TRAFFIC_GLB_MODELS[idx % TRAFFIC_GLB_MODELS.length];
+      const kind: TrafficAgent['kind'] = roster.trafficKind;
       let group: THREE.Group;
       let wheels: THREE.Group[];
+      let frontWheelPivots: THREE.Group[];
       let rigEmergency: EmergencyRig | undefined;
       const colorHex =
         ts.color ||
-        (ts.kind === 'saps' || ts.kind === 'metro'
+        roster.defaultColor ||
+        (kind === 'saps' || kind === 'metro'
           ? '#e2e8f0'
-          : ts.kind === 'security'
+          : kind === 'security'
             ? '#f97316'
             : '#f8fafc');
 
-      if (ts.kind === 'saps') {
-        rigEmergency = createPoliceVehicle('SAPS', ts.chassis || 'ford-ranger', 'lod');
+      if (kind === 'saps' || kind === 'metro') {
+        rigEmergency = createPoliceVehicle(kind === 'metro' ? 'Metro Police' : 'SAPS', roster.id, 'lod', roster);
         group = rigEmergency.group;
         wheels = rigEmergency.wheels;
-      } else if (ts.kind === 'metro') {
-        rigEmergency = createPoliceVehicle('Metro Police', ts.chassis || 'suzuki-double-cab', 'lod');
+        frontWheelPivots = rigEmergency.frontWheelPivots;
+      } else if (kind === 'ambulance') {
+        rigEmergency = createMetroAmbulance('lod', false, roster);
         group = rigEmergency.group;
         wheels = rigEmergency.wheels;
-      } else if (ts.kind === 'ambulance') {
-        rigEmergency = createMetroAmbulance('lod', quality.skipTrafficHeavyGlb);
+        frontWheelPivots = rigEmergency.frontWheelPivots;
+      } else if (kind === 'security') {
+        rigEmergency = createSecuritySuv('lod', false, roster);
         group = rigEmergency.group;
         wheels = rigEmergency.wheels;
-      } else if (ts.kind === 'security') {
-        rigEmergency = createSecuritySuv('lod', quality.skipTrafficHeavyGlb);
-        group = rigEmergency.group;
-        wheels = rigEmergency.wheels;
+        frontWheelPivots = rigEmergency.frontWheelPivots;
       } else {
-        const civ = createCivilianVehicle(ts.kind, colorHex, 'lod');
+        const civ = createCivilianVehicle(kind, colorHex, 'lod', roster);
         group = civ.group;
         wheels = civ.wheels;
+        frontWheelPivots = civ.frontWheelPivots;
       }
 
       const axis: 'x' | 'z' = idx % 2 === 0 ? 'x' : 'z';
@@ -650,14 +683,17 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       trafficAgents.push({
         group,
         wheels,
-        kind: ts.kind,
+        frontWheelPivots,
+        kind,
         colorHex,
+        glbPath: rigEmergency?.glbPath || roster.path,
+        targetLength: rigEmergency?.targetLength || roster.targetLength,
         rigEmergency,
         axis,
         laneCoord,
         dir,
         posAlong,
-        baseSpeed: ts.kind === 'ambulance' ? 21 : ts.aggressive ? 18 : 13,
+        baseSpeed: kind === 'ambulance' ? 21 : ts.aggressive ? 18 : 13,
         curSpeed: 12,
         aggressive: ts.aggressive,
         rageTimer: 0,
@@ -1030,6 +1066,8 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           const currentRig = sceneRefs.current.playerRig;
           if (currentRig) {
             currentRig.headlightSpot.intensity = 0;
+            currentRig.headlights.forEach((hl) => setLightFlareIntensity(hl, false, 0.9, 0.1));
+            currentRig.brakeLights.forEach((bl) => setLightFlareIntensity(bl, false, 0.88, 0.1));
             currentRig.headlightBeams.forEach((b) => {
               b.visible = false;
             });
@@ -1042,6 +1080,8 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
               z: phys.z,
               heading: phys.heading,
               rig: currentRig,
+              glbPath: currentRig.glbPath,
+              targetLength: currentRig.targetLength,
             });
           }
           // Step out onto driver side
@@ -1134,7 +1174,9 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
             curSpec,
             { ...sceneRefs.current.upgrades, customColor: spot.colorHex },
             spot.colorHex,
-            prof.label
+            prof.label,
+            spot.glbPath,
+            spot.targetLength
           );
           nextRig.group.position.set(spot.x, 0, spot.z);
           nextRig.group.rotation.y = spot.heading;
@@ -1169,9 +1211,11 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           const nextRig = createDrivableVehicleRig(
             mappedKind,
             curSpec,
-            sceneRefs.current.upgrades,
+            { ...sceneRefs.current.upgrades, customColor: agent.colorHex },
             agent.colorHex,
-            prof.label
+            prof.label,
+            agent.glbPath,
+            agent.targetLength
           );
           const ax = agent.group.position.x;
           const az = agent.group.position.z;
@@ -2126,37 +2170,71 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         playerRig.bodyGroup.position.y = phys.suspensionY;
         playerRig.bodyGroup.rotation.z = phys.bodyRoll;
         playerRig.bodyGroup.rotation.x = phys.bodyPitch;
-        playerRig.driverGroup.visible = camMode !== 'cockpit' && phys.vehicleKind === 'taxi';
+        playerRig.driverGroup.visible = false;
+        const hasCabinInterior = Boolean(playerRig.cabinInteriorGroup);
+        const isInteriorCam = camMode === 'cockpit' || camMode === 'cabin';
+        const hideExteriorShell = camMode === 'cockpit' || (camMode === 'cabin' && hasCabinInterior);
         if (playerRig.hiaceBodyMesh) {
-          playerRig.hiaceBodyMesh.visible = camMode !== 'cockpit';
+          playerRig.hiaceBodyMesh.visible = !hideExteriorShell;
+        }
+        if (playerRig.cabinInteriorGroup) {
+          playerRig.cabinInteriorGroup.visible = isInteriorCam;
+        }
+        if (playerRig.cabinDriverRig) {
+          playerRig.cabinDriverRig.group.visible = camMode === 'cabin';
         }
 
-        // Sliding door animation & Gaardjie door operator
+        // Sliding door anchor, interior cabin door panel & Gaardjie door operator
         if (phys.doorTimer > 0) {
           phys.doorTimer -= dt;
           if (phys.doorTimer <= 0) phys.doorOpen = false;
         }
-        const isGlxRig = phys.vehicleKind === 'taxi' && sceneRefs.current.taxiId === 'quantum-glx-2020';
-        const closedDoorX = isGlxRig ? -0.964 : -0.855;
-        const closedDoorZ = isGlxRig ? 0.08 : 0.0;
+        const closedDoorX = -0.964;
+        const closedDoorZ = 0.08;
         const targetDoorZ = phys.doorOpen ? closedDoorZ - 1.14 : closedDoorZ;
         const targetDoorX = phys.doorOpen ? closedDoorX - 0.11 : closedDoorX;
         playerRig.slidingDoor.position.z = THREE.MathUtils.damp(playerRig.slidingDoor.position.z, targetDoorZ, 9, dt);
         playerRig.slidingDoor.position.x = THREE.MathUtils.damp(playerRig.slidingDoor.position.x, targetDoorX, 9, dt);
-        const doorInMotion = Math.abs(playerRig.slidingDoor.position.z - closedDoorZ) > 0.04;
-        if (isGlxRig) {
-          playerRig.slidingDoor.visible = camMode !== 'cockpit' && (phys.doorOpen || doorInMotion);
-          if (playerRig.doorwayStepwell) {
-            playerRig.doorwayStepwell.visible = camMode !== 'cockpit' && (phys.doorOpen || doorInMotion);
+
+        if (playerRig.cabinSlidingDoor) {
+          const targetCabinDoorZ = phys.doorOpen ? -0.82 : 0.165;
+          playerRig.cabinSlidingDoor.position.z = THREE.MathUtils.damp(
+            playerRig.cabinSlidingDoor.position.z,
+            targetCabinDoorZ,
+            9,
+            dt
+          );
+        }
+
+        if (playerRig.cabinPassengers && isInteriorCam) {
+          const activePaxCount = Math.min(playerRig.cabinPassengers.length, Math.max(0, Math.round(phys.passengers)));
+          const speedRatio = Math.min(1, Math.abs(phys.speed) / 22);
+          for (let i = 0; i < playerRig.cabinPassengers.length; i++) {
+            const slot = playerRig.cabinPassengers[i];
+            const isSeated = i < activePaxCount;
+            if (slot.rig.group.visible !== isSeated) {
+              slot.rig.group.visible = isSeated;
+            }
+            if (isSeated) {
+              const rideBob =
+                Math.sin(elapsed * (3.2 + speedRatio * 4.5) + slot.phase) * (0.005 + speedRatio * 0.011);
+              slot.rig.bodyRoot.position.y = -0.41 + rideBob;
+              slot.rig.torso.rotation.x = slot.baseTorsoX - phys.bodyPitch * 0.55;
+              slot.rig.torso.rotation.z = THREE.MathUtils.clamp(-phys.bodyRoll * 0.72, -0.14, 0.14);
+              slot.rig.head.rotation.y = Math.sin(elapsed * 0.72 + slot.phase) * 0.24;
+              slot.rig.head.rotation.x = slot.baseHeadX + Math.sin(elapsed * 1.4 + slot.phase) * 0.04;
+            }
           }
-        } else {
-          playerRig.slidingDoor.visible = phys.vehicleKind === 'taxi';
+          if (playerRig.cabinDriverRig && playerRig.cabinDriverRig.group.visible) {
+            playerRig.cabinDriverRig.torso.rotation.z = THREE.MathUtils.clamp(-phys.bodyRoll * 0.55, -0.12, 0.12);
+            playerRig.cabinDriverRig.head.rotation.y = THREE.MathUtils.clamp(-phys.steerAngle * 0.35, -0.25, 0.25);
+          }
         }
 
         if (playerRig.gaardjieGroup && playerRig.gaardjieArm) {
           playerRig.gaardjieGroup.visible = camMode !== 'cockpit' && phys.vehicleKind === 'taxi';
           const gaardjieWaving = phys.doorOpen || phys.nearWaving;
-          const targetGX = phys.doorOpen ? (isGlxRig ? -0.86 : -0.84) : isGlxRig ? -0.78 : -0.66;
+          const targetGX = phys.doorOpen ? -0.86 : -0.78;
           playerRig.gaardjieGroup.position.x = THREE.MathUtils.damp(playerRig.gaardjieGroup.position.x, targetGX, 8, dt);
           playerRig.gaardjieGroup.rotation.y = THREE.MathUtils.damp(
             playerRig.gaardjieGroup.rotation.y,
@@ -2180,7 +2258,12 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           }
         }
 
-        // Steering wheel, dashboard needles, gear stick, wheels
+        // Steering wheel, dashboard needles, gear stick (shown only in Cockpit / Passenger Cabin views)
+        const showCockpitGauges = isInteriorCam;
+        playerRig.steeringWheel.visible = showCockpitGauges;
+        playerRig.speedNeedle.visible = showCockpitGauges;
+        playerRig.rpmNeedle.visible = showCockpitGauges;
+        playerRig.gearStick.visible = showCockpitGauges;
         playerRig.steeringWheel.rotation.z = phys.steerAngle * 1.65;
         playerRig.speedNeedle.rotation.z = -1.2 + (speedKmh / 180) * 2.4;
         playerRig.rpmNeedle.rotation.z = -1.2 + (phys.rpm / 7200) * 2.4;
@@ -2189,13 +2272,13 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         playerRig.frontWheelPivots.forEach((p) => {
           p.rotation.y = phys.steerAngle * 0.48;
         });
-        const wheelSpin = (phys.speed / 0.38) * dt;
         playerRig.wheels.forEach((w) => {
-          w.rotation.x += wheelSpin;
+          const radius = (w.userData.wheelRadius as number) || 0.36;
+          w.rotation.x += (phys.speed / radius) * dt;
         });
 
         playerRig.headlights.forEach((hl) => {
-          (hl.material as THREE.MeshStandardMaterial).emissiveIntensity = lightsOn ? 2.1 : 0.2;
+          setLightFlareIntensity(hl, lightsOn, 0.92, 0.12);
         });
         playerRig.headlightSpot.intensity = lightsOn ? THREE.MathUtils.lerp(6.0, 24.0, dusk) : 0;
         playerRig.headlightSpot.target.updateMatrixWorld();
@@ -2203,8 +2286,9 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           beam.visible = lightsOn;
           (beam.material as THREE.MeshBasicMaterial).opacity = lightsOn ? THREE.MathUtils.lerp(0.12, 0.34, dusk) : 0;
         });
+        const brakingNow = brake > 0.1 || handbrake;
         playerRig.brakeLights.forEach((bl) => {
-          (bl.material as THREE.MeshStandardMaterial).emissiveIntensity = brake > 0.1 || handbrake ? 2.0 : 0.35;
+          setLightFlareIntensity(bl, brakingNow, 0.92, 0.16);
         });
         playerRig.wiperLeft.rotation.z = weatherState.wiperAngle;
         playerRig.wiperRight.rotation.z = weatherState.wiperAngle;
@@ -2213,13 +2297,11 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         const blues = playerRig.blueLights || (playerRig.lightBlue ? [playerRig.lightBlue] : []);
         if (reds.length > 0 || blues.length > 0) {
           const flash = phys.sirenActive && Math.sin(elapsed * 15) > 0;
-          const rIntBar = phys.sirenActive ? (flash ? 2.6 : 0.2) : 0.35;
-          const bIntBar = phys.sirenActive ? (!flash ? 2.6 : 0.2) : 0.35;
           reds.forEach((m) => {
-            (m.material as THREE.MeshStandardMaterial).emissiveIntensity = rIntBar;
+            setLightFlareIntensity(m, phys.sirenActive && flash, 0.95, 0.14);
           });
           blues.forEach((m) => {
-            (m.material as THREE.MeshStandardMaterial).emissiveIntensity = bIntBar;
+            setLightFlareIntensity(m, phys.sirenActive && !flash, 0.95, 0.14);
           });
         }
       }
@@ -2366,9 +2448,13 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         }
 
         if (inDrawDist) {
-          const wSpin = (agent.curSpeed / 0.38) * dt;
+          const aiSteer = swerve !== 0 ? Math.cos(elapsed * 8) * 0.22 : 0;
+          agent.frontWheelPivots.forEach((p) => {
+            p.rotation.y = aiSteer;
+          });
           agent.wheels.forEach((w) => {
-            w.rotation.x += wSpin;
+            const radius = (w.userData.wheelRadius as number) || 0.36;
+            w.rotation.x += (agent.curSpeed / radius) * dt;
           });
 
           if (agent.rigEmergency) {
@@ -2376,16 +2462,16 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
             const reds = agent.rigEmergency.redLights || [agent.rigEmergency.lightRed];
             const blues = agent.rigEmergency.blueLights || [agent.rigEmergency.lightBlue];
             reds.forEach((m) => {
-              (m.material as THREE.MeshStandardMaterial).emissiveIntensity = flash ? 2.2 : 0.15;
+              setLightFlareIntensity(m, flash, 0.92, 0.14);
             });
             blues.forEach((m) => {
-              (m.material as THREE.MeshStandardMaterial).emissiveIntensity = !flash ? 2.2 : 0.15;
+              setLightFlareIntensity(m, !flash, 0.92, 0.14);
             });
           }
         }
       }
 
-      // 5a. Pulse SAPS Roadblock Hilux Emergency Lightbars & Animate Roadblock Officers
+      // 5a. Pulse SAPS Roadblock Patrol Lightbars & Animate Roadblock Officers
       const rbFlash = Math.sin(elapsed * 15) > 0;
       for (const unit of worldRefs.roadblockUnits) {
         const dRb = Math.hypot(unit.x - phys.x, unit.z - phys.z);
@@ -2395,10 +2481,10 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           const reds = unit.rig.redLights || [unit.rig.lightRed];
           const blues = unit.rig.blueLights || [unit.rig.lightBlue];
           reds.forEach((m) => {
-            (m.material as THREE.MeshStandardMaterial).emissiveIntensity = rbFlash ? 2.4 : 0.18;
+            setLightFlareIntensity(m, rbFlash, 0.94, 0.15);
           });
           blues.forEach((m) => {
-            (m.material as THREE.MeshStandardMaterial).emissiveIntensity = !rbFlash ? 2.4 : 0.18;
+            setLightFlareIntensity(m, !rbFlash, 0.94, 0.15);
           });
         }
       }
@@ -2922,7 +3008,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
             brakesLevel: 1,
             soundLevel: 1,
             customColor: rPlayer.color || rSpec.baseColor,
-          }, rPlayer.name);
+          }, rPlayer.name, 'lod');
           rig.group.position.set(rPlayer.x, 0, rPlayer.z);
           scene.add(rig.group);
           entry = { rig, targetX: rPlayer.x, targetZ: rPlayer.z, targetHeading: rPlayer.heading };
@@ -2942,9 +3028,14 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         }
       }
 
-      // 11. Camera Choreography (On-Foot 3rd-Person OR 5 Vehicle Modes with Smooth Damping)
+      // 11. Camera Choreography (On-Foot 3rd-Person OR 6 Vehicle Modes incl. Passenger Cabin View)
       _forwardVec.set(Math.sin(phys.heading), 0, Math.cos(phys.heading));
-      const desiredFov = camMode === 'cockpit' && !phys.onFoot ? 68 : 60 + Math.min(14, speedKmh * 0.08);
+      const desiredFov =
+        camMode === 'cabin' && !phys.onFoot
+          ? 72
+          : camMode === 'cockpit' && !phys.onFoot
+            ? 68
+            : 60 + Math.min(14, speedKmh * 0.08);
       if (Math.abs(camera.fov - desiredFov) > 0.1) {
         camera.fov = THREE.MathUtils.damp(camera.fov, desiredFov, 5, dt);
         camera.updateProjectionMatrix();
@@ -2975,10 +3066,10 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         camera.position.lerp(_camTargetPos, 1 - Math.exp(-9 * dt));
         camera.lookAt(_camTargetLook);
       } else if (camMode === 'cockpit') {
-        // Inside RHD Ses'fikile / Quantum GLX 2020 driver seat looking over steering wheel & dashboard
-        const isGlxCam = phys.vehicleKind === 'taxi' && sceneRefs.current.taxiId === 'quantum-glx-2020';
-        const cockpitFwd = isGlxCam ? 1.15 : 0.85;
-        const cockpitH = isGlxCam ? 1.74 : 1.56;
+        // Inside RHD driver seat aligned with 5.38m GLB minibus & SUV proportions (drag to glance at passengers!)
+        const isTaxiCam = phys.vehicleKind === 'taxi';
+        const cockpitFwd = isTaxiCam ? 1.15 : 0.65;
+        const cockpitH = isTaxiCam ? 1.74 : 1.48;
         const rightVecX = Math.cos(phys.heading);
         const rightVecZ = -Math.sin(phys.heading);
         _camTargetPos.set(
@@ -2986,17 +3077,59 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           cockpitH + phys.y + phys.suspensionY * 1.15,
           phys.z + rightVecZ * (0.45 - phys.bodyRoll * 0.22) + _forwardVec.z * cockpitFwd
         );
+        const lookDirX = Math.sin(phys.heading + camOrbit.yaw);
+        const lookDirZ = Math.cos(phys.heading + camOrbit.yaw);
         _camTargetLook.set(
-          phys.x + rightVecX * 0.35 + _forwardVec.x * 18,
-          (isGlxCam ? 1.5 : 1.35) + phys.y + phys.bodyPitch * 2.2,
-          phys.z + rightVecZ * 0.35 + _forwardVec.z * 18
+          _camTargetPos.x + lookDirX * 12,
+          (isTaxiCam ? 1.56 : 1.32) + phys.y + phys.bodyPitch * 2.2 - (camOrbit.pitch - 0.12) * 3.5,
+          _camTargetPos.z + lookDirZ * 12
         );
         camera.position.copy(_camTargetPos);
         camera.lookAt(_camTargetLook);
+      } else if (camMode === 'cabin') {
+        const rightVecX = Math.cos(phys.heading);
+        const rightVecZ = -Math.sin(phys.heading);
+        if (playerRig?.cabinInteriorGroup) {
+          // Inside Toyota Quantum GLX front-aisle looking back across all 16 passenger seats & commuter avatars
+          const camLocalX = -0.34;
+          const camLocalY = 1.62;
+          const camLocalZ = 1.04;
+          _camTargetPos.set(
+            phys.x + rightVecX * (camLocalX - phys.bodyRoll * 0.18) + _forwardVec.x * camLocalZ,
+            camLocalY + phys.y + phys.suspensionY * 1.1,
+            phys.z + rightVecZ * (camLocalX - phys.bodyRoll * 0.18) + _forwardVec.z * camLocalZ
+          );
+          const lookAngle = phys.heading + Math.PI - 0.16 + camOrbit.yaw;
+          const lookDirX = Math.sin(lookAngle);
+          const lookDirZ = Math.cos(lookAngle);
+          const pitchDrop = (camOrbit.pitch - 0.12) * 2.4;
+          _camTargetLook.set(
+            _camTargetPos.x + lookDirX * 3.0,
+            1.28 + phys.y + phys.suspensionY * 0.9 - pitchDrop,
+            _camTargetPos.z + lookDirZ * 3.0
+          );
+          camera.position.copy(_camTargetPos);
+          camera.lookAt(_camTargetLook);
+        } else {
+          _camTargetPos.set(
+            phys.x - rightVecX * 0.25 - _forwardVec.x * 0.35,
+            1.44 + phys.y + phys.suspensionY,
+            phys.z - rightVecZ * 0.25 - _forwardVec.z * 0.35
+          );
+          const lookDirX = Math.sin(phys.heading + camOrbit.yaw);
+          const lookDirZ = Math.cos(phys.heading + camOrbit.yaw);
+          _camTargetLook.set(
+            _camTargetPos.x + lookDirX * 10,
+            1.28 + phys.y,
+            _camTargetPos.z + lookDirZ * 10
+          );
+          camera.position.copy(_camTargetPos);
+          camera.lookAt(_camTargetLook);
+        }
       } else if (camMode === 'hood') {
-        const isGlxCam = phys.vehicleKind === 'taxi' && sceneRefs.current.taxiId === 'quantum-glx-2020';
-        const hoodFwd = isGlxCam ? 2.48 : 2.25;
-        const hoodH = isGlxCam ? 1.66 : 1.55;
+        const isTaxiCam = phys.vehicleKind === 'taxi';
+        const hoodFwd = isTaxiCam ? 2.48 : 2.15;
+        const hoodH = isTaxiCam ? 1.66 : 1.46;
         _camTargetPos.set(phys.x + _forwardVec.x * hoodFwd, hoodH + phys.y + phys.suspensionY, phys.z + _forwardVec.z * hoodFwd);
         _camTargetLook.set(phys.x + _forwardVec.x * 24, 1.2 + phys.y, phys.z + _forwardVec.z * 24);
         camera.position.copy(_camTargetPos);

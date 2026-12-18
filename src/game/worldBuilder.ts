@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import {
   CAPE_TOWN_RANKS,
+  EMERGENCY_GLB_MODELS,
   INTERSECTION_CURVE_RADIUS,
   PARKING_LOTS,
   PETROL_STATIONS,
   POTHOLES,
   ROADBLOCKS,
   ROAD_WIDTH,
+  TRAFFIC_GLB_MODELS,
   TRAFFIC_LIGHTS,
   WORLD_HALF_SIZE,
   X_ROADS,
@@ -51,6 +53,8 @@ export interface WorldParkedSpot {
   heading: number;
   mesh: THREE.Object3D;
   colliderIndex: number;
+  glbPath?: string;
+  targetLength?: number;
 }
 
 export interface WorldRefs {
@@ -651,16 +655,16 @@ export function buildCapeTownWorld(
 
         if ((Math.abs(Math.round(bx)) + rIdx) % 2 === 0 && bx < lot.halfW - 9) {
           const carCol = parkedPalette[parkedIdx % parkedPalette.length];
-          const kind: DrivableVehicleKind =
-            parkedIdx % 5 === 0 ? 'taxi' : parkedIdx % 3 === 0 ? 'bakkie' : 'sedan';
           const spotNum = parkedIdx++;
-          const { group } = createCivilianVehicle(kind === 'taxi' ? 'rival-taxi' : kind, carCol, 'lod');
+          const rosterEntry = TRAFFIC_GLB_MODELS[spotNum % TRAFFIC_GLB_MODELS.length];
+          const kind: DrivableVehicleKind = rosterEntry.kind;
+          const res = createCivilianVehicle(rosterEntry.trafficKind, carCol, 'lod', rosterEntry);
           const carX = lot.x + bx + 2.1;
           const carZ = lot.z + rzOff;
           const heading = rIdx === 0 ? 0 : Math.PI;
-          group.position.set(carX, 0, carZ);
-          group.rotation.y = heading;
-          worldGroup.add(group);
+          res.group.position.set(carX, 0, carZ);
+          res.group.rotation.y = heading;
+          worldGroup.add(res.group);
           const colliderIndex = colliders.length;
           colliders.push({ x: carX, z: carZ, halfW: 1.05, halfD: 2.35, kind: 'car' });
           parkedSpots.push({
@@ -670,8 +674,10 @@ export function buildCapeTownWorld(
             x: carX,
             z: carZ,
             heading,
-            mesh: group,
+            mesh: res.group,
             colliderIndex,
+            glbPath: res.modelPath,
+            targetLength: res.targetLength,
           });
         }
       }
@@ -1034,6 +1040,7 @@ export function buildCapeTownWorld(
         if (!pickedBays.includes(bayIdx)) pickedBays.push(bayIdx);
       }
 
+      const rankTaxis = TRAFFIC_GLB_MODELS.filter((m) => m.kind === 'taxi');
       pickedBays.forEach((bayIdx, k) => {
         const isNorthRow = bayIdx < baysPerRow;
         const rowSlot = isNorthRow ? bayIdx : bayIdx - baysPerRow;
@@ -1042,8 +1049,10 @@ export function buildCapeTownWorld(
         const bayZ = isNorthRow ? -6.7 : 6.7;
         const heading = isNorthRow ? (k % 3 === 0 ? 0 : Math.PI) : (k % 3 === 0 ? Math.PI : 0);
         const parkedCol = rankPaintColors[(rIdx + k) % rankPaintColors.length];
+        const taxiEntry = rankTaxis.length > 0 ? rankTaxis[(rIdx + k) % rankTaxis.length] : undefined;
 
-        const { group: taxiMesh } = createCivilianVehicle('rival-taxi', parkedCol, 'lod');
+        const taxiRes = createCivilianVehicle('rival-taxi', parkedCol, 'lod', taxiEntry);
+        const taxiMesh = taxiRes.group;
         taxiMesh.position.set(bayX, 0, bayZ);
         taxiMesh.rotation.y = heading;
         g.add(taxiMesh);
@@ -1067,6 +1076,8 @@ export function buildCapeTownWorld(
           heading,
           mesh: taxiMesh,
           colliderIndex,
+          glbPath: taxiRes.modelPath,
+          targetLength: taxiRes.targetLength,
         });
       });
 
@@ -1210,9 +1221,12 @@ export function buildCapeTownWorld(
     lampPools.push(rankLightPool);
     g.add(rankLightPool);
 
+    const smallRankTaxis = TRAFFIC_GLB_MODELS.filter((m) => m.kind === 'taxi');
     [-9.6, 4.8].forEach((bayX, bIdx) => {
       const parkedCol = (rIdx + bIdx) % 2 === 0 ? '#f8fafc' : '#fef08a';
-      const { group: taxiMesh } = createCivilianVehicle('rival-taxi', parkedCol, 'lod');
+      const taxiEntry = smallRankTaxis.length > 0 ? smallRankTaxis[(rIdx + bIdx) % smallRankTaxis.length] : undefined;
+      const taxiRes = createCivilianVehicle('rival-taxi', parkedCol, 'lod', taxiEntry);
+      const taxiMesh = taxiRes.group;
       const heading = sz > 0 ? 0 : Math.PI;
       taxiMesh.position.set(bayX, 0, bayLineZ + sz * 0.4);
       taxiMesh.rotation.y = heading;
@@ -1236,6 +1250,8 @@ export function buildCapeTownWorld(
         heading,
         mesh: taxiMesh,
         colliderIndex,
+        glbPath: taxiRes.modelPath,
+        targetLength: taxiRes.targetLength,
       });
     });
 
@@ -1319,8 +1335,14 @@ export function buildCapeTownWorld(
     barrier.position.set(-4.2, 0.45, 2.2);
     g.add(barrier);
 
-    // Park a SAPS / Metro Hilux Patrol & Prisoner Transporter angled beside the roadblock shoulder
-    const patrolRig = createPoliceVehicle(rb.agency, 'toyota-hilux', 'lod');
+    // Park a real GLB SAPS / Metro Police patrol unit angled beside the roadblock shoulder
+    const sapsEntries = EMERGENCY_GLB_MODELS.filter((e) => e.kind === 'saps');
+    const metroEntry = EMERGENCY_GLB_MODELS.find((e) => e.kind === 'metro');
+    const patrolEntry =
+      rb.agency === 'Metro Police' && metroEntry
+        ? metroEntry
+        : sapsEntries[rbIdx % Math.max(1, sapsEntries.length)] || EMERGENCY_GLB_MODELS[0];
+    const patrolRig = createPoliceVehicle(rb.agency, patrolEntry?.id || 'saps-hilux-3', 'lod', patrolEntry);
     patrolRig.group.position.set(-6.4, 0, -2.4);
     patrolRig.group.rotation.y = 0.38;
     g.add(patrolRig.group);

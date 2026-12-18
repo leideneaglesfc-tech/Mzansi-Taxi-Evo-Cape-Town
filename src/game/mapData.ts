@@ -1,4 +1,135 @@
-import { RankLocation } from '../types/game';
+import { GlbVehicleRosterEntry, RankLocation } from '../types/game';
+
+/**
+ * Easy-to-extend Civilian Traffic & Parked Vehicle GLB Roster.
+ * Add any new .glb into public/ and append an entry here.
+ */
+export const TRAFFIC_GLB_MODELS: GlbVehicleRosterEntry[] = [
+  {
+    id: 'corolla-e180-2014',
+    label: 'Toyota Corolla E180',
+    path: '/2014_toyota_corolla_e180_eu_with_interior.glb',
+    fallbackPath: '/2018_ford_everestendeavour.glb',
+    targetLength: 4.62,
+    kind: 'sedan',
+    trafficKind: 'sedan',
+    allowBodyTint: true,
+    defaultColor: '#f1f5f9',
+  },
+  {
+    id: 'fortuner-2015',
+    label: 'Toyota Fortuner 2015',
+    path: '/2015_toyota_fortuner.glb',
+    fallbackPath: '/2018_ford_everestendeavour.glb',
+    targetLength: 4.80,
+    kind: 'bakkie',
+    trafficKind: 'bakkie',
+    allowBodyTint: true,
+    defaultColor: '#475569',
+  },
+  {
+    id: 'ford-ranger-2023',
+    label: 'Ford Ranger Sport 2023',
+    path: encodeURI('/Ford Ranger 2023 Sport.glb'),
+    fallbackPath: '/2018_ford_everestendeavour.glb',
+    targetLength: 5.37,
+    kind: 'bakkie',
+    trafficKind: 'bakkie',
+    allowBodyTint: true,
+    defaultColor: '#b91c1c',
+  },
+  {
+    id: 'toyota-hiace-glx-2020',
+    label: 'Toyota Quantum GLX Minibus',
+    path: '/toyota_hiace_passenger_van_l2h3_glx_2020.glb',
+    fallbackPath: '/toyota_hiace_passenger_van_l2h3_glx_2020.glb',
+    targetLength: 5.38,
+    kind: 'taxi',
+    trafficKind: 'rival-taxi',
+    hasSaRibbon: true,
+    allowBodyTint: true,
+    defaultColor: '#f8fafc',
+  },
+  {
+    id: 'ford-everest-2018',
+    label: 'Ford Everest SUV',
+    path: '/2018_ford_everestendeavour.glb',
+    fallbackPath: '/2018_ford_everestendeavour.glb',
+    targetLength: 4.89,
+    kind: 'bakkie',
+    trafficKind: 'bakkie',
+    allowBodyTint: true,
+    defaultColor: '#334155',
+  },
+  {
+    id: 'ford-transit-l2h2',
+    label: 'Commuter Shuttle Van',
+    path: '/ford_transit_l2h2.glb',
+    fallbackPath: '/toyota_hiace_passenger_van_l2h3_glx_2020.glb',
+    targetLength: 5.38,
+    kind: 'taxi',
+    trafficKind: 'rival-taxi',
+    hasSaRibbon: true,
+    allowBodyTint: true,
+    defaultColor: '#fef08a',
+  },
+];
+
+/**
+ * Dedicated Emergency & Private Security GLB Roster (patrols, roadblocks, pursuits, medical response).
+ */
+export const EMERGENCY_GLB_MODELS: GlbVehicleRosterEntry[] = [
+  {
+    id: 'saps-gti-4',
+    label: 'SAPS Highway GTI Unit',
+    path: '/Saps_GTI-Update4.glb',
+    fallbackPath: '/2018_ford_everestendeavour.glb',
+    targetLength: 4.28,
+    kind: 'saps',
+    trafficKind: 'saps',
+    sirenStyle: 'saps',
+  },
+  {
+    id: 'saps-gti-5',
+    label: 'SAPS Interceptor GTI',
+    path: '/Saps_GTI-Update5.glb',
+    fallbackPath: '/2018_ford_everestendeavour.glb',
+    targetLength: 4.28,
+    kind: 'metro',
+    trafficKind: 'metro',
+    sirenStyle: 'saps',
+  },
+  {
+    id: 'saps-hilux-3',
+    label: 'SAPS Hilux Patrol Van',
+    path: '/Saps_Hilux-Update3.glb',
+    fallbackPath: '/2018_ford_everestendeavour.glb',
+    targetLength: 5.33,
+    kind: 'saps',
+    trafficKind: 'saps',
+    sirenStyle: 'saps',
+  },
+  {
+    id: 'srg-security-everest',
+    label: 'SRG Security Everest 2023',
+    path: '/SRG_security_Everest_2023.glb',
+    fallbackPath: '/2018_ford_everestendeavour.glb',
+    targetLength: 4.90,
+    kind: 'security',
+    trafficKind: 'security',
+    sirenStyle: 'security',
+  },
+  {
+    id: 'wc-ems-ambulance',
+    label: 'WC EMS 10177 Ambulance',
+    path: '/ambulance_with_interior.glb',
+    fallbackPath: '/ford_transit_l2h2.glb',
+    targetLength: 5.60,
+    kind: 'ambulance',
+    trafficKind: 'ambulance',
+    sirenStyle: 'ambulance',
+  },
+];
 
 export const WORLD_HALF_SIZE = 740;
 export const ROAD_WIDTH = 18;

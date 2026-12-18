@@ -1,4 +1,4 @@
-export type CameraMode = 'chase' | 'cockpit' | 'hood' | 'door' | 'overhead';
+export type CameraMode = 'chase' | 'cockpit' | 'cabin' | 'hood' | 'door' | 'overhead';
 export type ControlScheme = 'wheel' | 'arrows' | 'tilt';
 export type TransmissionMode = 'auto' | 'manual';
 export type RadioStationId = 'off' | 'umhlobo' | 'goodhope' | 'kfm';
@@ -10,6 +10,20 @@ export type TimeOfDay = 'day' | 'dusk';
 export type DrivableVehicleKind = 'taxi' | 'saps' | 'metro' | 'ambulance' | 'security' | 'bakkie' | 'sedan';
 export type GraphicsTier = 'low' | 'medium' | 'high';
 export type GraphicsQualitySetting = 'auto' | GraphicsTier;
+
+export interface GlbVehicleRosterEntry {
+  id: string;
+  label: string;
+  path: string;
+  fallbackPath: string;
+  targetLength: number;
+  kind: DrivableVehicleKind;
+  trafficKind: 'sedan' | 'bakkie' | 'rival-taxi' | 'saps' | 'metro' | 'ambulance' | 'security';
+  hasSaRibbon?: boolean;
+  sirenStyle?: 'saps' | 'security' | 'ambulance' | 'none';
+  allowBodyTint?: boolean;
+  defaultColor?: string;
+}
 
 export interface PlacedObject3D {
   id: string;

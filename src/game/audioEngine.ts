@@ -26,6 +26,7 @@ class TaxiAudioEngine {
   private activeVoiceEl: HTMLAudioElement | null = null;
   private voiceErrorHandler: ((message: string) => void) | null = null;
   private reportedVoiceError = false;
+  private ttsCooldownUntil = 0;
 
   public init() {
     if (this.initialized) {
@@ -443,6 +444,8 @@ class TaxiAudioEngine {
       return;
     }
 
+    if (now < this.ttsCooldownUntil) return;
+
     void (async () => {
       try {
         const res = await fetch('/api/tts', {
@@ -455,9 +458,14 @@ class TaxiAudioEngine {
           audioBase64?: string;
           mimeType?: string;
           error?: string;
+          retryAfterSec?: number;
         };
 
         if (!res.ok || !data.audioBase64) {
+          if (res.status === 429) {
+            const backoffMs = Math.max(30_000, (data.retryAfterSec ?? 120) * 1000);
+            this.ttsCooldownUntil = Date.now() + backoffMs;
+          }
           if (!this.reportedVoiceError && data.error) {
             this.reportedVoiceError = true;
             this.voiceErrorHandler?.(data.error);

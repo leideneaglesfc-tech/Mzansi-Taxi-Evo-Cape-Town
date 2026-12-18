@@ -106,12 +106,13 @@ function loadProfile(): SavedProfile {
 const CAMERA_LABELS: Record<CameraMode, string> = {
   chase: 'Chase Cam',
   cockpit: 'Cockpit Dash',
+  cabin: 'Passenger Cabin',
   hood: 'Bonnet Cam',
   door: 'Gaardjie Door',
   overhead: 'Rank Aerial',
 };
 
-const CAMERA_ORDER: CameraMode[] = ['chase', 'cockpit', 'hood', 'door', 'overhead'];
+const CAMERA_ORDER: CameraMode[] = ['chase', 'cockpit', 'cabin', 'hood', 'door', 'overhead'];
 const WEATHER_ORDER: WeatherSetting[] = ['auto', 'sunny', 'drizzle', 'storm'];
 const WIPER_ORDER: WiperMode[] = ['auto', 'slow', 'fast', 'off'];
 const GRAPHICS_ORDER: GraphicsQualitySetting[] = ['auto', 'low', 'medium', 'high'];
@@ -1241,6 +1242,20 @@ export default function App() {
                   >
                     <Camera className="w-3 h-3 text-sky-400" /> {CAMERA_LABELS[cameraMode]}
                   </button>
+                  {telemetry.vehicleKind === 'taxi' && !telemetry.onFoot && (
+                    <button
+                      type="button"
+                      onClick={() => setCameraMode((prev) => (prev === 'cabin' ? 'chase' : 'cabin'))}
+                      title="Toggle Quantum GLX Passenger Cabin Interior View"
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-medium flex items-center gap-1 whitespace-nowrap ${
+                        cameraMode === 'cabin'
+                          ? 'bg-sky-500 text-slate-950 font-bold'
+                          : 'bg-slate-900 hover:bg-slate-800 text-sky-300'
+                      }`}
+                    >
+                      <Users className="w-3 h-3" /> Cabin ({telemetry.passengers})
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => actionsRef.current?.honk()}
