@@ -459,7 +459,7 @@ async function startServer() {
 
   const port = Number(process.env.PORT) || 3000;
   server.listen(port, '0.0.0.0', () => {
-    console.log(`Mzansi Taxi Evo server running on http://0.0.0.0:${port}`);
+    console.log(`Mzansi Law and Taxi Simulator: Cape Town server running on http://0.0.0.0:${port}`);
   });
 }
 

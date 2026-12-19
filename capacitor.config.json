@@ -1,6 +1,6 @@
 {
   "appId": "com.mzansitaxievo.capetown",
-  "appName": "Mzansi Taxi Evo: Cape Town",
+  "appName": "Mzansi Law and Taxi Simulator: Cape Town",
   "webDir": "dist",
   "server": {
     "androidScheme": "https"

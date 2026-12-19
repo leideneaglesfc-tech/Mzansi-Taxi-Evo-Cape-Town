@@ -672,7 +672,7 @@ export default function App() {
               <div className="bg-slate-950/88 border border-white/15 rounded-xl px-2.5 py-2 sm:px-3.5 sm:py-2.5 pointer-events-auto shadow-lg w-full">
                 <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-slate-400">
                   <span className="font-display font-bold text-amber-400 text-xs sm:text-sm whitespace-nowrap">
-                    Mzansi Taxi
+                    Mzansi Law &amp; Taxi
                   </span>
                   <span>·</span>
                   <span className="text-slate-200 truncate">{telemetry.currentArea}</span>

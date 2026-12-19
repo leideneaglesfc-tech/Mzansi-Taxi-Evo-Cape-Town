@@ -26,8 +26,8 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: normalizedBase,
-          name: 'Mzansi Taxi Evo: Cape Town',
-          short_name: 'Taxi Evo CT',
+          name: 'Mzansi Law and Taxi Simulator: Cape Town',
+          short_name: 'Mzansi Law & Taxi',
           description: 'Realistic 3D Cape Town minibus taxi simulator with manual shifting, SA radio, SAPS roadblocks, and multiplayer.',
           theme_color: '#0f172a',
           background_color: '#020617',

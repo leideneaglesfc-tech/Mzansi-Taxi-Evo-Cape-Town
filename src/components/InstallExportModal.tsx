@@ -19,7 +19,7 @@ export const InstallExportModal: React.FC<InstallExportModalProps> = ({ open, on
           <h2 className="text-lg font-display font-bold text-white flex items-center gap-2.5">
             <img
               src="/pwa-192x192.png"
-              alt="Mzansi Taxi Evo App Icon"
+              alt="Mzansi Law and Taxi Simulator App Icon"
               className="w-8 h-8 rounded-lg border border-amber-400/40 shadow"
             />
             <span>Install App · Android APK &amp; Windows PC</span>

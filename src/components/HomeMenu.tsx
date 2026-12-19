@@ -95,8 +95,8 @@ export const HomeMenu: React.FC<HomeMenuProps> = ({
             <p className="text-xs font-medium text-amber-400 tracking-wide">
               Cape Town · Open-World Roleplay
             </p>
-            <h1 className="text-2xl sm:text-4xl font-display font-bold text-white tracking-tight mt-1">
-              Mzansi Taxi Evo
+            <h1 className="text-xl sm:text-3xl font-display font-bold text-white tracking-tight mt-1">
+              Mzansi Law and Taxi Simulator: Cape Town
             </h1>
             <p className="text-sm text-slate-300 mt-1 max-w-xl">
               Choose your shift across Cape Town roads, shops, fuel stations, and emergency dispatch scenes.
