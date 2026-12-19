@@ -578,7 +578,17 @@ async function loadRawGlbWithFallback(
   }
   if (fallbackPath && fallbackPath !== path) {
     if (fallbackPath.startsWith('procedural:')) {
-      updateGlbDiagnostic(path, { status: 'fallback', fallbackUsed: 'Procedural Hilux Van' });
+      const procLabel =
+        fallbackPath === 'procedural:sedan'
+          ? '3D Sedan'
+          : fallbackPath === 'procedural:ford-ranger'
+            ? '3D Ford Ranger Pickup'
+            : fallbackPath === 'procedural:hatchback'
+              ? '3D Hatchback'
+              : fallbackPath === 'procedural:nissan-4x4'
+                ? '3D Nissan 4x4'
+                : 'Procedural Hilux Van';
+      updateGlbDiagnostic(path, { status: 'fallback', fallbackUsed: procLabel });
       return null;
     }
     const fb = await loadRawGlbOnce(fallbackPath);
@@ -645,6 +655,9 @@ export function resolveRosterEntryForUpload(
   const lower = fileName.toLowerCase();
 
   if (role === 'auto' || role === 'police') {
+    if (/nissan.*4x4|4x4/.test(lower)) {
+      return EMERGENCY_GLB_MODELS.find((e) => e.id === 'saps-detective-nissan-4x4') || null;
+    }
     if (/navara/.test(lower)) {
       return (
         EMERGENCY_GLB_MODELS.find((e) =>
@@ -653,11 +666,16 @@ export function resolveRosterEntryForUpload(
       );
     }
     if (/golf|mk7|2014_volkswagen/.test(lower)) {
-      return (
-        EMERGENCY_GLB_MODELS.find((e) =>
-          /saps/.test(lower) ? e.id === 'saps-gti-mk7' : e.id === 'metro-gti-mk7'
-        ) || null
-      );
+      if (/unmarked|wc|traffic/.test(lower)) {
+        return EMERGENCY_GLB_MODELS.find((e) => e.id === 'wc-traffic-unmarked-gti') || null;
+      }
+      if (/saps|metro|police/.test(lower) || role === 'police') {
+        return (
+          EMERGENCY_GLB_MODELS.find((e) =>
+            /saps/.test(lower) ? e.id === 'saps-gti-mk7' : e.id === 'metro-gti-mk7'
+          ) || null
+        );
+      }
     }
     if (/saps.*corolla|corolla.*saps|corolla.*police/.test(lower) || (role === 'police' && /corolla/.test(lower))) {
       return EMERGENCY_GLB_MODELS.find((e) => e.id === 'saps-corolla-e180') || null;
@@ -677,6 +695,15 @@ export function resolveRosterEntryForUpload(
   }
 
   if (role === 'auto' || role === 'traffic') {
+    if (/golf|mk7|2014_volkswagen/.test(lower)) {
+      return TRAFFIC_GLB_MODELS.find((e) => e.id === 'vw-golf-gti-white') || null;
+    }
+    if (/nissan.*4x4|4x4/.test(lower)) {
+      return TRAFFIC_GLB_MODELS.find((e) => e.id === 'nissan-4x4-traffic') || null;
+    }
+    if (/s-?presso|suzuki|hatch/.test(lower)) {
+      return TRAFFIC_GLB_MODELS.find((e) => e.id === 'suzuki-s-presso') || null;
+    }
     if (/fortuner/.test(lower)) {
       return TRAFFIC_GLB_MODELS.find((e) => e.id === 'fortuner-2015') || null;
     }
@@ -1231,7 +1258,9 @@ interface NormalizedGlbBuildOptions {
   customColorHex?: string;
   allowBodyTint?: boolean;
   hasSaRibbon?: boolean;
+  deliveryLivery?: boolean;
   sapsLivery?: 'saps' | 'metro';
+  hiddenWindowLights?: boolean;
   wheelDetail?: 'hero' | 'lod';
   rimColor?: number;
   outWheels: THREE.Group[];
@@ -1354,6 +1383,10 @@ function buildNormalizedVehicleFromRaw(
     addSAFlagRibbonsToFlanks(wrapper, flankSampler, ribbonY, -0.05, ribbonW, ribbonH);
   }
 
+  if (opts.deliveryLivery) {
+    attachProceduralDeliveryLivery(wrapper, clone, normSize);
+  }
+
   if (opts.sapsLivery) {
     attachProceduralSapsLiveryAndLightbar(
       wrapper,
@@ -1363,6 +1396,8 @@ function buildNormalizedVehicleFromRaw(
       opts.outRedLights,
       opts.outBlueLights
     );
+  } else if (opts.hiddenWindowLights) {
+    attachHiddenWindowBlueLights(wrapper, normSize, opts.outRedLights, opts.outBlueLights);
   }
 
   return wrapper;
@@ -1617,7 +1652,7 @@ function getSARibbonDecalTexture(): THREE.CanvasTexture {
  * rather than floating in mid-air at the mirror width.
  */
 function createDoorFlankContourSampler(
-  clone: THREE.Group,
+  clone: THREE.Object3D,
   normSize: THREE.Vector3,
   bandMinY: number,
   bandMaxY: number
@@ -1907,6 +1942,162 @@ function attachProceduralSapsLiveryAndLightbar(
     for (const old of outBlueLights) old.parent?.remove(old);
     outBlueLights.length = 0;
     outBlueLights.push(blueSprite);
+  }
+}
+
+let cachedDeliveryVanTex: THREE.CanvasTexture | null = null;
+function getDeliveryVanDecalTexture(): THREE.CanvasTexture {
+  if (cachedDeliveryVanTex) return cachedDeliveryVanTex;
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 160;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, c.width, c.height);
+
+  // Express navy + safety-orange courier swoosh for Ford Transit panel van sides
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 22, 512, 68);
+  ctx.fillStyle = '#f97316';
+  ctx.fillRect(0, 90, 512, 18);
+  ctx.fillStyle = '#fb923c';
+  ctx.fillRect(0, 14, 512, 8);
+
+  // Bold parcel emblem on left
+  ctx.fillStyle = '#f97316';
+  ctx.fillRect(28, 34, 44, 44);
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(28, 34, 44, 44);
+  ctx.beginPath();
+  ctx.moveTo(28, 50);
+  ctx.lineTo(72, 50);
+  ctx.moveTo(50, 34);
+  ctx.lineTo(50, 78);
+  ctx.stroke();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 31px sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('MZANSI EXPRESS', 92, 50);
+  ctx.fillStyle = '#fed7aa';
+  ctx.font = 'bold 17px sans-serif';
+  ctx.fillText('CAPE LOGISTICS · PARCEL DELIVERY', 94, 77);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  cachedDeliveryVanTex = tex;
+  return tex;
+}
+
+function attachProceduralDeliveryLivery(
+  wrapper: THREE.Group,
+  bodyRef: THREE.Object3D,
+  normSize: THREE.Vector3
+) {
+  const decalW = Math.min(3.1, normSize.z * 0.56);
+  const decalH = THREE.MathUtils.clamp(normSize.y * 0.34, 0.44, 0.72);
+  const decalY = THREE.MathUtils.clamp(normSize.y * 0.52, 0.85, 1.38);
+  const decalZ = -normSize.z * 0.1;
+  const sampleDoorHalfW = createDoorFlankContourSampler(
+    bodyRef,
+    normSize,
+    decalY - decalH * 0.42,
+    decalY + decalH * 0.42
+  );
+
+  const decalMat = new THREE.MeshBasicMaterial({
+    map: getDeliveryVanDecalTexture(),
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    side: THREE.DoubleSide,
+  });
+
+  const rightGeo = createConformingFlankPlane(decalW, decalH, decalZ, sampleDoorHalfW, 1, false, 0.009);
+  const rightDecal = new THREE.Mesh(rightGeo, decalMat);
+  rightDecal.position.set(0, decalY, decalZ);
+  rightDecal.rotation.y = Math.PI / 2;
+  wrapper.add(rightDecal);
+
+  const leftGeo = createConformingFlankPlane(decalW, decalH, decalZ, sampleDoorHalfW, -1, false, 0.009);
+  const leftDecal = new THREE.Mesh(leftGeo, decalMat);
+  leftDecal.position.set(0, decalY, decalZ);
+  leftDecal.rotation.y = -Math.PI / 2;
+  wrapper.add(leftDecal);
+}
+
+/**
+ * Mounts stealth interior blue LED strobe lightbars tucked directly inside the front windshield
+ * and rear window glass (used for unmarked Western Cape Traffic GTI & SAPS Detective Nissan 4x4).
+ */
+function attachHiddenWindowBlueLights(
+  wrapper: THREE.Group,
+  normSize: THREE.Vector3,
+  outRedLights?: VehicleLightNode[],
+  outBlueLights?: VehicleLightNode[]
+) {
+  const isPickupCab = normSize.z > 4.9;
+  const frontBarY = THREE.MathUtils.clamp(normSize.y * 0.77, 1.06, 1.48);
+  const frontBarZ = normSize.z * (isPickupCab ? 0.17 : 0.21);
+  const rearBarY = THREE.MathUtils.clamp(normSize.y * 0.76, 1.05, 1.46);
+  const rearBarZ = isPickupCab ? -normSize.z * 0.095 : -normSize.z * 0.34;
+
+  const housingMat = new THREE.MeshStandardMaterial({ color: 0x090d16, roughness: 0.55, metalness: 0.4 });
+  const ledGeo = new THREE.BoxGeometry(0.16, 0.028, 0.032);
+  const housingGeo = new THREE.BoxGeometry(0.48, 0.04, 0.052);
+
+  const phaseALights: VehicleLightNode[] = [];
+  const phaseBLights: VehicleLightNode[] = [];
+
+  const mountBar = (y: number, z: number) => {
+    const housing = new THREE.Mesh(housingGeo, housingMat);
+    housing.position.set(0, y, z);
+    wrapper.add(housing);
+
+    const leftLedMat = new THREE.MeshStandardMaterial({
+      color: 0x1d4ed8,
+      emissive: 0x3b82f6,
+      emissiveIntensity: 0.4,
+      roughness: 0.12,
+    });
+    const rightLedMat = new THREE.MeshStandardMaterial({
+      color: 0x1d4ed8,
+      emissive: 0x2563eb,
+      emissiveIntensity: 0.4,
+      roughness: 0.12,
+    });
+
+    const leftLed = new THREE.Mesh(ledGeo, leftLedMat);
+    leftLed.position.set(-0.13, y, z);
+    const rightLed = new THREE.Mesh(ledGeo, rightLedMat);
+    rightLed.position.set(0.13, y, z);
+    wrapper.add(leftLed, rightLed);
+
+    const leftSprite = createGlowSprite(0x3b82f6, 0.64, 0.14);
+    leftSprite.position.set(-0.14, y, z + (z >= 0 ? 0.08 : -0.08));
+    const rightSprite = createGlowSprite(0x2563eb, 0.64, 0.14);
+    rightSprite.position.set(0.14, y, z + (z >= 0 ? 0.08 : -0.08));
+    wrapper.add(leftSprite, rightSprite);
+
+    phaseALights.push(leftLed, leftSprite);
+    phaseBLights.push(rightLed, rightSprite);
+  };
+
+  mountBar(frontBarY, frontBarZ);
+  mountBar(rearBarY, rearBarZ);
+
+  if (outRedLights) {
+    for (const old of outRedLights) old.parent?.remove(old);
+    outRedLights.length = 0;
+    outRedLights.push(...phaseALights);
+  }
+  if (outBlueLights) {
+    for (const old of outBlueLights) old.parent?.remove(old);
+    outBlueLights.length = 0;
+    outBlueLights.push(...phaseBLights);
   }
 }
 
@@ -3463,6 +3654,210 @@ export function createCurvedHiluxTransporterRig(
   };
 }
 
+type ProceduralVehicleStyle = 'sedan' | 'ford-ranger' | 'hatchback' | 'nissan-4x4';
+
+function buildProceduralCivilianModelRig(
+  style: ProceduralVehicleStyle,
+  colorHex: string,
+  wheelDetail: 'hero' | 'lod' = 'lod',
+  opts?: {
+    targetLength?: number;
+    sapsLivery?: 'saps' | 'metro';
+    hiddenWindowLights?: boolean;
+    outWheels?: THREE.Group[];
+    outFrontPivots?: THREE.Group[];
+    outRedLights?: VehicleLightNode[];
+    outBlueLights?: VehicleLightNode[];
+    rimColor?: number;
+  }
+): {
+  group: THREE.Group;
+  wheels: THREE.Group[];
+  frontWheelPivots: THREE.Group[];
+} {
+  const g = new THREE.Group();
+  const wheels = opts?.outWheels ?? [];
+  const frontWheelPivots = opts?.outFrontPivots ?? [];
+
+  const len =
+    opts?.targetLength ||
+    (style === 'ford-ranger'
+      ? 5.34
+      : style === 'nissan-4x4'
+        ? 5.24
+        : style === 'hatchback'
+          ? 4.08
+          : 4.62);
+  const w = style === 'ford-ranger' || style === 'nissan-4x4' ? 1.92 : style === 'hatchback' ? 1.76 : 1.82;
+  const isTruck = style === 'ford-ranger' || style === 'nissan-4x4';
+  const bodyH = isTruck ? 0.62 : 0.48;
+  const beltY = isTruck ? 1.06 : 0.84;
+  const roofY = isTruck ? 1.74 : style === 'hatchback' ? 1.44 : 1.42;
+
+  const paintMat = new THREE.MeshPhysicalMaterial({
+    color: opts?.sapsLivery ? 0xf8fafc : new THREE.Color(colorHex || '#f8fafc'),
+    roughness: 0.24,
+    metalness: 0.18,
+    clearcoat: 0.55,
+    clearcoatRoughness: 0.12,
+  });
+  const glassMat = new THREE.MeshPhysicalMaterial({
+    color: 0x0f172a,
+    roughness: 0.1,
+    metalness: 0.2,
+    transparent: true,
+    opacity: 0.58,
+    side: THREE.DoubleSide,
+  });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.68, metalness: 0.18 });
+  const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.16, metalness: 0.88 });
+  const headMat = new THREE.MeshStandardMaterial({ color: 0xfef9c3, emissive: 0xfef08a, emissiveIntensity: 0.65 });
+  const tailMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, emissive: 0xef4444, emissiveIntensity: 0.55 });
+
+  // Lower body shell
+  const lowerLen = isTruck ? len * 0.96 : len * 0.97;
+  const lowerBody = new THREE.Mesh(new THREE.BoxGeometry(w, bodyH, lowerLen), paintMat);
+  lowerBody.position.set(0, beltY - bodyH * 0.5, 0);
+  lowerBody.castShadow = wheelDetail === 'hero';
+  g.add(lowerBody);
+
+  // Sloped hood deck
+  const hoodLen = isTruck ? len * 0.28 : len * 0.27;
+  const hood = new THREE.Mesh(new THREE.BoxGeometry(w * 0.94, 0.11, hoodLen), paintMat);
+  hood.position.set(0, beltY + 0.03, len * 0.31);
+  hood.rotation.x = 0.07;
+  g.add(hood);
+
+  // Cabin upper greenhouse
+  const cabLen = isTruck ? len * 0.39 : style === 'hatchback' ? len * 0.56 : len * 0.45;
+  const cabZ = isTruck ? len * 0.03 : style === 'hatchback' ? -len * 0.07 : -len * 0.04;
+  const cabH = roofY - beltY;
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(w * 0.86, cabH, cabLen), paintMat);
+  cabin.position.set(0, beltY + cabH * 0.5, cabZ);
+  cabin.castShadow = wheelDetail === 'hero';
+  g.add(cabin);
+
+  // Flush glazed windows (front windshield, rear window, and side windows)
+  const frontGlass = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.8, cabH * 0.88), glassMat);
+  frontGlass.position.set(0, beltY + cabH * 0.52, cabZ + cabLen * 0.5 + 0.015);
+  frontGlass.rotation.x = -0.34;
+  g.add(frontGlass);
+
+  const rearGlass = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.78, cabH * 0.82), glassMat);
+  rearGlass.position.set(0, beltY + cabH * 0.52, cabZ - cabLen * 0.5 - 0.015);
+  rearGlass.rotation.y = Math.PI;
+  rearGlass.rotation.x = isTruck ? -0.05 : -0.38;
+  g.add(rearGlass);
+
+  const sideWinGeo = new THREE.PlaneGeometry(cabLen * 0.84, cabH * 0.68);
+  const sideWinR = new THREE.Mesh(sideWinGeo, glassMat);
+  sideWinR.position.set(w * 0.435, beltY + cabH * 0.53, cabZ);
+  sideWinR.rotation.y = Math.PI / 2;
+  const sideWinL = new THREE.Mesh(sideWinGeo, glassMat);
+  sideWinL.position.set(-w * 0.435, beltY + cabH * 0.53, cabZ);
+  sideWinL.rotation.y = -Math.PI / 2;
+  g.add(sideWinR, sideWinL);
+
+  if (style === 'hatchback') {
+    const spoiler = new THREE.Mesh(new THREE.BoxGeometry(w * 0.76, 0.06, 0.22), trimMat);
+    spoiler.position.set(0, roofY + 0.02, cabZ - cabLen * 0.51);
+    g.add(spoiler);
+  } else if (style === 'sedan') {
+    const trunk = new THREE.Mesh(new THREE.BoxGeometry(w * 0.94, 0.14, len * 0.2), paintMat);
+    trunk.position.set(0, beltY + 0.03, -len * 0.36);
+    g.add(trunk);
+  } else if (isTruck) {
+    // Open rear pickup load bed cavity + sports rollbar + side steps
+    const bedDepth = len * 0.33;
+    const bedLiner = new THREE.Mesh(new THREE.BoxGeometry(w * 0.84, 0.14, bedDepth), trimMat);
+    bedLiner.position.set(0, beltY - 0.02, -len * 0.3);
+    g.add(bedLiner);
+
+    const rollbar = new THREE.Mesh(new THREE.BoxGeometry(w * 0.84, 0.42, 0.08), style === 'nissan-4x4' ? chromeMat : trimMat);
+    rollbar.position.set(0, beltY + 0.24, cabZ - cabLen * 0.52);
+    g.add(rollbar);
+
+    [-1, 1].forEach((side) => {
+      const step = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.06, len * 0.38), trimMat);
+      step.position.set(side * (w * 0.52), 0.34, cabZ);
+      g.add(step);
+    });
+  }
+
+  // Front & rear bumpers + grille + headlamps + taillamps
+  const frontBumper = new THREE.Mesh(new THREE.BoxGeometry(w * 1.01, 0.22, 0.16), trimMat);
+  frontBumper.position.set(0, 0.4, len * 0.485);
+  const rearBumper = new THREE.Mesh(new THREE.BoxGeometry(w * 1.01, 0.22, 0.16), trimMat);
+  rearBumper.position.set(0, 0.4, -len * 0.485);
+  g.add(frontBumper, rearBumper);
+
+  const grilleMat = style === 'nissan-4x4' || style === 'sedan' ? chromeMat : trimMat;
+  const grille = new THREE.Mesh(new THREE.BoxGeometry(w * 0.54, isTruck ? 0.3 : 0.2, 0.06), grilleMat);
+  grille.position.set(0, beltY - 0.2, len * 0.49);
+  g.add(grille);
+
+  if (style === 'ford-ranger') {
+    const crossbar = new THREE.Mesh(new THREE.BoxGeometry(w * 0.56, 0.06, 0.08), paintMat);
+    crossbar.position.set(0, beltY - 0.2, len * 0.5);
+    g.add(crossbar);
+  }
+
+  [-1, 1].forEach((side) => {
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.12, 0.06), headMat);
+    hl.position.set(side * (w * 0.34), beltY - 0.18, len * 0.49);
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 0.06), tailMat);
+    tl.position.set(side * (w * 0.37), beltY - 0.14, -len * 0.49);
+    const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.16), paintMat);
+    mirror.position.set(side * (w * 0.52), beltY + 0.12, cabZ + cabLen * 0.32);
+    g.add(hl, tl, mirror);
+  });
+
+  // 4 detailed spinning wheels
+  const wheelRadius = isTruck ? 0.39 : 0.33;
+  const wheelWidth = isTruck ? 0.25 : 0.21;
+  const frontZ = len * 0.31;
+  const rearZ = -len * 0.31;
+  const trackHalfW = w * 0.44;
+  const wheelCoords: [number, number, number, boolean, -1 | 1][] = [
+    [-trackHalfW, wheelRadius, frontZ, true, -1],
+    [trackHalfW, wheelRadius, frontZ, true, 1],
+    [-trackHalfW, wheelRadius, rearZ, false, -1],
+    [trackHalfW, wheelRadius, rearZ, false, 1],
+  ];
+  for (const [wx, wy, wz, isFront, side] of wheelCoords) {
+    const wh = createDetailedTaxiWheel(wheelRadius, wheelWidth, opts?.rimColor ?? 0xcbd5e1, side, 'alloy', wheelDetail);
+    wh.userData.wheelRadius = wheelRadius;
+    if (isFront) {
+      const steerPivot = new THREE.Group();
+      steerPivot.position.set(wx, wy, wz);
+      steerPivot.add(wh);
+      g.add(steerPivot);
+      frontWheelPivots.push(steerPivot);
+      wheels.push(wh);
+    } else {
+      wh.position.set(wx, wy, wz);
+      g.add(wh);
+      wheels.push(wh);
+    }
+  }
+
+  const normSize = new THREE.Vector3(w, roofY, len);
+  if (opts?.sapsLivery) {
+    attachProceduralSapsLiveryAndLightbar(
+      g,
+      g,
+      normSize,
+      opts.sapsLivery,
+      opts.outRedLights,
+      opts.outBlueLights
+    );
+  } else if (opts?.hiddenWindowLights) {
+    attachHiddenWindowBlueLights(g, normSize, opts.outRedLights, opts.outBlueLights);
+  }
+
+  return { group: g, wheels, frontWheelPivots };
+}
+
 export function createPoliceVehicle(
   agency: 'SAPS' | 'Metro Police',
   chassisOrId: string = 'metro-navara-2021',
@@ -3491,12 +3886,16 @@ export function createPoliceVehicle(
   const g = new THREE.Group();
   const wheels: THREE.Group[] = [];
   const frontWheelPivots: THREE.Group[] = [];
+  const isUnmarked = Boolean(entry.hiddenWindowLights);
   const resolvedAgency: 'SAPS' | 'Metro Police' =
     entry.kind === 'metro' ? 'Metro Police' : entry.kind === 'saps' ? 'SAPS' : agency;
-  const sapsLivery: 'saps' | 'metro' | undefined =
-    entry.sapsLivery ?? (resolvedAgency === 'Metro Police' ? 'metro' : 'saps');
+  const sapsLivery: 'saps' | 'metro' | undefined = isUnmarked
+    ? undefined
+    : entry.sapsLivery ?? (resolvedAgency === 'Metro Police' ? 'metro' : 'saps');
 
-  const { redLights, blueLights } = attachEmergencyGlowSprites(g, 'saps', entry.targetLength);
+  const { redLights, blueLights } = isUnmarked
+    ? { redLights: [] as VehicleLightNode[], blueLights: [] as VehicleLightNode[] }
+    : attachEmergencyGlowSprites(g, 'saps', entry.targetLength);
   addContactShadow(g, 2.35, entry.targetLength + 0.25);
 
   attachGlbModelIntoRoot(
@@ -3507,9 +3906,10 @@ export function createPoliceVehicle(
     entry.fallbackPath,
     {
       targetLength: entry.targetLength,
-      allowBodyTint: entry.allowBodyTint ?? Boolean(entry.sapsLivery),
-      customColorHex: entry.sapsLivery ? '#f8fafc' : entry.defaultColor,
-      sapsLivery: entry.sapsLivery ? sapsLivery : undefined,
+      allowBodyTint: entry.allowBodyTint ?? Boolean(sapsLivery),
+      customColorHex: sapsLivery ? '#f8fafc' : entry.defaultColor,
+      sapsLivery,
+      hiddenWindowLights: isUnmarked,
       hasSaRibbon: false,
       wheelDetail,
       rimColor: 0xcbd5e1,
@@ -3519,6 +3919,25 @@ export function createPoliceVehicle(
       outBlueLights: blueLights,
     },
     () => {
+      if (
+        entry.fallbackPath === 'procedural:nissan-4x4' ||
+        entry.fallbackPath === 'procedural:ford-ranger' ||
+        entry.fallbackPath === 'procedural:hatchback' ||
+        entry.fallbackPath === 'procedural:sedan'
+      ) {
+        const procStyle = entry.fallbackPath.replace('procedural:', '') as ProceduralVehicleStyle;
+        const proc = buildProceduralCivilianModelRig(procStyle, entry.defaultColor || '#1e293b', wheelDetail, {
+          targetLength: entry.targetLength,
+          sapsLivery,
+          hiddenWindowLights: isUnmarked,
+          outRedLights: redLights,
+          outBlueLights: blueLights,
+        });
+        g.add(proc.group);
+        wheels.push(...proc.wheels);
+        frontWheelPivots.push(...proc.frontWheelPivots);
+        return;
+      }
       // If external .glb (e.g. nissan_navara_2021_calibre_e.glb) is not yet in public/, fall back to curved police rig
       const fb = createCurvedHiluxTransporterRig(resolvedAgency, wheelDetail);
       g.add(fb.group);
@@ -3698,17 +4117,57 @@ export function createCivilianVehicle(
   const g = new THREE.Group();
   const wheels: THREE.Group[] = [];
   const frontWheelPivots: THREE.Group[] = [];
+  const resolvedColor = colorHex || entry.defaultColor || '#f8fafc';
+  const rimColor = entry.hasSaRibbon ? 0xf8fafc : 0xcbd5e1;
 
-  attachGlbModelIntoRoot(g, wheels, frontWheelPivots, entry.path, entry.fallbackPath, {
-    targetLength: entry.targetLength,
-    customColorHex: colorHex || entry.defaultColor || '#f8fafc',
-    allowBodyTint: entry.allowBodyTint ?? true,
-    hasSaRibbon: entry.hasSaRibbon ?? false,
-    wheelDetail,
-    rimColor: entry.hasSaRibbon ? 0xf8fafc : 0xcbd5e1,
-    castShadow: wheelDetail === 'hero',
-    headingOffset: entry.headingOffset,
-  });
+  const buildProcFallback = (procPath: string) => {
+    const procStyle: ProceduralVehicleStyle =
+      procPath === 'procedural:ford-ranger'
+        ? 'ford-ranger'
+        : procPath === 'procedural:hatchback'
+          ? 'hatchback'
+          : procPath === 'procedural:nissan-4x4'
+            ? 'nissan-4x4'
+            : 'sedan';
+    const proc = buildProceduralCivilianModelRig(procStyle, resolvedColor, wheelDetail, {
+      targetLength: entry.targetLength,
+      rimColor,
+    });
+    g.add(proc.group);
+    wheels.push(...proc.wheels);
+    frontWheelPivots.push(...proc.frontWheelPivots);
+  };
+
+  if (entry.path.startsWith('procedural:')) {
+    buildProcFallback(entry.path);
+  } else {
+    attachGlbModelIntoRoot(
+      g,
+      wheels,
+      frontWheelPivots,
+      entry.path,
+      entry.fallbackPath,
+      {
+        targetLength: entry.targetLength,
+        customColorHex: resolvedColor,
+        allowBodyTint: entry.allowBodyTint ?? true,
+        hasSaRibbon: entry.hasSaRibbon ?? false,
+        deliveryLivery: entry.deliveryLivery ?? false,
+        wheelDetail,
+        rimColor,
+        castShadow: wheelDetail === 'hero',
+        headingOffset: entry.headingOffset,
+      },
+      () => {
+        const fb = entry.fallbackPath?.startsWith('procedural:')
+          ? entry.fallbackPath
+          : entry.kind === 'bakkie'
+            ? 'procedural:ford-ranger'
+            : 'procedural:sedan';
+        buildProcFallback(fb);
+      }
+    );
+  }
 
   addContactShadow(g, 2.35, entry.targetLength + 0.25);
   return {
@@ -3731,7 +4190,8 @@ export function createDrivableVehicleRig(
   colorHex = '#f8fafc',
   driverLabel?: string,
   glbPath?: string,
-  targetLength?: number
+  targetLength?: number,
+  rosterId?: string
 ): TaxiRig {
   if (kind === 'taxi' && (!glbPath || glbPath === QUANTUM_GLX_2020_GLB_PATH)) {
     return createSesfikileTaxi(spec, upgrades, driverLabel, 'hero');
@@ -3752,10 +4212,13 @@ export function createDrivableVehicleRig(
   let resolvedLength = targetLength || 4.9;
   let resolvedPath = glbPath;
 
-  const rosterMatch = glbPath
-    ? [...TRAFFIC_GLB_MODELS, ...EMERGENCY_GLB_MODELS].find((m) => m.path === glbPath && m.kind === kind) ||
-      [...TRAFFIC_GLB_MODELS, ...EMERGENCY_GLB_MODELS].find((m) => m.path === glbPath || m.fallbackPath === glbPath)
-    : undefined;
+  const allEntries = [...TRAFFIC_GLB_MODELS, ...EMERGENCY_GLB_MODELS];
+  const rosterMatch = rosterId
+    ? allEntries.find((m) => m.id === rosterId)
+    : glbPath
+      ? allEntries.find((m) => m.path === glbPath && m.kind === kind) ||
+        allEntries.find((m) => m.path === glbPath || m.fallbackPath === glbPath)
+      : undefined;
 
   if (kind === 'saps' || kind === 'metro') {
     const em = createPoliceVehicle(

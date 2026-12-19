@@ -21,7 +21,7 @@ function toMap(v: number) {
   return 76 + v * MAP_SCALE;
 }
 
-export const Minimap: React.FC<MinimapProps> = ({
+export const Minimap: React.FC<MinimapProps> = React.memo(({
   px,
   pz,
   pHeading,
@@ -258,4 +258,4 @@ export const Minimap: React.FC<MinimapProps> = ({
       )}
     </div>
   );
-};
+});

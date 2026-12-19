@@ -49,8 +49,10 @@ export interface GlbVehicleRosterEntry {
   kind: DrivableVehicleKind;
   trafficKind: 'sedan' | 'bakkie' | 'rival-taxi' | 'saps' | 'metro' | 'ambulance' | 'security';
   hasSaRibbon?: boolean;
+  deliveryLivery?: boolean;
   sirenStyle?: 'saps' | 'security' | 'ambulance' | 'none';
   sapsLivery?: 'saps' | 'metro';
+  hiddenWindowLights?: boolean;
   allowBodyTint?: boolean;
   defaultColor?: string;
   headingOffset?: number;

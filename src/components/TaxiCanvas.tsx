@@ -200,6 +200,7 @@ interface TrafficAgent {
 
 interface ParkedVehicleEntry {
   id: string;
+  rosterId?: string;
   kind: DrivableVehicleKind;
   label: string;
   colorHex: string;
@@ -458,6 +459,10 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.shadowMap.enabled = quality.shadowsEnabled;
     renderer.shadowMap.type = quality.shadowType;
+    if (quality.shadowsEnabled && (quality.isAndroid || quality.isLowEndMobile || quality.tier === 'low')) {
+      renderer.shadowMap.autoUpdate = false;
+      renderer.shadowMap.needsUpdate = true;
+    }
     renderer.domElement.style.touchAction = 'none';
     container.appendChild(renderer.domElement);
 
@@ -608,7 +613,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       : 0;
 
     const parkedVehicles: ParkedVehicleEntry[] = [];
-    // Showcase key SAPS/Emergency and Traffic .glb vehicles near the CBD starting rank (open lane at x = -450)
+    // Showcase key SAPS/Emergency, Unmarked, Delivery & Civilian .glb vehicles near CBD starting rank
     const starterFleet: {
       kind: DrivableVehicleKind;
       rosterId: string;
@@ -617,18 +622,19 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       z: number;
       heading: number;
     }[] = [
-      // Hero front row (z = -425): SAPS GTI, Metro GTI & SRG Security Everest visible right ahead of spawn!
-      { kind: 'saps', rosterId: 'saps-gti-mk7', colorHex: '#f8fafc', x: -456.2, z: -425, heading: Math.PI - 0.35 },
-      { kind: 'metro', rosterId: 'metro-gti-mk7', colorHex: '#f8fafc', x: -445.5, z: -425, heading: Math.PI + 0.25 },
-      { kind: 'security', rosterId: 'srg-security-everest', colorHex: '#f97316', x: -437.5, z: -424, heading: Math.PI + 0.48 },
-      // Middle row (z = -414): Core Cape Town traffic & taxi fleet
-      { kind: 'sedan', rosterId: 'corolla-e180-2014', colorHex: '#f1f5f9', x: -468, z: -414, heading: Math.PI },
-      { kind: 'bakkie', rosterId: 'fortuner-2015', colorHex: '#475569', x: -459, z: -414, heading: Math.PI },
+      // Hero front row (z = -425): Metro GTI, Unmarked WC Traffic GTI, SAPS Detective Nissan 4x4 & SRG Security Everest
+      { kind: 'metro', rosterId: 'metro-gti-mk7', colorHex: '#f8fafc', x: -458, z: -425, heading: Math.PI - 0.3 },
+      { kind: 'metro', rosterId: 'wc-traffic-unmarked-gti', colorHex: '#f8fafc', x: -449, z: -425, heading: Math.PI + 0.1 },
+      { kind: 'saps', rosterId: 'saps-detective-nissan-4x4', colorHex: '#1e293b', x: -441, z: -425, heading: Math.PI + 0.35 },
+      { kind: 'security', rosterId: 'srg-security-everest', colorHex: '#f97316', x: -433, z: -424, heading: Math.PI + 0.5 },
+      // Middle row (z = -414): White GTI, Brown Everest 2018, Ford Ranger Pickup & Ford Transit Delivery Van
+      { kind: 'sedan', rosterId: 'vw-golf-gti-white', colorHex: '#f8fafc', x: -468, z: -414, heading: Math.PI },
+      { kind: 'bakkie', rosterId: 'ford-everest-2018', colorHex: '#6b4226', x: -459, z: -414, heading: Math.PI },
       { kind: 'bakkie', rosterId: 'ford-ranger-2023', colorHex: '#b91c1c', x: -441, z: -414, heading: Math.PI },
-      { kind: 'taxi', rosterId: 'toyota-hiace-glx-2020', colorHex: '#f8fafc', x: -432, z: -414, heading: Math.PI },
-      // Back row (z = -402): EMS & extra Security unit
+      { kind: 'bakkie', rosterId: 'ford-transit-l2h2', colorHex: '#f8fafc', x: -432, z: -414, heading: Math.PI },
+      // Back row (z = -402): EMS Ambulance & Nissan 4x4 Civilian
       { kind: 'ambulance', rosterId: 'wc-ems-ambulance', colorHex: '#f8fafc', x: -456, z: -402, heading: Math.PI },
-      { kind: 'security', rosterId: 'srg-security-everest', colorHex: '#f97316', x: -444, z: -402, heading: Math.PI },
+      { kind: 'bakkie', rosterId: 'nissan-4x4-traffic', colorHex: '#475569', x: -444, z: -402, heading: Math.PI },
     ];
     const allRosterEntries = [...TRAFFIC_GLB_MODELS, ...EMERGENCY_GLB_MODELS];
     starterFleet.forEach((sf, sIdx) => {
@@ -641,7 +647,8 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         sf.colorHex,
         roster?.label || prof.label,
         roster?.path,
-        roster?.targetLength
+        roster?.targetLength,
+        roster?.id
       );
       rig.group.position.set(sf.x, 0, sf.z);
       rig.group.rotation.y = sf.heading;
@@ -653,6 +660,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       scene.add(rig.group);
       parkedVehicles.push({
         id: `parked_${sf.kind}_${sIdx}`,
+        rosterId: roster?.id || sf.rosterId,
         kind: sf.kind,
         label: roster?.label || prof.label,
         colorHex: sf.colorHex,
@@ -665,40 +673,36 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       });
     });
 
-    // Spawn AI Traffic strictly from real .glb vehicle rosters (TRAFFIC_GLB_MODELS & EMERGENCY_GLB_MODELS)
-    // Prioritizes SAPS, Metro, SRG Security Everest, Fortuner & Ranger so every tier sees the full Cape Town fleet
+    // Spawn AI Traffic balanced across every quality tier: sedans, Rangers, hatchbacks, brown Everest,
+    // white GTI, Metro GTI, unmarked WC Traffic GTI, Nissan 4x4 civilian & SAPS Detective unmarked, and Ford Transit Delivery Van
     const trafficAgents: TrafficAgent[] = [];
     const trafficSpecs: {
       rosterId: string;
       color?: string;
       aggressive: boolean;
     }[] = [
-      { rosterId: 'saps-gti-mk7', aggressive: false },
-      { rosterId: 'saps-navara-2021', aggressive: false },
-      { rosterId: 'srg-security-everest', color: '#f97316', aggressive: false },
-      { rosterId: 'metro-navara-2021', aggressive: false },
-      { rosterId: 'metro-gti-mk7', aggressive: false },
-      { rosterId: 'fortuner-2015', color: '#475569', aggressive: false },
+      { rosterId: 'vw-golf-gti-white', color: '#f8fafc', aggressive: false },
+      { rosterId: 'metro-gti-mk7', color: '#f8fafc', aggressive: false },
+      { rosterId: 'wc-traffic-unmarked-gti', color: '#f8fafc', aggressive: false },
+      { rosterId: 'saps-detective-nissan-4x4', color: '#1e293b', aggressive: false },
+      { rosterId: 'ford-everest-2018', color: '#6b4226', aggressive: false },
+      { rosterId: 'ford-transit-l2h2', color: '#f8fafc', aggressive: false },
       { rosterId: 'ford-ranger-2023', color: '#b91c1c', aggressive: true },
-      { rosterId: 'toyota-hiace-glx-2020', color: '#f8fafc', aggressive: true },
-      { rosterId: 'corolla-e180-2014', color: '#0369a1', aggressive: false },
-      { rosterId: 'wc-ems-ambulance', aggressive: false },
-      { rosterId: 'saps-corolla-e180', aggressive: false },
-      { rosterId: 'saps-hilux-3', aggressive: false },
+      { rosterId: 'nissan-4x4-traffic', color: '#475569', aggressive: false },
+      { rosterId: 'corolla-e180-2014', color: '#e2e8f0', aggressive: false },
+      { rosterId: 'suzuki-s-presso', color: '#f97316', aggressive: false },
       { rosterId: 'srg-security-everest', color: '#f97316', aggressive: false },
-      { rosterId: 'saps-gti-5', aggressive: false },
-      { rosterId: 'saps-corolla-e180', aggressive: false },
-      { rosterId: 'metro-hilux-prisoner', aggressive: false },
-      { rosterId: 'fortuner-2015', color: '#1e293b', aggressive: false },
-      { rosterId: 'ford-ranger-2023', color: '#334155', aggressive: false },
-      { rosterId: 'ford-transit-l2h2', color: '#e2e8f0', aggressive: true },
-      { rosterId: 'corolla-e180-2014', color: '#f1f5f9', aggressive: true },
-      { rosterId: 'saps-navara-2021', aggressive: false },
-      { rosterId: 'saps-gti-mk7', aggressive: false },
-      { rosterId: 'ford-everest-2018', color: '#0f766e', aggressive: false },
       { rosterId: 'toyota-hiace-glx-2020', color: '#f8fafc', aggressive: true },
+      { rosterId: 'hatchback-city', color: '#0284c7', aggressive: false },
+      { rosterId: 'sedan-city', color: '#334155', aggressive: false },
+      { rosterId: 'ford-ranger-2023', color: '#1d4ed8', aggressive: false },
       { rosterId: 'wc-ems-ambulance', aggressive: false },
-      { rosterId: 'saps-hilux-3', aggressive: false },
+      { rosterId: 'vw-golf-gti-white', color: '#f8fafc', aggressive: true },
+      { rosterId: 'ford-everest-2018', color: '#6b4226', aggressive: false },
+      { rosterId: 'ford-transit-l2h2', color: '#f8fafc', aggressive: false },
+      { rosterId: 'sedan-city', color: '#0f766e', aggressive: false },
+      { rosterId: 'hatchback-city', color: '#eab308', aggressive: false },
+      { rosterId: 'saps-gti-mk7', color: '#f8fafc', aggressive: false },
     ];
 
     const buildTrafficMeshForRoster = (roster: GlbVehicleRosterEntry, colorHex: string) => {
@@ -933,7 +937,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       }
 
       parkedVehicles.forEach((pv) => {
-        if (pv.glbPath !== roster.path) return;
+        if (pv.glbPath !== roster.path && pv.rosterId !== roster.id) return;
         const pos = pv.rig.group.position.clone();
         const rot = pv.rig.group.rotation.clone();
         scene.remove(pv.rig.group);
@@ -944,7 +948,8 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           pv.colorHex,
           pv.label,
           roster.path,
-          roster.targetLength
+          roster.targetLength,
+          pv.rosterId || roster.id
         );
         nextRig.group.position.copy(pos);
         nextRig.group.rotation.copy(rot);
@@ -1004,6 +1009,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       smokeCooldown: 0,
       sprayCooldown: 0,
       vehicleKind: 'taxi' as DrivableVehicleKind,
+      vehicleRosterId: 'toyota-hiace-glx-2020' as string | undefined,
       vehicleLabel: initialSpec.name,
       vehicleColor: sceneRefs.current.upgrades.customColor,
       onFoot: false,
@@ -1367,14 +1373,17 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         phys.role = 'taxi';
         phys.weaponDrawn = false;
         phys.sirenActive = false;
+        const isVan = phys.vehicleRosterId === 'ford-transit-l2h2';
         const farLots = PARKING_LOTS.filter((l) => Math.hypot(l.x - phys.x, l.z - phys.z) > 120);
         const lot = pickRandom(farLots.length ? farLots : PARKING_LOTS);
         phys.jobTargetX = lot.x + 8;
         phys.jobTargetZ = lot.z;
         phys.jobTargetName = lot.name;
         propsRef.current.onVoiceToast(
-          'Freight Dispatch',
-          `Collect cargo pallet from ${lot.name} for delivery (+R320)!`,
+          isVan ? 'Courier Dispatch' : 'Freight Dispatch',
+          isVan
+            ? `Pick up express parcel crates from ${lot.name} for delivery (+R320)!`
+            : `Collect cargo pallet from ${lot.name} for delivery (+R320)!`,
           'radio'
         );
       } else if (kind === 'sedan') {
@@ -1627,6 +1636,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
             });
             parkedVehicles.push({
               id: `parked_${Date.now()}`,
+              rosterId: phys.vehicleRosterId,
               kind: phys.vehicleKind,
               label: phys.vehicleLabel,
               colorHex: phys.vehicleColor,
@@ -1706,6 +1716,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           phys.collisionStrikes = 0;
           phys.fuel = Math.max(phys.fuel, 85);
           phys.vehicleKind = picked.kind;
+          phys.vehicleRosterId = picked.rosterId;
           phys.vehicleLabel = picked.label;
           phys.vehicleColor = picked.colorHex;
           phys.onFoot = false;
@@ -1726,15 +1737,20 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
             col.halfW = 0;
             col.halfD = 0;
           }
+          const spotRoster = spot.rosterId
+            ? allRosterEntries.find((e) => e.id === spot.rosterId)
+            : undefined;
           const prof = getVehicleProfile(spot.kind, curSpec);
+          const resolvedLabel = spotRoster?.label || prof.label;
           const nextRig = createDrivableVehicleRig(
             spot.kind,
             curSpec,
             { ...sceneRefs.current.upgrades, customColor: spot.colorHex },
             spot.colorHex,
-            prof.label,
+            resolvedLabel,
             spot.glbPath,
-            spot.targetLength
+            spot.targetLength,
+            spot.rosterId
           );
           nextRig.group.position.set(spot.x, 0, spot.z);
           nextRig.group.rotation.y = spot.heading;
@@ -1752,7 +1768,8 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           phys.collisionStrikes = 0;
           phys.fuel = Math.max(phys.fuel, 90);
           phys.vehicleKind = spot.kind;
-          phys.vehicleLabel = prof.label;
+          phys.vehicleRosterId = spot.rosterId;
+          phys.vehicleLabel = resolvedLabel;
           phys.vehicleColor = spot.colorHex;
           phys.onFoot = false;
           driverWalkRig.group.visible = false;
@@ -1765,15 +1782,20 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         if (bestAgentIdx >= 0) {
           const agent = trafficAgents[bestAgentIdx];
           const mappedKind: DrivableVehicleKind = agent.kind === 'rival-taxi' ? 'taxi' : agent.kind;
+          const agentRoster = agent.rosterId
+            ? allRosterEntries.find((e) => e.id === agent.rosterId)
+            : undefined;
           const prof = getVehicleProfile(mappedKind, curSpec);
+          const resolvedLabel = agentRoster?.label || prof.label;
           const nextRig = createDrivableVehicleRig(
             mappedKind,
             curSpec,
             { ...sceneRefs.current.upgrades, customColor: agent.colorHex },
             agent.colorHex,
-            prof.label,
+            resolvedLabel,
             agent.glbPath,
-            agent.targetLength
+            agent.targetLength,
+            agent.rosterId
           );
           const ax = agent.group.position.x;
           const az = agent.group.position.z;
@@ -1799,7 +1821,8 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           phys.collisionStrikes = 0;
           phys.fuel = Math.max(phys.fuel, 80);
           phys.vehicleKind = mappedKind;
-          phys.vehicleLabel = prof.label;
+          phys.vehicleRosterId = agent.rosterId;
+          phys.vehicleLabel = resolvedLabel;
           phys.vehicleColor = agent.colorHex;
           phys.onFoot = false;
           driverWalkRig.group.visible = false;
@@ -2170,7 +2193,8 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
                 targetColor,
                 roster?.label || prof.label,
                 roster?.path,
-                roster?.targetLength
+                roster?.targetLength,
+                roster?.id || targetRosterId
               );
         nextRig.group.position.set(spawnX, 0, spawnZ);
         nextRig.group.rotation.y = spawnHeading;
@@ -2182,6 +2206,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         phys.z = spawnZ;
         phys.heading = spawnHeading;
         phys.vehicleKind = targetKind;
+        phys.vehicleRosterId = roster?.id || targetRosterId;
         phys.vehicleLabel = role === 'taxi' ? curSpec.name : roster?.label || prof.label;
         phys.vehicleColor = targetColor;
         audioEngine.playStarterCrank();
@@ -2445,8 +2470,13 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
 
     const clock = new THREE.Clock();
     let frameId = 0;
+    let frameCounter = 0;
     let disposed = false;
     let lastDuskApplied = -1;
+    let lastWetApplied = -1;
+    let smokeWasActive = false;
+    const minimapTrafficBuf: { x: number; z: number; type: string }[] = [];
+    const minimapPedsBuf: { x: number; z: number; waving: boolean }[] = [];
 
     function afterDraw(cb: () => void) {
       const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -2556,20 +2586,23 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         }
       }
 
-      // Wet Asphalt PBR Reflections & Ocean Wave Normal Animation
+      // Wet Asphalt PBR Reflections & Ocean Wave Normal Animation (dirty-checked to prevent per-frame material thrashing)
       const wet = weatherState.wetness;
-      worldRefs.roadMat.roughness = THREE.MathUtils.lerp(0.88, 0.14, wet);
-      if (quality.allowClearcoat) {
-        worldRefs.roadMat.clearcoat = THREE.MathUtils.lerp(0.0, 0.88, wet);
-        worldRefs.roadMat.clearcoatRoughness = THREE.MathUtils.lerp(0.35, 0.07, wet);
-      } else {
-        worldRefs.roadMat.clearcoat = 0;
+      if (Math.abs(wet - lastWetApplied) > 0.008 || Math.abs(dusk - lastDuskApplied) > 0.008) {
+        lastWetApplied = wet;
+        worldRefs.roadMat.roughness = THREE.MathUtils.lerp(0.88, 0.14, wet);
+        if (quality.allowClearcoat) {
+          worldRefs.roadMat.clearcoat = THREE.MathUtils.lerp(0.0, 0.88, wet);
+          worldRefs.roadMat.clearcoatRoughness = THREE.MathUtils.lerp(0.35, 0.07, wet);
+        } else {
+          worldRefs.roadMat.clearcoat = 0;
+        }
+        worldRefs.roadMat.envMapIntensity = THREE.MathUtils.lerp(0.45, 1.85, wet) + dusk * 0.35;
+        worldRefs.roadMat.color.lerpColors(_roadDryCol, _roadWetCol, wet);
+        worldRefs.oceanMat.roughness = THREE.MathUtils.lerp(0.28, 0.12, wet);
+        worldRefs.oceanMat.color.lerpColors(_oceanDryCol, _oceanDuskCol, dusk);
+        worldRefs.oceanMat.color.lerp(_oceanStormCol, rInt * 0.65);
       }
-      worldRefs.roadMat.envMapIntensity = THREE.MathUtils.lerp(0.45, 1.85, wet) + dusk * 0.35;
-      worldRefs.roadMat.color.lerpColors(_roadDryCol, _roadWetCol, wet);
-      worldRefs.oceanMat.roughness = THREE.MathUtils.lerp(0.28, 0.12, wet);
-      worldRefs.oceanMat.color.lerpColors(_oceanDryCol, _oceanDuskCol, dusk);
-      worldRefs.oceanMat.color.lerp(_oceanStormCol, rInt * 0.65);
       worldRefs.oceanNormalTex.offset.x = (worldRefs.oceanNormalTex.offset.x + dt * 0.028) % 1;
       worldRefs.oceanNormalTex.offset.y = (worldRefs.oceanNormalTex.offset.y + dt * 0.016) % 1;
 
@@ -3100,10 +3133,12 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         smokeInst.instanceColor.needsUpdate = true;
       }
 
-      // Update Tire Smoke & Spray Particles
+      // Update Tire Smoke & Spray Particles (only upload GPU matrix buffer when active)
+      let anySmokeActive = false;
       for (let i = 0; i < smokeCount; i++) {
         const s = smokeSlots[i];
         if (!s.active) continue;
+        anySmokeActive = true;
         s.life += dt;
         if (s.life >= s.maxLife) {
           s.active = false;
@@ -3123,7 +3158,10 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           smokeInst.setMatrixAt(i, _smokeDummy.matrix);
         }
       }
-      smokeInst.instanceMatrix.needsUpdate = true;
+      if (anySmokeActive || smokeWasActive) {
+        smokeInst.instanceMatrix.needsUpdate = true;
+      }
+      smokeWasActive = anySmokeActive;
 
       // RPM simulation
       const maxRpm = isSport ? 7800 : 7200;
@@ -3654,14 +3692,19 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           });
 
           if (agent.rigEmergency) {
-            const flash = Math.sin(elapsed * 14) > 0;
+            const isUnmarkedUnit =
+              agent.rosterId === 'wc-traffic-unmarked-gti' ||
+              agent.rosterId === 'saps-detective-nissan-4x4';
+            const strobeActive = !isUnmarkedUnit || phys.policeChase || agent.chasingPlayer || Math.floor(elapsed / 4) % 2 === 0;
+            const flash = strobeActive && Math.sin(elapsed * 14) > 0;
+            const dimFloor = isUnmarkedUnit ? 0.02 : 0.14;
             const reds = agent.rigEmergency.redLights || [agent.rigEmergency.lightRed];
             const blues = agent.rigEmergency.blueLights || [agent.rigEmergency.lightBlue];
             reds.forEach((m) => {
-              setLightFlareIntensity(m, flash, 0.92, 0.14);
+              setLightFlareIntensity(m, strobeActive && flash, 0.92, dimFloor);
             });
             blues.forEach((m) => {
-              setLightFlareIntensity(m, !flash, 0.92, 0.14);
+              setLightFlareIntensity(m, strobeActive && !flash, 0.92, dimFloor);
             });
           }
         }
@@ -4533,10 +4576,20 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         camera.lookAt(_camTargetLook);
       }
 
-      // Keep directional sun shadow frustum centered near player
-      sunLight.position.set(phys.x + 110, THREE.MathUtils.lerp(165, 52, dusk), phys.z + THREE.MathUtils.lerp(90, -135, dusk));
-      sunLight.target.position.set(phys.x, 0, phys.z);
-      sunLight.target.updateMatrixWorld();
+      // Keep directional sun shadow frustum centered near player (throttle shadow pass on mobile/Android)
+      frameCounter += 1;
+      if (
+        !quality.shadowsEnabled ||
+        (!quality.isAndroid && !quality.isLowEndMobile && quality.tier !== 'low') ||
+        frameCounter % (quality.isLowEndMobile ? 3 : 2) === 0
+      ) {
+        sunLight.position.set(phys.x + 110, THREE.MathUtils.lerp(165, 52, dusk), phys.z + THREE.MathUtils.lerp(90, -135, dusk));
+        sunLight.target.position.set(phys.x, 0, phys.z);
+        sunLight.target.updateMatrixWorld();
+        if (quality.shadowsEnabled && !renderer.shadowMap.autoUpdate) {
+          renderer.shadowMap.needsUpdate = true;
+        }
+      }
 
       // Compute active job strings + minimap job target
       const distJobM = Math.round(Math.hypot(phys.x - phys.jobTargetX, phys.z - phys.jobTargetZ));
@@ -4601,13 +4654,30 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           label: phys.jobStage === 'pickup' ? 'EMS' : 'Hospital',
         };
       } else if (phys.vehicleKind === 'bakkie') {
-        activeJobTitle = '4x4 Cargo Logistics';
+        const isVan = phys.vehicleRosterId === 'ford-transit-l2h2';
+        activeJobTitle = isVan ? 'Express Parcel Delivery' : '4x4 Cargo Logistics';
         activeJobObjective =
           phys.jobStage === 'pickup'
-            ? `Collect cargo pallet at ${phys.jobTargetName} (${distJobM}m)`
-            : `Deliver freight to ${phys.jobTargetName} (${distJobM}m)`;
-        activeJobProgress = phys.jobStage === 'pickup' ? 'Empty Bed · +R320' : 'Cargo Loaded';
-        minimapJobTarget = { x: phys.jobTargetX, z: phys.jobTargetZ, color: '#f59e0b', label: 'Cargo' };
+            ? isVan
+              ? `Load parcel crates at ${phys.jobTargetName} (${distJobM}m)`
+              : `Collect cargo pallet at ${phys.jobTargetName} (${distJobM}m)`
+            : isVan
+              ? `Deliver parcels to ${phys.jobTargetName} (${distJobM}m)`
+              : `Deliver freight to ${phys.jobTargetName} (${distJobM}m)`;
+        activeJobProgress =
+          phys.jobStage === 'pickup'
+            ? isVan
+              ? 'Empty Van · +R320'
+              : 'Empty Bed · +R320'
+            : isVan
+              ? 'Parcels Loaded'
+              : 'Cargo Loaded';
+        minimapJobTarget = {
+          x: phys.jobTargetX,
+          z: phys.jobTargetZ,
+          color: '#f59e0b',
+          label: isVan ? 'Parcels' : 'Cargo',
+        };
       } else if (phys.vehicleKind === 'sedan') {
         activeJobTitle = 'VIP E-Hailing Trip';
         activeJobObjective =
@@ -4703,18 +4773,37 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
 
       if (elapsed - phys.lastMinimapEmit > quality.minimapEmitInterval) {
         phys.lastMinimapEmit = elapsed;
+        minimapTrafficBuf.length = trafficAgents.length;
+        for (let i = 0; i < trafficAgents.length; i++) {
+          const a = trafficAgents[i];
+          if (!minimapTrafficBuf[i]) {
+            minimapTrafficBuf[i] = { x: a.group.position.x, z: a.group.position.z, type: a.kind };
+          } else {
+            minimapTrafficBuf[i].x = a.group.position.x;
+            minimapTrafficBuf[i].z = a.group.position.z;
+            minimapTrafficBuf[i].type = a.kind;
+          }
+        }
+        let pedOut = 0;
+        for (let i = 0; i < peds.length; i++) {
+          const p = peds[i];
+          if (p.boardedCooldown > 0) continue;
+          if (!minimapPedsBuf[pedOut]) {
+            minimapPedsBuf[pedOut] = { x: p.x, z: p.z, waving: p.waving };
+          } else {
+            minimapPedsBuf[pedOut].x = p.x;
+            minimapPedsBuf[pedOut].z = p.z;
+            minimapPedsBuf[pedOut].waving = p.waving;
+          }
+          pedOut++;
+        }
+        minimapPedsBuf.length = pedOut;
         propsRef.current.onMinimapUpdate({
           px: phys.x,
           pz: phys.z,
           pHeading: phys.heading,
-          traffic: trafficAgents.map((a) => ({
-            x: a.group.position.x,
-            z: a.group.position.z,
-            type: a.kind,
-          })),
-          peds: peds
-            .filter((p) => p.boardedCooldown <= 0)
-            .map((p) => ({ x: p.x, z: p.z, waving: p.waving })),
+          traffic: minimapTrafficBuf.slice(0),
+          peds: minimapPedsBuf.slice(0),
           jobTarget: minimapJobTarget,
           activeIncident: phys.activeIncident ? { ...phys.activeIncident } : null,
         });

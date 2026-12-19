@@ -48,6 +48,7 @@ export interface StaticCollider {
 
 export interface WorldParkedSpot {
   id: string;
+  rosterId?: string;
   kind: DrivableVehicleKind;
   colorHex: string;
   x: number;
@@ -673,9 +674,14 @@ export function buildCapeTownWorld(
 
         if (lotCars < maxLotCars && (Math.abs(Math.round(bx)) + rIdx) % 4 === 0 && bx < lot.halfW - 9) {
           lotCars++;
-          const carCol = parkedPalette[parkedIdx % parkedPalette.length];
           const spotNum = parkedIdx++;
           const rosterEntry = TRAFFIC_GLB_MODELS[spotNum % TRAFFIC_GLB_MODELS.length];
+          const carCol =
+            rosterEntry.id === 'ford-everest-2018' ||
+            rosterEntry.id === 'vw-golf-gti-white' ||
+            rosterEntry.id === 'ford-transit-l2h2'
+              ? rosterEntry.defaultColor || '#f8fafc'
+              : parkedPalette[spotNum % parkedPalette.length];
           const kind: DrivableVehicleKind = rosterEntry.kind;
           const res = createCivilianVehicle(rosterEntry.trafficKind, carCol, 'lod', rosterEntry);
           const carX = lot.x + bx + 2.1;
@@ -688,6 +694,7 @@ export function buildCapeTownWorld(
           colliders.push({ x: carX, z: carZ, halfW: 1.05, halfD: 2.35, kind: 'car' });
           parkedSpots.push({
             id: `lot_${lot.id}_${spotNum}`,
+            rosterId: rosterEntry.id,
             kind,
             colorHex: carCol,
             x: carX,
@@ -1711,8 +1718,9 @@ export function buildCapeTownWorld(
     colliders.push({ x: worldPatrolX, z: worldPatrolZ, halfW: 1.3, halfD: 2.3, kind: 'car' });
     parkedSpots.push({
       id: `station_${ps.id}_${psIdx}`,
+      rosterId: patrolEntry.id,
       kind: patrolEntry.kind,
-      colorHex: '#f8fafc',
+      colorHex: patrolEntry.defaultColor || '#f8fafc',
       x: worldPatrolX,
       z: worldPatrolZ,
       heading: worldPatrolHeading,
