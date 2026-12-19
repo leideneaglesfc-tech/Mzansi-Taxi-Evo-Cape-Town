@@ -1,6 +1,6 @@
 import React from 'react';
 import { X, MapPin, Navigation, ShieldAlert } from 'lucide-react';
-import { CAPE_TOWN_RANKS, PETROL_STATIONS, ROADBLOCKS, SHOPS, X_ROADS, Z_ROADS, getRankHalfSize } from '../game/mapData';
+import { CAPE_TOWN_RANKS, PETROL_STATIONS, POLICE_STATIONS, ROADBLOCKS, SHOPS, X_ROADS, Z_ROADS, getRankHalfSize } from '../game/mapData';
 import { ActiveIncident, RemotePlayer } from '../types/game';
 
 interface FullscreenMapModalProps {
@@ -147,6 +147,31 @@ export const FullscreenMapModal: React.FC<FullscreenMapModalProps> = ({
                 />
                 <text x={toMap(shop.x)} y={toMap(shop.z) + 12} fill="#fcd34d" fontSize="7" fontWeight="bold" textAnchor="middle">
                   Shop
+                </text>
+              </g>
+            ))}
+
+            {/* SAPS Police Stations (one per area) */}
+            {POLICE_STATIONS.map((ps) => (
+              <g
+                key={ps.id}
+                className="cursor-pointer"
+                onClick={() => {
+                  onSelectRank(ps.roadX, ps.roadZ, ps.name);
+                  onClose();
+                }}
+              >
+                <polygon
+                  points={`${toMap(ps.x)},${toMap(ps.z) - 7.5} ${toMap(ps.x) + 7.0},${toMap(ps.z) - 3.2} ${toMap(ps.x) + 5.4},${toMap(ps.z) + 5.0} ${toMap(ps.x)},${toMap(ps.z) + 8.0} ${toMap(ps.x) - 5.4},${toMap(ps.z) + 5.0} ${toMap(ps.x) - 7.0},${toMap(ps.z) - 3.2}`}
+                  fill="#1d4ed8"
+                  stroke="#facc15"
+                  strokeWidth="1.4"
+                />
+                <text x={toMap(ps.x)} y={toMap(ps.z) + 2.5} fill="#ffffff" fontSize="6.5" fontWeight="bold" textAnchor="middle">
+                  P
+                </text>
+                <text x={toMap(ps.x)} y={toMap(ps.z) + 16} fill="#93c5fd" fontSize="7.5" fontWeight="bold" textAnchor="middle">
+                  {ps.name}
                 </text>
               </g>
             ))}
@@ -298,6 +323,7 @@ export const FullscreenMapModal: React.FC<FullscreenMapModalProps> = ({
             </span>
             <span className="text-emerald-400 font-semibold">Fuel &amp; Convenience</span>
             <span className="text-amber-300 font-semibold">Shops</span>
+            <span className="text-blue-400 font-semibold">SAPS Stations</span>
             <span className="text-red-400 font-semibold">Roadblocks / Incidents</span>
           </div>
 
@@ -333,7 +359,7 @@ export const FullscreenMapModal: React.FC<FullscreenMapModalProps> = ({
         {/* Footer Ranks Quick List */}
         <div className="mt-4 pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
           <div className="text-xs text-slate-400">
-            7 Taxi Ranks · {PETROL_STATIONS.length} Fuel Convenience Stores · {SHOPS.length} Shops
+            7 Taxi Ranks · {POLICE_STATIONS.length} SAPS Stations · {PETROL_STATIONS.length} Fuel Stores · {SHOPS.length} Shops
           </div>
           <button
             type="button"

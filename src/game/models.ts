@@ -489,6 +489,17 @@ function formatErrorMessage(err: unknown): string {
   return 'File missing or failed to load (404 / parse error)';
 }
 
+const glbLoadQueue: (() => void)[] = [];
+let activeGlbLoads = 0;
+const MAX_CONCURRENT_GLB_LOADS = 2;
+
+function pumpGlbLoadQueue() {
+  while (activeGlbLoads < MAX_CONCURRENT_GLB_LOADS && glbLoadQueue.length > 0) {
+    const startNext = glbLoadQueue.shift();
+    if (startNext) startNext();
+  }
+}
+
 function loadRawGlbOnce(path: string): Promise<THREE.Group | null> {
   if (!path || path.startsWith('procedural:')) {
     return Promise.resolve(null);
@@ -505,43 +516,51 @@ function loadRawGlbOnce(path: string): Promise<THREE.Group | null> {
   }
   updateGlbDiagnostic(path, { status: 'loading', url: safePath });
   const p = new Promise<THREE.Group | null>((resolve) => {
-    gltfLoader.load(
-      safePath,
-      (gltf) => {
-        const sceneRoot = gltf.scene;
-        let meshCount = 0;
-        sceneRoot.traverse((child) => {
-          if ((child as THREE.Mesh).isMesh) meshCount++;
-        });
-        const visBox = computeVisibleVehicleBounds(sceneRoot);
-        const sz = new THREE.Vector3();
-        visBox.getSize(sz);
-        rawGlbCache.set(safePath, sceneRoot);
-        const sizeM = `${sz.x.toFixed(1)}×${sz.y.toFixed(1)}×${sz.z.toFixed(1)}m`;
-        updateGlbDiagnostic(path, {
-          status: 'loaded',
-          url: safePath,
-          meshCount,
-          sizeM,
-          error: undefined,
-          fallbackUsed: undefined,
-        });
-        console.info(`[GLB OK] ${filenameFromPath(path)} -> ${safePath} (${meshCount} meshes, raw ${sizeM})`);
-        resolve(sceneRoot);
-      },
-      undefined,
-      (err) => {
-        const msg = formatErrorMessage(err);
-        failedGlbPaths.add(safePath);
-        updateGlbDiagnostic(path, {
-          status: 'error',
-          url: safePath,
-          error: msg,
-        });
-        console.warn(`[GLB ERROR] ${filenameFromPath(path)} -> ${safePath}: ${msg}`);
-        resolve(null);
-      }
-    );
+    const runLoad = () => {
+      activeGlbLoads++;
+      gltfLoader.load(
+        safePath,
+        (gltf) => {
+          const sceneRoot = gltf.scene;
+          let meshCount = 0;
+          sceneRoot.traverse((child) => {
+            if ((child as THREE.Mesh).isMesh) meshCount++;
+          });
+          const visBox = computeVisibleVehicleBounds(sceneRoot);
+          const sz = new THREE.Vector3();
+          visBox.getSize(sz);
+          rawGlbCache.set(safePath, sceneRoot);
+          const sizeM = `${sz.x.toFixed(1)}×${sz.y.toFixed(1)}×${sz.z.toFixed(1)}m`;
+          updateGlbDiagnostic(path, {
+            status: 'loaded',
+            url: safePath,
+            meshCount,
+            sizeM,
+            error: undefined,
+            fallbackUsed: undefined,
+          });
+          activeGlbLoads = Math.max(0, activeGlbLoads - 1);
+          window.setTimeout(pumpGlbLoadQueue, 16);
+          resolve(sceneRoot);
+        },
+        undefined,
+        (err) => {
+          const msg = formatErrorMessage(err);
+          failedGlbPaths.add(safePath);
+          updateGlbDiagnostic(path, {
+            status: 'error',
+            url: safePath,
+            error: msg,
+          });
+          console.warn(`[GLB ERROR] ${filenameFromPath(path)} -> ${safePath}: ${msg}`);
+          activeGlbLoads = Math.max(0, activeGlbLoads - 1);
+          window.setTimeout(pumpGlbLoadQueue, 16);
+          resolve(null);
+        }
+      );
+    };
+    glbLoadQueue.push(runLoad);
+    pumpGlbLoadQueue();
   });
   rawGlbPromises.set(safePath, p);
   return p;
@@ -688,7 +707,7 @@ export function resolveRosterEntryForUpload(
   return null;
 }
 
-// Preload & audit all vehicle roster GLBs so diagnostic badge & console immediately report loaded vs missing files
+// Preload vehicle roster GLBs calmly via the concurrency queue (avoids frame-1 stalls)
 let preloadedAllRoster = false;
 export function preloadAllRosterGlbs() {
   if (preloadedAllRoster) return;
@@ -698,25 +717,23 @@ export function preloadAllRosterGlbs() {
     QUANTUM_GLX_2020_GLB_PATH,
     EVEREST_SECURITY_GLB_PATH,
     AMBULANCE_GLB_PATH,
-    '/2018_ford_everestendeavour.glb',
-    '/ford_transit_l2h2.glb',
     ...TRAFFIC_GLB_MODELS.map((m) => m.path),
     ...EMERGENCY_GLB_MODELS.map((m) => m.path),
   ];
+  const uniquePaths: string[] = [];
   for (const p of allPaths) {
     if (!p || p.startsWith('procedural:')) continue;
     const key = filenameFromPath(p).toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
-    void loadRawGlbOnce(p);
+    uniquePaths.push(p);
   }
+  uniquePaths.forEach((p, idx) => {
+    window.setTimeout(() => {
+      void loadRawGlbOnce(p);
+    }, 600 + idx * 320);
+  });
 }
-
-void loadRawGlbOnce(QUANTUM_GLX_2020_GLB_PATH);
-void loadRawGlbOnce(EVEREST_SECURITY_GLB_PATH);
-void loadRawGlbOnce(AMBULANCE_GLB_PATH);
-void loadRawGlbOnce('/2018_ford_everestendeavour.glb');
-void loadRawGlbOnce('/ford_transit_l2h2.glb');
 
 const JUNK_PLANE_NAME_RE =
   /(?:^|[_\-.\s])(shadow[_\s]?plane|ground[_\s]?plane|ground|floor|backdrop|studio|stage|turntable|grid|skybox|skydome|camera|light|sun|env[_\s]?plane|catch|catcher)(?:$|[_\-.\d\s])/i;
@@ -804,15 +821,20 @@ export function forceVehicleVisibilityAndDoubleSide(root: THREE.Object3D): Set<T
     const mats = Array.isArray(c.mesh.material) ? c.mesh.material : c.mesh.material ? [c.mesh.material] : [];
     for (const mat of mats) {
       if (mat && 'side' in mat) {
-        mat.side = THREE.DoubleSide;
+        let changed = false;
+        if (mat.side !== THREE.DoubleSide) {
+          mat.side = THREE.DoubleSide;
+          changed = true;
+        }
         const physMat = mat as THREE.MeshPhysicalMaterial;
         if (typeof physMat.transmission === 'number' && physMat.transmission > 0.05) {
           physMat.transmission = 0;
           physMat.transparent = true;
           physMat.opacity = Math.min(physMat.opacity || 0.42, 0.42);
           physMat.depthWrite = false;
+          changed = true;
         }
-        mat.needsUpdate = true;
+        if (changed) mat.needsUpdate = true;
       }
     }
   }
@@ -1259,7 +1281,7 @@ function buildNormalizedVehicleFromRaw(
     if (!mesh.isMesh) return;
     if (!mesh.visible) return; // keep skipped ground/shadow planes hidden
     mesh.castShadow = opts.castShadow ?? opts.wheelDetail === 'hero';
-    mesh.receiveShadow = true;
+    mesh.receiveShadow = opts.wheelDetail === 'hero';
 
     const ensureDoubleSide = (mat: THREE.Material) => {
       if ('side' in mat) mat.side = THREE.DoubleSide;
@@ -1366,15 +1388,20 @@ export function setLightFlareIntensity(light: VehicleLightNode, active: boolean,
   if ((light as THREE.Sprite).isSprite) {
     const sp = light as THREE.Sprite;
     const mat = sp.material as THREE.SpriteMaterial;
+    const targetOpacity = active ? strongOpacity : idleOpacity;
+    if (Math.abs(mat.opacity - targetOpacity) < 0.01) return;
     const base = (sp.userData.baseScale as number) || 0.5;
-    mat.opacity = active ? strongOpacity : idleOpacity;
+    mat.opacity = targetOpacity;
     const s = active ? base * 1.12 : base * 0.55;
     sp.scale.set(s, s, 1);
   } else {
     const m = light as THREE.Mesh;
     const mat = m.material as THREE.MeshStandardMaterial;
     if (mat && 'emissiveIntensity' in mat) {
-      mat.emissiveIntensity = active ? strongOpacity * 2.4 : idleOpacity * 1.5;
+      const targetEm = active ? strongOpacity * 2.4 : idleOpacity * 1.5;
+      if (Math.abs(mat.emissiveIntensity - targetEm) > 0.02) {
+        mat.emissiveIntensity = targetEm;
+      }
     }
   }
 }
@@ -1443,17 +1470,23 @@ function getTireBumpTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+let cachedContactGeo: THREE.PlaneGeometry | null = null;
+let cachedContactMat: THREE.MeshBasicMaterial | null = null;
 function addContactShadow(parent: THREE.Group, width = 2.5, length = 5.2) {
-  const shadowPlane = new THREE.Mesh(
-    new THREE.PlaneGeometry(width, length),
-    new THREE.MeshBasicMaterial({
+  if (!cachedContactGeo) {
+    cachedContactGeo = new THREE.PlaneGeometry(1, 1);
+    cachedContactGeo.rotateX(-Math.PI / 2);
+  }
+  if (!cachedContactMat) {
+    cachedContactMat = new THREE.MeshBasicMaterial({
       map: getContactShadowTexture(),
       transparent: true,
       depthWrite: false,
       opacity: 0.65,
-    })
-  );
-  shadowPlane.rotation.x = -Math.PI / 2;
+    });
+  }
+  const shadowPlane = new THREE.Mesh(cachedContactGeo, cachedContactMat);
+  shadowPlane.scale.set(width, 1, length);
   shadowPlane.position.y = 0.025;
   parent.add(shadowPlane);
 }

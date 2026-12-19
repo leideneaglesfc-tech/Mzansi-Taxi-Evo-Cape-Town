@@ -39,7 +39,16 @@ export const SteeringControls: React.FC<SteeringControlsProps> = ({
     const angleRad = isCssRotated
       ? Math.atan2(clientY - cy, clientX - cx)
       : Math.atan2(clientX - cx, -(clientY - cy));
-    const norm = Math.max(-1, Math.min(1, angleRad / 1.18));
+    const deadzone = 0.06;
+    const maxLockRad = 1.42;
+    const absAngle = Math.abs(angleRad);
+    let norm = 0;
+    if (absAngle > deadzone) {
+      const linear = Math.min(1, (absAngle - deadzone) / (maxLockRad - deadzone));
+      // Smooth progressive curve: steady highway center feel, full lock at rim turn
+      const progressive = 0.42 * linear + 0.58 * linear * linear;
+      norm = Math.sign(angleRad) * progressive;
+    }
     controlInputRef.current.steer = norm;
     setTouchSteer(norm);
   };
@@ -124,7 +133,7 @@ export const SteeringControls: React.FC<SteeringControlsProps> = ({
     onToggleScheme();
   };
 
-  const activeDeg = (dragging ? -touchSteer : visualSteerAngle) * -85;
+  const activeDeg = (dragging ? -touchSteer : visualSteerAngle) * -95;
   const schemeLabel = scheme === 'wheel' ? 'Wheel' : scheme === 'arrows' ? 'Arrows' : 'Tilt';
 
   return (
@@ -138,16 +147,16 @@ export const SteeringControls: React.FC<SteeringControlsProps> = ({
         <button
           type="button"
           onClick={() => void handleToggleScheme()}
-          className={`bg-slate-900/92 border border-white/15 rounded-lg text-slate-200 active:bg-slate-700 hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1 ${
+          className={`evo-glass-btn rounded-lg text-white active:scale-95 transition-transform whitespace-nowrap shrink-0 flex items-center gap-1 ${
             isCompact
               ? 'min-h-[26px] px-2 py-0.5 text-[10px] font-medium'
               : 'min-h-[36px] sm:min-h-[32px] px-2.5 py-1 text-xs font-medium'
           }`}
         >
           {scheme === 'tilt' ? (
-            <Smartphone className={`${isCompact ? 'w-3 h-3' : 'w-3.5 h-3.5'} text-sky-400`} />
+            <Smartphone className={`${isCompact ? 'w-3 h-3' : 'w-3.5 h-3.5'} text-white`} />
           ) : (
-            <Disc className={`${isCompact ? 'w-3 h-3' : 'w-3.5 h-3.5'} text-amber-400`} />
+            <Disc className={`${isCompact ? 'w-3 h-3' : 'w-3.5 h-3.5'} text-white`} />
           )}
           {isCompact ? schemeLabel : `Steer: ${schemeLabel}`}
         </button>
@@ -155,7 +164,7 @@ export const SteeringControls: React.FC<SteeringControlsProps> = ({
           <button
             type="button"
             onClick={() => setTiltZero(null)}
-            className={`font-semibold bg-sky-500/20 border border-sky-400/40 rounded-lg text-sky-200 active:bg-sky-500/40 whitespace-nowrap ${
+            className={`evo-glass-btn font-semibold rounded-lg text-white active:scale-95 whitespace-nowrap ${
               isCompact ? 'min-h-[26px] px-1.5 py-0.5 text-[10px]' : 'min-h-[36px] sm:min-h-[32px] px-2.5 py-1 text-[11px]'
             }`}
           >
@@ -181,38 +190,111 @@ export const SteeringControls: React.FC<SteeringControlsProps> = ({
           onPointerUp={(e) => resetWheel(e.pointerId)}
           onPointerCancel={(e) => resetWheel(e.pointerId)}
           onLostPointerCapture={(e) => resetWheel(e.pointerId)}
-          className={`rounded-full bg-slate-950/85 border-2 flex items-center justify-center cursor-grab active:cursor-grabbing relative shadow-xl touch-none select-none transition-colors ${
-            isCompact ? 'w-[84px] h-[84px]' : 'w-36 h-36 sm:w-40 sm:h-40'
-          } ${dragging ? 'border-amber-400/80' : 'border-slate-700'}`}
+          className={`rounded-full flex items-center justify-center cursor-grab active:cursor-grabbing relative touch-none select-none transition-transform p-1 ${
+            isCompact ? 'w-[122px] h-[122px]' : 'w-48 h-48 sm:w-56 sm:h-56'
+          } ${dragging ? 'scale-[1.03]' : ''}`}
           title="Drag steering wheel or use A/D or Arrow keys"
         >
-          <div
+          <svg
+            viewBox="0 0 200 200"
             style={{ transform: `rotate(${activeDeg}deg)` }}
-            className={`rounded-full border-slate-800 relative flex items-center justify-center pointer-events-none ${
-              isCompact ? 'w-[70px] h-[70px] border-[7px]' : 'w-30 h-30 sm:w-34 sm:h-34 border-[11px]'
-            }`}
+            className="w-full h-full pointer-events-none drop-shadow-[0_4px_14px_rgba(0,0,0,0.45)]"
           >
-            {/* Top Center Marker */}
-            <div
-              className={`absolute left-1/2 -translate-x-1/2 bg-amber-400 rounded-xs ${
-                isCompact ? '-top-2 w-2.5 h-2' : '-top-2.5 w-3.5 h-3'
-              }`}
+            <defs>
+              <linearGradient id="evoWheelGlass" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stopColor="rgba(255,255,255,0.34)" />
+                <stop offset="50%" stopColor="rgba(203,213,225,0.18)" />
+                <stop offset="100%" stopColor="rgba(71,85,105,0.28)" />
+              </linearGradient>
+              <linearGradient id="evoWheelSpoke" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stopColor="rgba(255,255,255,0.28)" />
+                <stop offset="100%" stopColor="rgba(100,116,139,0.22)" />
+              </linearGradient>
+            </defs>
+            {/* Outer subtle glow ring */}
+            <circle
+              cx="100"
+              cy="100"
+              r="94"
+              fill="rgba(15,23,42,0.12)"
+              stroke={dragging ? 'rgba(255,255,255,0.85)' : 'rgba(255,255,255,0.42)'}
+              strokeWidth="2"
             />
-            {/* Spokes */}
-            <div className={`w-full bg-slate-700 absolute top-1/2 -translate-y-1/2 ${isCompact ? 'h-2' : 'h-3'}`} />
-            <div className={`h-1/2 bg-slate-700 absolute bottom-0 left-1/2 -translate-x-1/2 ${isCompact ? 'w-2.5' : 'w-3.5'}`} />
-            {/* Horn Hub */}
-            <div
-              className={`rounded-full bg-slate-900 border border-amber-500/60 z-10 flex items-center justify-center font-display font-bold text-amber-400 ${
-                isCompact ? 'w-7 h-7 text-[8px]' : 'w-11 h-11 text-[10px]'
-              }`}
-            >
-              TAXI
-            </div>
-          </div>
+            {/* Sculpted translucent 3-spoke rim body */}
+            <circle
+              cx="100"
+              cy="100"
+              r="80"
+              fill="none"
+              stroke="url(#evoWheelGlass)"
+              strokeWidth="22"
+            />
+            {/* Crisp outer & inner silver-white rim highlights */}
+            <circle
+              cx="100"
+              cy="100"
+              r="90"
+              fill="none"
+              stroke="rgba(255,255,255,0.52)"
+              strokeWidth="1.5"
+            />
+            <circle
+              cx="100"
+              cy="100"
+              r="69"
+              fill="none"
+              stroke="rgba(255,255,255,0.38)"
+              strokeWidth="1.5"
+            />
+            {/* Top center alignment notch */}
+            <rect
+              x="95"
+              y="10"
+              width="10"
+              height="19"
+              rx="3"
+              fill={dragging ? 'rgba(255,255,255,0.88)' : 'rgba(255,255,255,0.62)'}
+            />
+            {/* Left, Right & Bottom Sculpted Spokes */}
+            <path
+              d="M 28 88 Q 56 84 78 92 L 78 112 Q 54 114 28 106 Z"
+              fill="url(#evoWheelSpoke)"
+              stroke="rgba(255,255,255,0.38)"
+              strokeWidth="1.4"
+            />
+            <path
+              d="M 172 88 Q 144 84 122 92 L 122 112 Q 146 114 172 106 Z"
+              fill="url(#evoWheelSpoke)"
+              stroke="rgba(255,255,255,0.38)"
+              strokeWidth="1.4"
+            />
+            <path
+              d="M 88 122 L 112 122 L 109 172 L 91 172 Z"
+              fill="url(#evoWheelSpoke)"
+              stroke="rgba(255,255,255,0.38)"
+              strokeWidth="1.4"
+            />
+            {/* Translucent Center Horn Hub */}
+            <circle
+              cx="100"
+              cy="102"
+              r="26"
+              fill="url(#evoWheelGlass)"
+              stroke="rgba(255,255,255,0.58)"
+              strokeWidth="2"
+            />
+            <circle
+              cx="100"
+              cy="102"
+              r="18"
+              fill="rgba(255,255,255,0.08)"
+              stroke="rgba(255,255,255,0.28)"
+              strokeWidth="1.2"
+            />
+          </svg>
         </div>
       ) : scheme === 'arrows' ? (
-        <div className={`flex items-center touch-none ${isCompact ? 'gap-1.5' : 'gap-2.5'}`}>
+        <div className={`flex items-center touch-none ${isCompact ? 'gap-2' : 'gap-3'}`}>
           <button
             type="button"
             onPointerDown={(e) => {
@@ -226,16 +308,16 @@ export const SteeringControls: React.FC<SteeringControlsProps> = ({
             onPointerUp={(e) => releaseArrow(e.pointerId)}
             onPointerCancel={(e) => releaseArrow(e.pointerId)}
             onLostPointerCapture={(e) => releaseArrow(e.pointerId)}
-            className={`rounded-2xl border flex items-center justify-center shadow-lg touch-none transition-transform ${
-              isCompact ? 'w-12 h-12' : 'w-[68px] h-[68px] sm:w-20 sm:h-20'
+            className={`rounded-full flex items-center justify-center touch-none transition-transform ${
+              isCompact ? 'w-[62px] h-[62px]' : 'w-[84px] h-[84px] sm:w-24 sm:h-24'
             } ${
               arrowDir === -1
-                ? 'bg-amber-500 border-amber-300 text-slate-950 scale-95'
-                : 'bg-slate-900/92 border-white/20 text-white'
+                ? 'evo-glass-pedal--active scale-95 text-white'
+                : 'evo-glass-btn text-white/95'
             }`}
             aria-label="Steer Left"
           >
-            <ArrowLeft className={isCompact ? 'w-5 h-5' : 'w-8 h-8'} />
+            <ArrowLeft className={isCompact ? 'w-7 h-7' : 'w-10 h-10'} />
           </button>
           <button
             type="button"
@@ -250,39 +332,39 @@ export const SteeringControls: React.FC<SteeringControlsProps> = ({
             onPointerUp={(e) => releaseArrow(e.pointerId)}
             onPointerCancel={(e) => releaseArrow(e.pointerId)}
             onLostPointerCapture={(e) => releaseArrow(e.pointerId)}
-            className={`rounded-2xl border flex items-center justify-center shadow-lg touch-none transition-transform ${
-              isCompact ? 'w-12 h-12' : 'w-[68px] h-[68px] sm:w-20 sm:h-20'
+            className={`rounded-full flex items-center justify-center touch-none transition-transform ${
+              isCompact ? 'w-[62px] h-[62px]' : 'w-[84px] h-[84px] sm:w-24 sm:h-24'
             } ${
               arrowDir === 1
-                ? 'bg-amber-500 border-amber-300 text-slate-950 scale-95'
-                : 'bg-slate-900/92 border-white/20 text-white'
+                ? 'evo-glass-pedal--active scale-95 text-white'
+                : 'evo-glass-btn text-white/95'
             }`}
             aria-label="Steer Right"
           >
-            <ArrowRight className={isCompact ? 'w-5 h-5' : 'w-8 h-8'} />
+            <ArrowRight className={isCompact ? 'w-7 h-7' : 'w-10 h-10'} />
           </button>
         </div>
       ) : (
         <div
-          className={`bg-slate-950/88 border border-sky-400/35 rounded-xl shadow-xl ${
-            isCompact ? 'px-2.5 py-1.5 w-32' : 'px-3.5 py-3 w-40 rounded-2xl'
+          className={`evo-glass-panel rounded-xl ${
+            isCompact ? 'px-2.5 py-1.5 w-32' : 'px-3.5 py-3 w-44 rounded-2xl'
           }`}
         >
-          <div className="flex items-center justify-between text-[10px] text-slate-300 mb-1">
+          <div className="flex items-center justify-between text-[10px] text-white/85 mb-1">
             <span>Tilt</span>
-            <span className="font-mono-tabular text-sky-300">
+            <span className="font-mono-tabular text-white font-semibold">
               {tiltZero === null ? 'Ready' : `${Math.round(tiltIndicator * 100)}%`}
             </span>
           </div>
-          <div className="relative h-2.5 bg-slate-800 rounded-full overflow-hidden">
-            <div className="absolute left-1/2 top-0 bottom-0 w-0.5 bg-white/30 -translate-x-1/2" />
+          <div className="relative h-2.5 bg-black/35 border border-white/25 rounded-full overflow-hidden">
+            <div className="absolute left-1/2 top-0 bottom-0 w-0.5 bg-white/40 -translate-x-1/2" />
             <div
-              className="absolute top-0.5 bottom-0.5 w-3.5 rounded-full bg-amber-400 transition-transform duration-75"
+              className="absolute top-0.5 bottom-0.5 w-3.5 rounded-full bg-white shadow transition-transform duration-75"
               style={{ left: `calc(50% + ${tiltIndicator * 42}% - 7px)` }}
             />
           </div>
           {!isCompact && (
-            <p className="mt-1.5 text-[10px] text-slate-400 leading-tight">
+            <p className="mt-1.5 text-[10px] text-white/75 leading-tight">
               Lean device left/right to steer
             </p>
           )}

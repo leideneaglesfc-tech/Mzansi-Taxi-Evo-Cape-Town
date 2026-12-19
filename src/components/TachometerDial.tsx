@@ -34,19 +34,22 @@ export const TachometerDial: React.FC<TachometerDialProps> = ({
   const filledArc = arcSpan * ratio;
 
   return (
-    <div className="bg-slate-950/90 border border-white/15 rounded-2xl p-2.5 pointer-events-auto shadow-2xl flex items-center gap-2.5">
+    <div className="evo-glass-panel rounded-2xl p-2.5 pointer-events-auto flex items-center gap-2.5">
       {/* Left compact Engine Start/Stop + Sport Mode + Drift Slip controls */}
       <div className="flex flex-col gap-1.5">
         <button
           type="button"
           onClick={onToggleEngine}
           title="Engine Start / Stop (I)"
-          className={`px-2.5 py-1.5 rounded-lg border text-[10px] font-display font-bold flex items-center gap-1 whitespace-nowrap shrink-0 ${
-            engineOn
-              ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
-              : 'bg-red-950/70 border-red-400/40 text-red-300'
+          className={`evo-glass-btn px-2.5 py-1.5 rounded-full text-[10px] font-display font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+            engineOn ? 'border-emerald-300/80 text-white' : 'border-red-300/75 text-white/90'
           }`}
         >
+          <span
+            className={`w-2 h-2 rounded-full ${
+              engineOn ? 'bg-emerald-400 shadow-[0_0_6px_#34d399]' : 'bg-red-500 shadow-[0_0_6px_#ef4444]'
+            }`}
+          />
           <Power className="w-3 h-3" />
           {engineOn ? 'ENGINE ON' : 'START'}
         </button>
@@ -55,19 +58,22 @@ export const TachometerDial: React.FC<TachometerDialProps> = ({
           type="button"
           onClick={onToggleSport}
           title="Sport Physics Mode (M)"
-          className={`px-2.5 py-1.5 rounded-lg border text-[10px] font-display font-bold flex items-center gap-1 whitespace-nowrap shrink-0 ${
-            sportMode
-              ? 'bg-red-500/25 border-red-400/70 text-red-200'
-              : 'bg-slate-900 border-white/10 text-slate-300'
+          className={`evo-glass-btn px-2.5 py-1.5 rounded-full text-[10px] font-display font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+            sportMode ? 'border-emerald-300/80 text-white' : 'text-white/90'
           }`}
         >
-          <Flame className={`w-3 h-3 ${sportMode ? 'text-red-400' : 'text-slate-400'}`} />
+          <span
+            className={`w-2 h-2 rounded-full ${
+              sportMode ? 'bg-emerald-400 shadow-[0_0_6px_#34d399]' : 'bg-red-500 shadow-[0_0_6px_#ef4444]'
+            }`}
+          />
+          <Flame className={`w-3 h-3 ${sportMode ? 'text-emerald-300' : 'text-white/80'}`} />
           SPORT
         </button>
 
-        <div className="px-2 py-0.5 rounded bg-slate-900 border border-white/10 text-[10px] font-mono-tabular text-slate-300 flex items-center justify-between gap-2">
+        <div className="px-2 py-0.5 rounded-full bg-black/30 border border-white/30 text-[10px] font-mono-tabular text-white/90 flex items-center justify-between gap-2">
           <span>SLIP</span>
-          <span className={slipAngleDeg > 14 ? 'text-amber-400 font-bold' : 'text-slate-400'}>
+          <span className={slipAngleDeg > 14 ? 'text-amber-300 font-bold' : 'text-white/75'}>
             {slipAngleDeg}°
           </span>
         </div>

@@ -33,6 +33,7 @@ import {
   INTERSECTION_CURVE_RADIUS,
   PARKING_LOTS,
   PETROL_STATIONS,
+  POLICE_STATIONS,
   POTHOLES,
   ROADBLOCKS,
   ROAD_WIDTH,
@@ -167,6 +168,7 @@ interface TaxiCanvasProps {
   }) => void;
   homeMenuOpen?: boolean;
   onGameOver?: (state: GameOverState | null) => void;
+  aiming?: boolean;
 }
 
 interface TrafficAgent {
@@ -347,6 +349,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
   onMinimapUpdate,
   homeMenuOpen = false,
   onGameOver,
+  aiming = false,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const persistedPhysRef = useRef<{
@@ -381,6 +384,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
     onMinimapUpdate,
     homeMenuOpen,
     onGameOver,
+    aiming,
   });
   propsRef.current = {
     cameraMode,
@@ -402,6 +406,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
     onMinimapUpdate,
     homeMenuOpen,
     onGameOver,
+    aiming,
   };
 
   const sceneRefs = useRef<{
@@ -452,6 +457,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.shadowMap.enabled = quality.shadowsEnabled;
     renderer.shadowMap.type = quality.shadowType;
+    renderer.domElement.style.touchAction = 'none';
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
@@ -593,11 +599,15 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
     jobBeaconGroup.visible = false;
     scene.add(jobBeaconGroup);
 
-    // Audit & preload every vehicle roster .glb immediately so diagnostics report loaded vs missing files
-    preloadAllRosterGlbs();
+    // Defer heavy GLB roster preloading so first frame & low-end devices never stall
+    const preloadTimerId = !quality.skipTrafficHeavyGlb
+      ? window.setTimeout(() => {
+          if (!disposed) preloadAllRosterGlbs();
+        }, 2600)
+      : 0;
 
     const parkedVehicles: ParkedVehicleEntry[] = [];
-    // Showcase one of each SAPS/Emergency and Traffic .glb near the CBD starting rank (open lane at x = -450)
+    // Showcase key SAPS/Emergency and Traffic .glb vehicles near the CBD starting rank (open lane at x = -450)
     const starterFleet: {
       kind: DrivableVehicleKind;
       rosterId: string;
@@ -609,23 +619,14 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       // Hero front pair (z = -425): right in front of the player spawn (-450, -435) flanking the open lane!
       { kind: 'saps', rosterId: 'saps-gti-mk7', colorHex: '#f8fafc', x: -455.2, z: -425, heading: Math.PI - 0.35 },
       { kind: 'metro', rosterId: 'metro-gti-mk7', colorHex: '#f8fafc', x: -444.8, z: -425, heading: Math.PI + 0.35 },
-      // Middle row (z = -414): Traffic vehicles
-      { kind: 'sedan', rosterId: 'corolla-e180-2014', colorHex: '#f1f5f9', x: -475, z: -414, heading: Math.PI },
-      { kind: 'bakkie', rosterId: 'fortuner-2015', colorHex: '#475569', x: -466.5, z: -414, heading: Math.PI },
-      { kind: 'bakkie', rosterId: 'ford-ranger-2023', colorHex: '#b91c1c', x: -458, z: -414, heading: Math.PI },
-      { kind: 'taxi', rosterId: 'toyota-hiace-glx-2020', colorHex: '#f8fafc', x: -441, z: -414, heading: Math.PI },
-      { kind: 'bakkie', rosterId: 'ford-everest-2018', colorHex: '#334155', x: -432.5, z: -414, heading: Math.PI },
-      { kind: 'taxi', rosterId: 'ford-transit-l2h2', colorHex: '#fef08a', x: -424, z: -414, heading: Math.PI },
-      // Back row (z = -402): Remaining SAPS, Metro Police, EMS & Security vehicles
-      { kind: 'saps', rosterId: 'saps-gti-4', colorHex: '#f8fafc', x: -482, z: -402, heading: Math.PI },
-      { kind: 'metro', rosterId: 'saps-gti-5', colorHex: '#f8fafc', x: -474.5, z: -402, heading: Math.PI },
-      { kind: 'saps', rosterId: 'saps-hilux-3', colorHex: '#f8fafc', x: -467, z: -402, heading: Math.PI },
-      { kind: 'saps', rosterId: 'saps-navara-2021', colorHex: '#f8fafc', x: -459.5, z: -402, heading: Math.PI },
-      { kind: 'saps', rosterId: 'saps-corolla-e180', colorHex: '#f8fafc', x: -440.5, z: -402, heading: Math.PI },
-      { kind: 'metro', rosterId: 'metro-navara-2021', colorHex: '#f8fafc', x: -433, z: -402, heading: Math.PI },
-      { kind: 'ambulance', rosterId: 'wc-ems-ambulance', colorHex: '#f8fafc', x: -425.5, z: -402, heading: Math.PI },
-      { kind: 'security', rosterId: 'srg-security-everest', colorHex: '#f97316', x: -418, z: -402, heading: Math.PI },
-      { kind: 'metro', rosterId: 'metro-hilux-prisoner', colorHex: '#e2e8f0', x: -410.5, z: -402, heading: Math.PI },
+      // Middle row (z = -414): Core Cape Town traffic & taxi fleet
+      { kind: 'sedan', rosterId: 'corolla-e180-2014', colorHex: '#f1f5f9', x: -468, z: -414, heading: Math.PI },
+      { kind: 'bakkie', rosterId: 'fortuner-2015', colorHex: '#475569', x: -459, z: -414, heading: Math.PI },
+      { kind: 'bakkie', rosterId: 'ford-ranger-2023', colorHex: '#b91c1c', x: -441, z: -414, heading: Math.PI },
+      { kind: 'taxi', rosterId: 'toyota-hiace-glx-2020', colorHex: '#f8fafc', x: -432, z: -414, heading: Math.PI },
+      // Back row (z = -402): EMS & Private Security (additional SAPS/Metro patrol bays are at every district Police Station)
+      { kind: 'ambulance', rosterId: 'wc-ems-ambulance', colorHex: '#f8fafc', x: -456, z: -402, heading: Math.PI },
+      { kind: 'security', rosterId: 'srg-security-everest', colorHex: '#f97316', x: -444, z: -402, heading: Math.PI },
     ];
     const allRosterEntries = [...TRAFFIC_GLB_MODELS, ...EMERGENCY_GLB_MODELS];
     starterFleet.forEach((sf, sIdx) => {
@@ -991,6 +992,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       honkingTimer: 0,
       potholeCooldown: 0,
       checkpointCooldown: 0,
+      stationServiceCooldown: 0,
       lastBroadcast: 0,
       lastHudEmit: 0,
       lastMinimapEmit: 0,
@@ -1422,6 +1424,11 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       camOrbit.dragging = true;
       camOrbit.lastX = e.clientX;
       camOrbit.lastY = e.clientY;
+      try {
+        renderer.domElement.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore if pointer capture is unsupported
+      }
     };
     const onCanvasPointerMove = (e: PointerEvent) => {
       if (!camOrbit.dragging || e.pointerId !== camOrbit.pointerId) return;
@@ -1429,13 +1436,28 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       const dy = e.clientY - camOrbit.lastY;
       camOrbit.lastX = e.clientX;
       camOrbit.lastY = e.clientY;
-      camOrbit.yaw -= dx * 0.008;
-      camOrbit.pitch = THREE.MathUtils.clamp(camOrbit.pitch + dy * 0.005, -0.05, 0.72);
+      const isCssRotated = window.innerHeight > window.innerWidth;
+      const visDx = isCssRotated ? dy : dx;
+      const visDy = isCssRotated ? -dx : dy;
+      if (phys.onFoot) {
+        phys.heading -= visDx * 0.0085;
+        camOrbit.yaw = 0;
+      } else {
+        camOrbit.yaw -= visDx * 0.008;
+      }
+      camOrbit.pitch = THREE.MathUtils.clamp(camOrbit.pitch + visDy * 0.005, -0.05, 0.72);
     };
     const onCanvasPointerUp = (e: PointerEvent) => {
       if (e.pointerId === camOrbit.pointerId) {
         camOrbit.dragging = false;
         camOrbit.pointerId = null;
+        try {
+          if (renderer.domElement.hasPointerCapture?.(e.pointerId)) {
+            renderer.domElement.releasePointerCapture(e.pointerId);
+          }
+        } catch {
+          // Ignore release failures
+        }
       }
     };
     const onCanvasDblClick = () => {
@@ -2406,6 +2428,8 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       frameId = window.setTimeout(poll, 5);
     }
 
+    let lastTrafficLightUpdate = -1;
+
     function tick() {
       if (disposed) return;
       const dt = Math.min(clock.getDelta(), 0.05);
@@ -2676,7 +2700,12 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       const targetSteer = isControlsLocked ? 0 : Math.abs(kbSteer) > 0.01 ? kbSteer : -hudCtrl.steer;
       const handbrake = isControlsLocked ? true : hudCtrl.handbrake || kbHandbrake;
 
-      phys.steerAngle = THREE.MathUtils.damp(phys.steerAngle, targetSteer, 8.5, dt);
+      phys.steerAngle = THREE.MathUtils.damp(
+        phys.steerAngle,
+        targetSteer,
+        Math.abs(targetSteer) < 0.05 ? 13.5 : 10.5,
+        dt
+      );
 
       // 2. Rigid-Body Physics OR On-Foot Walking Movement
       const sportMult = isSport ? 1.24 : 1.0;
@@ -2842,33 +2871,37 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
             }
           }
           if (handbrake) {
-            vForward *= Math.exp(-(3.4 - weatherState.wetness * 1.1) * dt);
+            const hbRate = Math.abs(phys.steerAngle) > 0.25 ? 3.2 : 5.2;
+            vForward *= Math.exp(-(hbRate - weatherState.wetness * 0.9) * dt);
+            if (Math.abs(vForward) < 0.45 && throttle < 0.1) vForward = 0;
           }
           vForward *= Math.exp(-rollingDrag * dt);
           vForward = THREE.MathUtils.clamp(vForward, -12, maxSpeedMs);
 
-          // Lateral tire grip (allows smooth drift slip in wet / sport / handbrake / off-road gravel)
-          const baseLatGrip = onRoad ? 8.2 : 4.4;
+          // Lateral tire grip (planted road handling + controlled drift in wet / sport / handbrake)
+          const baseLatGrip = onRoad ? 9.6 : 4.9;
           const wetLatFactor = 1 - weatherState.wetness * 0.42 - hydroplane;
           const sportSlipFactor = isSport && throttle > 0.6 ? 0.76 : 1.0;
-          const lateralGrip = handbrake ? 1.55 : baseLatGrip * wetLatFactor * sportSlipFactor;
+          const lateralGrip = handbrake ? 1.85 : baseLatGrip * wetLatFactor * sportSlipFactor;
           vLateral *= Math.exp(-lateralGrip * dt);
         }
 
-        // Yaw inertia & weight-transferred steering torque
-        const speedFactor = Math.min(1, Math.abs(vForward) / 5.5);
+        // Yaw inertia & speed-sensitive steering response
+        const speedFactor = Math.min(1, Math.abs(vForward) / 5.0);
         const dirSign = vForward >= -0.25 ? 1 : -1;
         const wetGripMult = 1 - weatherState.wetness * 0.14 - hydroplane * 0.5;
-        const turnBite = THREE.MathUtils.lerp(0.86, 1.18, (frontLoad - 0.72) / 0.56);
+        const turnBite = THREE.MathUtils.lerp(0.88, 1.18, (frontLoad - 0.72) / 0.56);
+        const highSpeedSteerScale = THREE.MathUtils.lerp(1.06, 0.58, THREE.MathUtils.clamp((speedKmh - 26) / 112, 0, 1));
         const targetYawRate =
           phys.steerAngle *
-          (handbrake ? 2.85 : isSport ? 2.25 : 1.95) *
+          (handbrake ? 2.95 : isSport ? 2.3 : 2.0) *
+          highSpeedSteerScale *
           vProfile.handling *
           wetGripMult *
           turnBite *
           speedFactor *
           dirSign;
-        phys.yawRate = THREE.MathUtils.damp(phys.yawRate, isGrounded ? targetYawRate : phys.yawRate * 0.98, 9.5, dt);
+        phys.yawRate = THREE.MathUtils.damp(phys.yawRate, isGrounded ? targetYawRate : phys.yawRate * 0.98, 11.2, dt);
         phys.heading += phys.yawRate * dt;
 
         // Reconstruct world-space velocity
@@ -3372,14 +3405,17 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         }
       }
 
-      // 4. Update Traffic Lights
-      for (const tl of worldRefs.trafficLightMeshes) {
-        const cycle = (elapsed + tl.phaseOffset) % 20;
-        const isGreen = cycle < 9;
-        const isAmber = cycle >= 9 && cycle < 11.5;
-        (tl.green.material as THREE.MeshStandardMaterial).emissiveIntensity = isGreen ? 1.6 : 0.08;
-        (tl.amber.material as THREE.MeshStandardMaterial).emissiveIntensity = isAmber ? 1.6 : 0.08;
-        (tl.red.material as THREE.MeshStandardMaterial).emissiveIntensity = !isGreen && !isAmber ? 1.6 : 0.08;
+      // 4. Update Traffic Lights (throttled ~3 Hz to cut per-frame material mutations)
+      if (elapsed - lastTrafficLightUpdate > 0.35) {
+        lastTrafficLightUpdate = elapsed;
+        for (const tl of worldRefs.trafficLightMeshes) {
+          const cycle = (elapsed + tl.phaseOffset) % 20;
+          const isGreen = cycle < 9;
+          const isAmber = cycle >= 9 && cycle < 11.5;
+          (tl.green.material as THREE.MeshStandardMaterial).emissiveIntensity = isGreen ? 1.6 : 0.08;
+          (tl.amber.material as THREE.MeshStandardMaterial).emissiveIntensity = isAmber ? 1.6 : 0.08;
+          (tl.red.material as THREE.MeshStandardMaterial).emissiveIntensity = !isGreen && !isAmber ? 1.6 : 0.08;
+        }
       }
 
       // 5. Update AI Traffic (Peak Hour Queues, Red Lights, Road Rage, Emergency Sirens, Suspect Pursuit)
@@ -3537,7 +3573,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           phys.jobTargetName = getDistrictName(phys.jobTargetX, phys.jobTargetZ);
         }
 
-        if (inDrawDist) {
+        if (inDrawDist && distPlayer < 95) {
           const aiSteer = swerve !== 0 ? Math.cos(elapsed * 8) * 0.22 : 0;
           agent.frontWheelPivots.forEach((p) => {
             p.rotation.y = aiSteer;
@@ -4157,14 +4193,47 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         jobCargoBox.rotation.y = elapsed * 1.1;
       }
 
-      // Rank Beacon Pulse
+      // Rank Beacon Pulse (near player only)
       worldRefs.rankBeaconRings.forEach((ring, i) => {
-        const s = 1 + Math.sin(elapsed * 2.5 + i) * 0.08;
-        ring.scale.set(s, s, 1);
+        if (Math.hypot(ring.position.x - phys.x, ring.position.z - phys.z) < 180) {
+          const s = 1 + Math.sin(elapsed * 2.5 + i) * 0.08;
+          ring.scale.set(s, s, 1);
+        }
       });
 
-      // 7. Petrol Station Detection
+      // 7. Petrol Station Detection & SAPS District Police Station Service
       const atFuel = !phys.onFoot && PETROL_STATIONS.some((st) => Math.hypot(phys.x - st.x, phys.z - (st.z - 9.5)) < 11);
+      phys.stationServiceCooldown = Math.max(0, phys.stationServiceCooldown - dt);
+      if (phys.stationServiceCooldown <= 0 && totalSpeed < 10) {
+        const nearStation = POLICE_STATIONS.find(
+          (ps) => Math.hypot(phys.x - ps.x, phys.z - ps.z) < 18
+        );
+        if (nearStation) {
+          const isDutyUnit =
+            phys.role === 'saps' ||
+            phys.role === 'metro' ||
+            phys.vehicleKind === 'saps' ||
+            phys.vehicleKind === 'metro' ||
+            phys.vehicleKind === 'security';
+          if (isDutyUnit) {
+            const needsSupply = phys.ammo < phys.maxAmmo || phys.health < 99 || phys.fuel < 92;
+            if (needsSupply) {
+              phys.stationServiceCooldown = 25;
+              phys.ammo = phys.maxAmmo;
+              phys.reloading = false;
+              phys.health = 100;
+              phys.collisionStrikes = 0;
+              phys.fuel = Math.max(phys.fuel, 95);
+              audioEngine.playReload();
+              propsRef.current.onVoiceToast(
+                `${nearStation.name} Quartermaster`,
+                'Patrol unit refueled, repaired & armoury magazine topped up. Stay sharp out there!',
+                'police'
+              );
+            }
+          }
+        }
+      }
 
       // 8. Police Roadblock Checkpoint Detection (exempt when on foot or driving Emergency / Police / Security vehicles)
       phys.checkpointCooldown = Math.max(0, phys.checkpointCooldown - dt);
@@ -4274,15 +4343,23 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         camera.lookAt(focalX, 2.2, focalZ);
       } else if (phys.onFoot && camMode !== 'overhead') {
         const orbitAngle = phys.heading + camOrbit.yaw;
-        const distBack = 4.6;
-        const camH = 2.05 + camOrbit.pitch * 3.8;
+        const isAimingOnFoot = Boolean(propsRef.current.aiming || phys.weaponDrawn);
+        const distBack = isAimingOnFoot ? 2.95 : 4.5;
+        const camH = (isAimingOnFoot ? 1.72 : 2.05) + camOrbit.pitch * 3.4;
+        const shoulderRightX = isAimingOnFoot ? -Math.cos(orbitAngle) * 0.52 : 0;
+        const shoulderRightZ = isAimingOnFoot ? Math.sin(orbitAngle) * 0.52 : 0;
         _camTargetPos.set(
-          phys.x - Math.sin(orbitAngle) * distBack,
+          phys.x - Math.sin(orbitAngle) * distBack + shoulderRightX,
           camH,
-          phys.z - Math.cos(orbitAngle) * distBack
+          phys.z - Math.cos(orbitAngle) * distBack + shoulderRightZ
         );
-        _camTargetLook.set(phys.x + _forwardVec.x * 1.4, 1.25, phys.z + _forwardVec.z * 1.4);
-        camera.position.lerp(_camTargetPos, 1 - Math.exp(-10 * dt));
+        const lookRange = isAimingOnFoot ? 10 : 3.2;
+        _camTargetLook.set(
+          phys.x + Math.sin(orbitAngle) * lookRange + shoulderRightX * 0.5,
+          (isAimingOnFoot ? 1.42 : 1.3) - (camOrbit.pitch - 0.12) * 3.2,
+          phys.z + Math.cos(orbitAngle) * lookRange + shoulderRightZ * 0.5
+        );
+        camera.position.lerp(_camTargetPos, 1 - Math.exp(-12 * dt));
         camera.lookAt(_camTargetLook);
       } else if (camMode === 'chase') {
         const orbitAngle = phys.heading + camOrbit.yaw;
@@ -4598,6 +4675,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       };
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
+      if (preloadTimerId) clearTimeout(preloadTimerId);
       window.removeEventListener('resize', handleResize);
       resizeObserver?.disconnect();
       window.removeEventListener('keydown', onKeyDown);
@@ -4632,5 +4710,5 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
     };
   }, [actionsRef, controlInputRef, remotePlayersRef, graphicsQuality]);
 
-  return <div ref={mountRef} className="w-full h-full relative" />;
+  return <div ref={mountRef} className="w-full h-full relative touch-none select-none" />;
 };

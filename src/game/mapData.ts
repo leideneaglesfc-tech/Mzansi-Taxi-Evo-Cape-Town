@@ -477,6 +477,109 @@ export const SHOPS: ShopLocation[] = [
   },
 ];
 
+export interface PoliceStationLocation {
+  id: string;
+  name: string;
+  area: string;
+  x: number;
+  z: number;
+  rotationY: number; // +Z in local group faces toward road
+  roadX: number;
+  roadZ: number;
+  patrolRosterId: string;
+}
+
+export const POLICE_STATIONS: PoliceStationLocation[] = [
+  {
+    id: 'saps-cbd',
+    name: 'SAPS Cape Town Central',
+    area: 'Cape Town CBD',
+    x: -450,
+    z: -322,
+    rotationY: 0,
+    roadX: -450,
+    roadZ: -300,
+    patrolRosterId: 'saps-gti-4',
+  },
+  {
+    id: 'saps-woodstock',
+    name: 'SAPS Woodstock',
+    area: 'Woodstock / Salt River',
+    x: -230,
+    z: -278,
+    rotationY: Math.PI,
+    roadX: -230,
+    roadZ: -300,
+    patrolRosterId: 'metro-gti-mk7',
+  },
+  {
+    id: 'saps-parow',
+    name: 'SAPS Parow',
+    area: 'Parow',
+    x: 0,
+    z: -322,
+    rotationY: 0,
+    roadX: 0,
+    roadZ: -300,
+    patrolRosterId: 'saps-corolla-e180',
+  },
+  {
+    id: 'saps-bellville',
+    name: 'SAPS Bellville',
+    area: 'Bellville',
+    x: 230,
+    z: -498,
+    rotationY: Math.PI,
+    roadX: 230,
+    roadZ: -520,
+    patrolRosterId: 'saps-navara-2021',
+  },
+  {
+    id: 'saps-gugulethu',
+    name: 'SAPS Gugulethu',
+    area: 'Gugulethu / Athlone',
+    x: -230,
+    z: -58,
+    rotationY: Math.PI,
+    roadX: -230,
+    roadZ: -80,
+    patrolRosterId: 'saps-hilux-3',
+  },
+  {
+    id: 'saps-delft',
+    name: 'SAPS Delft',
+    area: 'Delft',
+    x: 450,
+    z: 118,
+    rotationY: 0,
+    roadX: 450,
+    roadZ: 140,
+    patrolRosterId: 'metro-navara-2021',
+  },
+  {
+    id: 'saps-mitchells-plain',
+    name: 'SAPS Mitchells Plain',
+    area: 'Mitchells Plain',
+    x: -230,
+    z: 318,
+    rotationY: 0,
+    roadX: -230,
+    roadZ: 340,
+    patrolRosterId: 'saps-gti-5',
+  },
+  {
+    id: 'saps-khayelitsha',
+    name: 'SAPS Khayelitsha',
+    area: 'Khayelitsha',
+    x: 450,
+    z: 518,
+    rotationY: 0,
+    roadX: 450,
+    roadZ: 540,
+    patrolRosterId: 'metro-hilux-prisoner',
+  },
+];
+
 export interface PotholeSpot {
   id: string;
   x: number;

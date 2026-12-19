@@ -5,6 +5,7 @@ import {
   INTERSECTION_CURVE_RADIUS,
   PARKING_LOTS,
   PETROL_STATIONS,
+  POLICE_STATIONS,
   POTHOLES,
   ROADBLOCKS,
   ROAD_WIDTH,
@@ -512,13 +513,13 @@ export function buildCapeTownWorld(
     const sidewalk = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_WIDTH + 3.2, zRoadSpan), sidewalkMat);
     sidewalk.rotation.x = -Math.PI / 2;
     sidewalk.position.set(rx, 0.018, zRoadMidZ);
-    sidewalk.receiveShadow = true;
+    sidewalk.receiveShadow = castShadows;
     worldGroup.add(sidewalk);
 
     const road = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_WIDTH, zRoadSpan), roadMat);
     road.rotation.x = -Math.PI / 2;
     road.position.set(rx, 0.032, zRoadMidZ);
-    road.receiveShadow = true;
+    road.receiveShadow = castShadows;
     worldGroup.add(road);
 
     const centerLine = new THREE.Mesh(new THREE.PlaneGeometry(0.28, zRoadSpan), lineMat);
@@ -538,13 +539,13 @@ export function buildCapeTownWorld(
     const sidewalk = new THREE.Mesh(new THREE.PlaneGeometry(xRoadSpan, ROAD_WIDTH + 3.2), sidewalkMat);
     sidewalk.rotation.x = -Math.PI / 2;
     sidewalk.position.set(xRoadMidX, 0.022, rz);
-    sidewalk.receiveShadow = true;
+    sidewalk.receiveShadow = castShadows;
     worldGroup.add(sidewalk);
 
     const road = new THREE.Mesh(new THREE.PlaneGeometry(xRoadSpan, ROAD_WIDTH), roadMat);
     road.rotation.x = -Math.PI / 2;
     road.position.set(xRoadMidX, 0.04, rz);
-    road.receiveShadow = true;
+    road.receiveShadow = castShadows;
     worldGroup.add(road);
 
     const centerLine = new THREE.Mesh(new THREE.PlaneGeometry(xRoadSpan, 0.28), lineMat);
@@ -592,8 +593,8 @@ export function buildCapeTownWorld(
   const filletInst = new THREE.InstancedMesh(filletGeo, roadMat, cornerTransforms.length);
   const curbInst = new THREE.InstancedMesh(curbGeo, sidewalkMat, cornerTransforms.length);
   const edgeInst = new THREE.InstancedMesh(edgeStripeGeo, lineMat, cornerTransforms.length);
-  filletInst.receiveShadow = true;
-  curbInst.receiveShadow = true;
+  filletInst.receiveShadow = castShadows;
+  curbInst.receiveShadow = castShadows;
 
   const cornerDummy = new THREE.Object3D();
   cornerTransforms.forEach((ct, i) => {
@@ -657,10 +658,12 @@ export function buildCapeTownWorld(
     const pad = new THREE.Mesh(new THREE.PlaneGeometry(lot.halfW * 2, lot.halfD * 2), roadMat);
     pad.rotation.x = -Math.PI / 2;
     pad.position.set(lot.x, 0.045, lot.z);
-    pad.receiveShadow = true;
+    pad.receiveShadow = castShadows;
     worldGroup.add(pad);
 
     const rowOffsets = lot.id === 'lot-cbd' ? [lot.halfD - 7.5] : [-lot.halfD + 7.5, lot.halfD - 7.5];
+    let lotCars = 0;
+    const maxLotCars = quality.tier === 'low' ? 2 : 3;
     rowOffsets.forEach((rzOff, rIdx) => {
       for (let bx = -lot.halfW + 6; bx <= lot.halfW - 6; bx += 4.2) {
         const stallLine = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 5.2), whiteLineMat);
@@ -668,7 +671,8 @@ export function buildCapeTownWorld(
         stallLine.position.set(lot.x + bx, 0.065, lot.z + rzOff);
         worldGroup.add(stallLine);
 
-        if ((Math.abs(Math.round(bx)) + rIdx) % 2 === 0 && bx < lot.halfW - 9) {
+        if (lotCars < maxLotCars && (Math.abs(Math.round(bx)) + rIdx) % 4 === 0 && bx < lot.halfW - 9) {
+          lotCars++;
           const carCol = parkedPalette[parkedIdx % parkedPalette.length];
           const spotNum = parkedIdx++;
           const rosterEntry = TRAFFIC_GLB_MODELS[spotNum % TRAFFIC_GLB_MODELS.length];
@@ -707,7 +711,7 @@ export function buildCapeTownWorld(
       );
     carportRoof.position.set(lot.x, 3.85, carportZ);
     carportRoof.rotation.x = 0.06;
-    carportRoof.castShadow = true;
+    carportRoof.castShadow = castShadows;
     const carportTrim = new THREE.Mesh(
       new THREE.BoxGeometry(carportLen + 0.08, 0.2, 0.14),
       new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.4 })
@@ -718,7 +722,6 @@ export function buildCapeTownWorld(
     [-lot.halfW + 3, 0, lot.halfW - 3].forEach((lx) => {
       const cPost = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 3.9, 8), lampPoleMat);
       cPost.position.set(lot.x + lx, 1.95, carportZ - 2.65);
-      cPost.castShadow = true;
       const cArm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 5.5), lampPoleMat);
       cArm.position.set(lot.x + lx, 3.74, carportZ);
       worldGroup.add(cPost, cArm);
@@ -1049,8 +1052,9 @@ export function buildCapeTownWorld(
       lampPools.push(rankLightPool);
       g.add(rankLightPool);
 
-      // Park 11–15 drivable Toyota Quantum minibuses spaced across North & South bays (leaving empty bays open)
-      const parkedCount = Math.min(totalBays, rank.parkedMiniCount ?? 12);
+      // Park 3–5 drivable Toyota Quantum minibuses spaced across North & South bays (keeps frame 1 super smooth)
+      const parkedCap = quality.tier === 'low' ? 3 : 5;
+      const parkedCount = Math.min(parkedCap, totalBays, rank.parkedMiniCount ?? 5);
       const rankPaintColors = ['#f8fafc', '#fef08a', '#e2e8f0', '#f1f5f9'];
       const pickedBays: number[] = [];
       for (let k = 0; k < parkedCount; k++) {
@@ -1333,7 +1337,7 @@ export function buildCapeTownWorld(
     );
     apron.rotation.x = -Math.PI / 2;
     apron.position.set(0, 0.036, -18.5);
-    apron.receiveShadow = true;
+    apron.receiveShadow = castShadows;
     g.add(apron);
 
     // Overhead Fuel Canopy
@@ -1342,7 +1346,7 @@ export function buildCapeTownWorld(
       new THREE.MeshStandardMaterial({ color: primaryHex, roughness: 0.32, metalness: 0.28 })
     );
     canopy.position.set(0, 4.7, -14.2);
-    canopy.castShadow = true;
+    canopy.castShadow = castShadows;
     g.add(canopy);
 
     const canopyUnder = new THREE.Mesh(
@@ -1365,13 +1369,14 @@ export function buildCapeTownWorld(
     trim.position.set(0, 4.38, -14.2);
     g.add(trim);
 
-    // Canopy sign band
+    // Canopy sign band (reuse single canvas texture)
+    const canopySignTex = makeShopSignTexture(st.brand, st.storeName, primaryCss, accentCss);
     const canopySign = new THREE.Mesh(
       new THREE.PlaneGeometry(11.5, 0.65),
       new THREE.MeshStandardMaterial({
-        map: makeShopSignTexture(st.brand, st.storeName, primaryCss, accentCss),
+        map: canopySignTex,
         emissive: 0xffffff,
-        emissiveMap: makeShopSignTexture(st.brand, st.storeName, primaryCss, accentCss),
+        emissiveMap: canopySignTex,
         emissiveIntensity: 0.25,
       })
     );
@@ -1509,7 +1514,7 @@ export function buildCapeTownWorld(
     );
     apron.rotation.x = -Math.PI / 2;
     apron.position.set(0, 0.035, 3.0);
-    apron.receiveShadow = true;
+    apron.receiveShadow = castShadows;
     g.add(apron);
 
     // Main store body
@@ -1520,7 +1525,7 @@ export function buildCapeTownWorld(
     );
     body.position.set(0, h / 2, 0);
     body.castShadow = castShadows;
-    body.receiveShadow = true;
+    body.receiveShadow = castShadows;
     g.add(body);
 
     // Colored parapet stripe & rooftop AC box
@@ -1545,7 +1550,7 @@ export function buildCapeTownWorld(
     );
     awning.position.set(0, 2.85, d / 2 + 1.0);
     awning.rotation.x = 0.24;
-    awning.castShadow = true;
+    awning.castShadow = false;
     g.add(awning);
 
     // Branded storefront signboard
@@ -1595,6 +1600,132 @@ export function buildCapeTownWorld(
     colliders.push({
       x: shop.x,
       z: shop.z,
+      halfW: isRotated ? d / 2 : w / 2,
+      halfD: isRotated ? w / 2 : d / 2,
+      kind: 'building',
+    });
+    worldGroup.add(g);
+  });
+
+  // 6c. Area SAPS Police Stations (One per Cape Town District)
+  const sapsWallMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.68 });
+  const sapsBlueMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.36, metalness: 0.25 });
+  const sapsGoldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.38, metalness: 0.3 });
+  const sapsApronMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.88 });
+  const sapsGlassMat = new THREE.MeshStandardMaterial({
+    color: 0x93c5fd,
+    emissive: 0x38bdf8,
+    emissiveIntensity: 0.42,
+    roughness: 0.18,
+    metalness: 0.25,
+  });
+  const sapsBeaconMat = new THREE.MeshStandardMaterial({
+    color: 0x3b82f6,
+    emissive: 0x2563eb,
+    emissiveIntensity: 1.5,
+  });
+
+  POLICE_STATIONS.forEach((ps, psIdx) => {
+    const g = new THREE.Group();
+    g.position.set(ps.x, 0, ps.z);
+    g.rotation.y = ps.rotationY;
+
+    const w = 17.2;
+    const h = 5.4;
+    const d = 9.4;
+
+    // Concrete station forecourt apron reaching road shoulder
+    const apron = new THREE.Mesh(new THREE.PlaneGeometry(24, 18), sapsApronMat);
+    apron.rotation.x = -Math.PI / 2;
+    apron.position.set(0, 0.036, 5.2);
+    apron.receiveShadow = castShadows;
+    g.add(apron);
+
+    // Main station Charge Office building
+    const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), sapsWallMat);
+    body.position.set(0, h / 2, 0);
+    body.castShadow = castShadows;
+    body.receiveShadow = castShadows;
+    g.add(body);
+
+    // SAPS Royal Blue upper fascia + yellow/gold stripe
+    const upperBand = new THREE.Mesh(new THREE.BoxGeometry(w + 0.3, 1.25, d + 0.3), sapsBlueMat);
+    upperBand.position.set(0, h - 0.5, 0);
+    const goldBand = new THREE.Mesh(new THREE.BoxGeometry(w + 0.36, 0.24, d + 0.36), sapsGoldMat);
+    goldBand.position.set(0, h - 1.18, 0);
+    g.add(upperBand, goldBand);
+
+    // Covered portico & twin pillars at Charge Office entrance
+    const portico = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.32, 3.0), sapsBlueMat);
+    portico.position.set(0, 3.35, d / 2 + 1.45);
+    const pLeft = new THREE.Mesh(new THREE.BoxGeometry(0.42, 3.3, 0.42), sapsBlueMat);
+    pLeft.position.set(-2.9, 1.65, d / 2 + 2.55);
+    const pRight = new THREE.Mesh(new THREE.BoxGeometry(0.42, 3.3, 0.42), sapsBlueMat);
+    pRight.position.set(2.9, 1.65, d / 2 + 2.55);
+    g.add(portico, pLeft, pRight);
+
+    // Illuminated SAPS Station Signboard & Blue Entrance Beacon Dome
+    const signTex = makeShopSignTexture(ps.name, 'SAPS 10111 CHARGE OFFICE · 24H', '#1e3a8a', '#facc15');
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(13.0, 1.25),
+      new THREE.MeshBasicMaterial({ map: signTex })
+    );
+    sign.position.set(0, h - 0.48, d / 2 + 0.22);
+    const beaconDome = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 10), sapsBeaconMat);
+    beaconDome.position.set(0, 3.72, d / 2 + 2.5);
+    g.add(sign, beaconDome);
+
+    // Reception windows + double sliding glass door
+    const winL = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 2.0), sapsGlassMat);
+    winL.position.set(-5.6, 1.65, d / 2 + 0.03);
+    const winR = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 2.0), sapsGlassMat);
+    winR.position.set(5.6, 1.65, d / 2 + 0.03);
+    const doorGlass = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.5), sapsGlassMat);
+    doorGlass.position.set(0, 1.25, d / 2 + 0.04);
+    g.add(winL, winR, doorGlass);
+
+    // Reserved SAPS Patrol Parking Bay & Drivable Station Patrol Vehicle
+    const bayStripe = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 0.16), sapsGoldMat);
+    bayStripe.rotation.x = -Math.PI / 2;
+    bayStripe.position.set(-6.5, 0.06, d / 2 + 6.4);
+    g.add(bayStripe);
+
+    const patrolEntry =
+      EMERGENCY_GLB_MODELS.find((e) => e.id === ps.patrolRosterId) ||
+      EMERGENCY_GLB_MODELS.find((e) => e.id === 'saps-gti-mk7') ||
+      EMERGENCY_GLB_MODELS[0];
+    const agency: 'SAPS' | 'Metro Police' = patrolEntry.kind === 'metro' ? 'Metro Police' : 'SAPS';
+    const patrolRig = createPoliceVehicle(agency, patrolEntry.id, 'lod', patrolEntry);
+    const localPatrolX = -6.5;
+    const localPatrolZ = d / 2 + 3.4;
+    const cosY = Math.cos(ps.rotationY);
+    const sinY = Math.sin(ps.rotationY);
+    const worldPatrolX = ps.x + localPatrolX * cosY + localPatrolZ * sinY;
+    const worldPatrolZ = ps.z - localPatrolX * sinY + localPatrolZ * cosY;
+    const worldPatrolHeading = ps.rotationY + Math.PI / 2;
+    patrolRig.group.position.set(localPatrolX, 0, localPatrolZ);
+    patrolRig.group.rotation.y = Math.PI / 2;
+    g.add(patrolRig.group);
+
+    const patrolColliderIdx = colliders.length;
+    colliders.push({ x: worldPatrolX, z: worldPatrolZ, halfW: 1.3, halfD: 2.3, kind: 'car' });
+    parkedSpots.push({
+      id: `station_${ps.id}_${psIdx}`,
+      kind: patrolEntry.kind,
+      colorHex: '#f8fafc',
+      x: worldPatrolX,
+      z: worldPatrolZ,
+      heading: worldPatrolHeading,
+      mesh: patrolRig.group,
+      colliderIndex: patrolColliderIdx,
+      glbPath: patrolRig.glbPath || patrolEntry.path,
+      targetLength: patrolRig.targetLength || patrolEntry.targetLength,
+    });
+
+    const isRotated = Math.abs(Math.sin(ps.rotationY)) > 0.5;
+    colliders.push({
+      x: ps.x,
+      z: ps.z,
       halfW: isRotated ? d / 2 : w / 2,
       halfD: isRotated ? w / 2 : d / 2,
       kind: 'building',
@@ -1667,9 +1798,13 @@ export function buildCapeTownWorld(
     worldGroup.add(g);
   });
 
-  // 8. Traffic Lights
+  // 8. Traffic Lights (shared geometry instances for minimal draw/memory overhead)
   const trafficLightMeshes: TrafficLightMeshes[] = [];
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.65, roughness: 0.38 });
+  const tlPoleGeo = new THREE.CylinderGeometry(0.14, 0.17, 5.1, 8);
+  const tlArmGeo = new THREE.BoxGeometry(1.3, 0.12, 0.12);
+  const tlHeadGeo = new THREE.BoxGeometry(0.55, 1.48, 0.45);
+  const tlBulbGeo = new THREE.SphereGeometry(0.15, 8, 8);
   TRAFFIC_LIGHTS.forEach((tl) => {
     ([
       { ox: 12.2, oz: 12.2, rotY: 0 },
@@ -1679,26 +1814,26 @@ export function buildCapeTownWorld(
       g.position.set(tl.x + ox, 0, tl.z + oz);
       g.rotation.y = rotY;
 
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.17, 5.1, 8), poleMat);
+      const pole = new THREE.Mesh(tlPoleGeo, poleMat);
       pole.position.y = 2.55;
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.12, 0.12), poleMat);
+      const arm = new THREE.Mesh(tlArmGeo, poleMat);
       arm.position.set(-0.6, 4.95, 0);
-      const head = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.48, 0.45), poleMat);
+      const head = new THREE.Mesh(tlHeadGeo, poleMat);
       head.position.set(-1.1, 4.55, 0);
       g.add(pole, arm, head);
 
       const red = new THREE.Mesh(
-        new THREE.SphereGeometry(0.15, 10, 10),
+        tlBulbGeo,
         new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 1.4 })
       );
       red.position.set(-1.1, 5.0, 0.22);
       const amber = new THREE.Mesh(
-        new THREE.SphereGeometry(0.15, 10, 10),
+        tlBulbGeo,
         new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xf59e0b, emissiveIntensity: 0.1 })
       );
       amber.position.set(-1.1, 4.55, 0.22);
       const green = new THREE.Mesh(
-        new THREE.SphereGeometry(0.15, 10, 10),
+        tlBulbGeo,
         new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x22c55e, emissiveIntensity: 0.1 })
       );
       green.position.set(-1.1, 4.1, 0.22);
@@ -1723,6 +1858,7 @@ export function buildCapeTownWorld(
     }) ||
     PETROL_STATIONS.some((s) => Math.hypot(x - s.x, z - s.z) < 30) ||
     SHOPS.some((s) => Math.hypot(x - s.x, z - s.z) < 20) ||
+    POLICE_STATIONS.some((ps) => Math.hypot(x - ps.x, z - ps.z) < 24) ||
     PARKING_LOTS.some((l) => Math.abs(x - l.x) < l.halfW + 6 && Math.abs(z - l.z) < l.halfD + 6);
 
   X_ROADS.forEach((rx) => {
@@ -1791,11 +1927,21 @@ export function buildCapeTownWorld(
     worldGroup.add(slPoleInst, slArmInst, slBulbInst, slPoolInst);
   }
 
-  // 9. Cape Town Buildings with Lit Window Emissive Maps
+  // 9. Cape Town Buildings with Lit Window Emissive Maps (Instanced per material for minimal draw calls)
   const buildingColors = ['#94a3b8', '#64748b', '#d6d3d1', '#cbd5e1', '#b45309', '#0e7490', '#be123c', '#15803d'];
   const cbdMats = buildingColors.map((c) => makeBuildingMaterialSet(c, true, quality.buildingTexSize));
   const subMats = buildingColors.map((c) => makeBuildingMaterialSet(c, false, quality.buildingTexSize));
   const buildingEmissiveMats = [...cbdMats, ...subMats];
+
+  interface BuildingPlacement {
+    x: number;
+    z: number;
+    w: number;
+    h: number;
+    d: number;
+  }
+  const cbdBuckets: BuildingPlacement[][] = buildingColors.map(() => []);
+  const subBuckets: BuildingPlacement[][] = buildingColors.map(() => []);
 
   for (let gx = -510; gx <= 510; gx += 62) {
     for (let gz = -480; gz <= 500; gz += 62) {
@@ -1813,6 +1959,7 @@ export function buildCapeTownWorld(
       }
       if (PETROL_STATIONS.some((s) => Math.hypot(gx - s.x, gz - s.z) < 36)) continue;
       if (SHOPS.some((s) => Math.hypot(gx - s.x, gz - s.z) < 26)) continue;
+      if (POLICE_STATIONS.some((ps) => Math.hypot(gx - ps.x, gz - ps.z) < 28)) continue;
       if (PARKING_LOTS.some((l) => Math.abs(gx - l.x) < l.halfW + 15 && Math.abs(gz - l.z) < l.halfD + 15)) continue;
 
       const isCBD = gx < -200 && gz < -240;
@@ -1826,17 +1973,39 @@ export function buildCapeTownWorld(
           : 11 + (Math.abs(gx * 5 + gz) % 14);
 
       const matIdx = Math.abs(Math.floor(gx + gz)) % buildingColors.length;
-      const b = new THREE.Mesh(
-        new THREE.BoxGeometry(width, height, depth),
-        isCBD ? cbdMats[matIdx] : subMats[matIdx]
-      );
-      b.position.set(gx, height / 2, gz);
-      b.castShadow = castShadows;
-      b.receiveShadow = castShadows;
-      worldGroup.add(b);
+      (isCBD ? cbdBuckets[matIdx] : subBuckets[matIdx]).push({
+        x: gx,
+        z: gz,
+        w: width,
+        h: height,
+        d: depth,
+      });
       colliders.push({ x: gx, z: gz, halfW: width / 2, halfD: depth / 2, kind: 'building' });
     }
   }
+
+  const unitBuildingGeo = new THREE.BoxGeometry(1, 1, 1);
+  const bDummy = new THREE.Object3D();
+  const buildInstancedGroup = (buckets: BuildingPlacement[][], mats: THREE.MeshStandardMaterial[], allowCast: boolean) => {
+    buckets.forEach((items, idx) => {
+      if (items.length === 0) return;
+      const inst = new THREE.InstancedMesh(unitBuildingGeo, mats[idx], items.length);
+      inst.castShadow = allowCast;
+      inst.receiveShadow = castShadows;
+      items.forEach((it, i) => {
+        bDummy.position.set(it.x, it.h / 2, it.z);
+        bDummy.rotation.set(0, 0, 0);
+        bDummy.scale.set(it.w, it.h, it.d);
+        bDummy.updateMatrix();
+        inst.setMatrixAt(i, bDummy.matrix);
+      });
+      inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingSphere();
+      worldGroup.add(inst);
+    });
+  };
+  buildInstancedGroup(cbdBuckets, cbdMats, castShadows);
+  buildInstancedGroup(subBuckets, subMats, false);
 
   // 10. Roadside Cape Town Palm Trees
   const palmCoords: [number, number][] = [];

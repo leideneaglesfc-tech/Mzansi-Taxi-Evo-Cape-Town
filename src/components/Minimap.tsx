@@ -1,5 +1,5 @@
 import React from 'react';
-import { CAPE_TOWN_RANKS, PETROL_STATIONS, ROADBLOCKS, SHOPS, X_ROADS, Z_ROADS, getRankHalfSize } from '../game/mapData';
+import { CAPE_TOWN_RANKS, PETROL_STATIONS, POLICE_STATIONS, ROADBLOCKS, SHOPS, X_ROADS, Z_ROADS, getRankHalfSize } from '../game/mapData';
 import { ActiveIncident, RemotePlayer } from '../types/game';
 
 interface MinimapProps {
@@ -112,6 +112,18 @@ export const Minimap: React.FC<MinimapProps> = ({
               fill="#f59e0b"
               opacity="0.9"
             />
+          ))}
+
+          {/* SAPS Police Stations (one per area) */}
+          {POLICE_STATIONS.map((ps) => (
+            <g key={ps.id}>
+              <polygon
+                points={`${toMap(ps.x)},${toMap(ps.z) - 3.2} ${toMap(ps.x) + 3.0},${toMap(ps.z) - 1.4} ${toMap(ps.x) + 2.4},${toMap(ps.z) + 2.4} ${toMap(ps.x)},${toMap(ps.z) + 3.6} ${toMap(ps.x) - 2.4},${toMap(ps.z) + 2.4} ${toMap(ps.x) - 3.0},${toMap(ps.z) - 1.4}`}
+                fill="#1d4ed8"
+                stroke="#facc15"
+                strokeWidth="0.7"
+              />
+            </g>
           ))}
 
           {/* Roadblocks */}
