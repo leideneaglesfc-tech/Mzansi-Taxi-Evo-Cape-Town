@@ -1187,56 +1187,6 @@ export default function App() {
               <Wrench className="w-4 h-4" /> Quick Repair &amp; Reset Strikes ({telemetry.collisionStrikes}/5)
             </button>
           )}
-
-          {/* Officer Firearms Action Dock (Usable on-foot and while pursuing/driving) */}
-          {telemetry.canUseWeapon && !homeMenuOpen && (
-            <div className="pointer-events-auto mt-1 flex items-center gap-1 sm:gap-2 bg-slate-950/94 border border-red-500/50 rounded-2xl px-2.5 py-1.5 shadow-2xl">
-              <button
-                type="button"
-                onClick={() => actionsRef.current?.toggleWeapon()}
-                className={`min-h-[40px] px-2.5 py-1 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors ${
-                  telemetry.weaponDrawn
-                    ? 'bg-red-500 text-white shadow-[0_0_12px_rgba(239,68,68,0.7)]'
-                    : 'bg-slate-900 hover:bg-slate-800 text-slate-200 border border-white/15'
-                }`}
-                title="Draw or Holster Weapon (C)"
-              >
-                <Crosshair className="w-3.5 h-3.5" />
-                <span>{telemetry.weaponDrawn ? 'Holster (C)' : 'Draw (C)'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => actionsRef.current?.switchWeapon()}
-                className="min-h-[40px] px-2.5 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 border border-white/15 text-xs font-semibold cursor-pointer whitespace-nowrap"
-                title="Switch Weapon (B)"
-              >
-                {telemetry.weaponKind === 'rifle' ? 'R5 Tactical' : '9mm Pistol'}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => actionsRef.current?.reloadWeapon()}
-                disabled={telemetry.reloading || (telemetry.ammo ?? 0) >= (telemetry.maxAmmo ?? 15)}
-                className="min-h-[40px] px-2.5 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-slate-300 border border-white/15 text-xs font-mono-tabular cursor-pointer whitespace-nowrap"
-                title="Reload (R)"
-              >
-                {telemetry.reloading ? 'Reloading…' : `${telemetry.ammo}/${telemetry.maxAmmo} (R)`}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  navigator.vibrate?.(18);
-                  actionsRef.current?.fireWeapon();
-                }}
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 active:bg-red-700 text-white font-display font-bold text-xs sm:text-sm shadow-xl flex items-center gap-1.5 cursor-pointer"
-                title="Fire Weapon at Suspects or Vehicle Tires (V or J)"
-              >
-                FIRE
-              </button>
-            </div>
-          )}
         </div>
 
         {/* BUSTED Meter Bar Overlay */}
@@ -1279,81 +1229,82 @@ export default function App() {
             </button>
           )}
 
-          {!hudCollapsed && !telemetry.onFoot && (
-            <div className="flex lg:hidden pointer-events-auto items-center gap-1 bg-slate-950/88 border border-white/15 rounded-full px-1.5 py-0.5 shadow-lg">
-              <button
-                type="button"
-                onClick={() => {
-                  navigator.vibrate?.(8);
-                  actionsRef.current?.toggleIndicator('left');
-                }}
-                aria-label="Left Indicator"
-                className={`flex items-center justify-center rounded-full border transition-colors ${
-                  isShortLandscape ? 'w-8 h-6' : 'w-10 h-8'
-                } ${
-                  telemetry.indicatorMode === 'left' || telemetry.indicatorMode === 'hazard'
-                    ? telemetry.indicatorBlinkOn
-                      ? 'bg-amber-400 border-amber-200 text-slate-950 shadow-[0_0_10px_rgba(251,191,36,0.75)]'
-                      : 'bg-amber-500/25 border-amber-400/60 text-amber-300'
-                    : 'bg-slate-900/90 border-white/10 text-slate-400 active:bg-slate-800'
-                }`}
-              >
-                <ChevronLeft className={isShortLandscape ? 'w-4 h-4' : 'w-5 h-5'} />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  navigator.vibrate?.(10);
-                  actionsRef.current?.toggleIndicator('hazard');
-                }}
-                aria-label="Hazard Lights"
-                className={`flex items-center justify-center rounded-full border transition-colors ${
-                  isShortLandscape ? 'w-8 h-6' : 'w-10 h-8'
-                } ${
-                  telemetry.indicatorMode === 'hazard'
-                    ? telemetry.indicatorBlinkOn
-                      ? 'bg-red-500 border-red-200 text-white shadow-[0_0_10px_rgba(239,68,68,0.8)]'
-                      : 'bg-red-500/25 border-red-400/60 text-red-300'
-                    : 'bg-slate-900/90 border-white/10 text-red-400/80 active:bg-slate-800'
-                }`}
-              >
-                <TriangleAlert className={isShortLandscape ? 'w-3.5 h-3.5' : 'w-4 h-4'} />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  navigator.vibrate?.(8);
-                  actionsRef.current?.toggleIndicator('right');
-                }}
-                aria-label="Right Indicator"
-                className={`flex items-center justify-center rounded-full border transition-colors ${
-                  isShortLandscape ? 'w-8 h-6' : 'w-10 h-8'
-                } ${
-                  telemetry.indicatorMode === 'right' || telemetry.indicatorMode === 'hazard'
-                    ? telemetry.indicatorBlinkOn
-                      ? 'bg-amber-400 border-amber-200 text-slate-950 shadow-[0_0_10px_rgba(251,191,36,0.75)]'
-                      : 'bg-amber-500/25 border-amber-400/60 text-amber-300'
-                    : 'bg-slate-900/90 border-white/10 text-slate-400 active:bg-slate-800'
-                }`}
-              >
-                <ChevronRight className={isShortLandscape ? 'w-4 h-4' : 'w-5 h-5'} />
-              </button>
-            </div>
-          )}
-
           {!hudCollapsed && (
             <div className="w-full flex items-end justify-between gap-2 sm:gap-3">
-              {/* Left: Steering Wheel, Arrows, or Tilt */}
-              <SteeringControls
-                scheme={controlScheme}
-                visualSteerAngle={telemetry.steeringAngle}
-                controlInputRef={controlInputRef}
-                isCssRotated={viewportMetrics.isPortrait}
-                isCompact={isShortLandscape}
-                onToggleScheme={() =>
-                  setControlScheme((s) => (s === 'wheel' ? 'arrows' : s === 'arrows' ? 'tilt' : 'wheel'))
-                }
-              />
+              {/* Left Column: Firearms Control Dock & Steering Controls */}
+              <div className="flex flex-col items-start gap-1.5 pointer-events-auto">
+                {telemetry.canUseWeapon && !homeMenuOpen && (
+                  <div className="flex items-center gap-1 bg-slate-950/92 border border-red-500/40 rounded-xl p-1 shadow-2xl">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.vibrate?.(25);
+                        actionsRef.current?.fireWeapon();
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-gradient-to-b from-red-600 to-red-700 hover:from-red-500 hover:to-red-600 text-white font-bold text-xs flex items-center gap-1 shadow-[0_0_12px_rgba(220,38,38,0.5)] active:scale-95 transition-transform"
+                    >
+                      <Crosshair className="w-3.5 h-3.5" />
+                      <span>FIRE</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.vibrate?.(10);
+                        actionsRef.current?.toggleWeapon();
+                      }}
+                      className={`px-2 py-1.5 rounded-lg border text-[11px] font-semibold transition-colors ${
+                        telemetry.weaponDrawn
+                          ? 'bg-amber-500/20 border-amber-400 text-amber-300'
+                          : 'bg-slate-900 border-white/10 text-slate-400 hover:text-slate-200'
+                      }`}
+                      title="Draw / Holster firearm"
+                    >
+                      {telemetry.weaponDrawn ? 'Holster' : 'Draw'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.vibrate?.(10);
+                        actionsRef.current?.switchWeapon();
+                      }}
+                      className="px-2 py-1.5 rounded-lg bg-slate-900 border border-white/10 text-slate-300 hover:text-white text-[11px] font-mono font-semibold"
+                      title="Switch 9mm / R5 Rifle"
+                    >
+                      {telemetry.weaponKind === 'rifle' ? 'R5' : '9mm'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.vibrate?.(10);
+                        actionsRef.current?.reloadWeapon();
+                      }}
+                      disabled={telemetry.reloading || (telemetry.ammo ?? 0) >= (telemetry.maxAmmo ?? 15)}
+                      className={`px-2 py-1.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1 ${
+                        telemetry.reloading
+                          ? 'bg-red-950/60 border-red-500/40 text-red-300 animate-pulse'
+                          : 'bg-slate-900 border-white/10 text-slate-300 hover:text-white disabled:opacity-40'
+                      }`}
+                      title="Reload firearm"
+                    >
+                      <RotateCcw className={`w-3 h-3 ${telemetry.reloading ? 'animate-spin' : ''}`} />
+                      <span className="font-mono text-[10px]">
+                        {telemetry.reloading ? '...' : `${telemetry.ammo ?? 0}`}
+                      </span>
+                    </button>
+                  </div>
+                )}
+
+                <SteeringControls
+                  scheme={controlScheme}
+                  visualSteerAngle={telemetry.steeringAngle}
+                  controlInputRef={controlInputRef}
+                  isCssRotated={viewportMetrics.isPortrait}
+                  isCompact={isShortLandscape}
+                  onToggleScheme={() =>
+                    setControlScheme((s) => (s === 'wheel' ? 'arrows' : s === 'arrows' ? 'tilt' : 'wheel'))
+                  }
+                />
+              </div>
 
               {/* Ultra-Compact Mobile Single-Row Control Bar (fits cleanly on short Android landscape screens) */}
               <div
@@ -1730,101 +1681,166 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Right: Multi-Touch Captured Gas, Brake & Handbrake Pedals */}
-              <div className={`flex items-end pointer-events-auto touch-none ${isShortLandscape ? 'gap-1' : 'gap-1.5 sm:gap-2'}`}>
-                <button
-                  type="button"
-                  onPointerDown={(e) => {
-                    e.preventDefault();
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                    controlInputRef.current.handbrake = true;
-                    setPedalsActive((p) => ({ ...p, park: true }));
-                    navigator.vibrate?.(10);
-                  }}
-                  onPointerUp={() => {
-                    controlInputRef.current.handbrake = false;
-                    setPedalsActive((p) => ({ ...p, park: false }));
-                  }}
-                  onPointerCancel={() => {
-                    controlInputRef.current.handbrake = false;
-                    setPedalsActive((p) => ({ ...p, park: false }));
-                  }}
-                  onLostPointerCapture={() => {
-                    controlInputRef.current.handbrake = false;
-                    setPedalsActive((p) => ({ ...p, park: false }));
-                  }}
-                  className={`rounded-xl border font-display font-bold shadow-lg touch-none transition-transform ${
-                    isShortLandscape ? 'w-11 h-12 text-[10px]' : 'w-12 h-16 sm:w-14 sm:h-18 text-[11px]'
-                  } ${
-                    pedalsActive.park
-                      ? 'bg-amber-500 border-amber-300 text-slate-950 scale-95'
-                      : 'bg-slate-900/92 border-white/15 text-amber-300'
-                  }`}
-                >
-                  {isShortLandscape ? 'P' : 'PARK'}
-                </button>
-                <button
-                  type="button"
-                  onPointerDown={(e) => {
-                    e.preventDefault();
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                    audioEngine.init();
-                    controlInputRef.current.brake = 1;
-                    setPedalsActive((p) => ({ ...p, brake: true }));
-                  }}
-                  onPointerUp={() => {
-                    controlInputRef.current.brake = 0;
-                    setPedalsActive((p) => ({ ...p, brake: false }));
-                  }}
-                  onPointerCancel={() => {
-                    controlInputRef.current.brake = 0;
-                    setPedalsActive((p) => ({ ...p, brake: false }));
-                  }}
-                  onLostPointerCapture={() => {
-                    controlInputRef.current.brake = 0;
-                    setPedalsActive((p) => ({ ...p, brake: false }));
-                  }}
-                  className={`rounded-xl border font-display font-bold shadow-lg touch-none transition-transform ${
-                    isShortLandscape ? 'w-12 h-16 text-[10px]' : 'w-14 h-22 sm:w-16 sm:h-24 text-xs'
-                  } ${
-                    pedalsActive.brake
-                      ? 'bg-red-500 border-red-300 text-white scale-95'
-                      : 'bg-red-950/92 border-red-400/35 text-red-200'
-                  }`}
-                >
-                  BRAKE
-                </button>
-                <button
-                  type="button"
-                  onPointerDown={(e) => {
-                    e.preventDefault();
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                    audioEngine.init();
-                    controlInputRef.current.throttle = 1;
-                    setPedalsActive((p) => ({ ...p, gas: true }));
-                  }}
-                  onPointerUp={() => {
-                    controlInputRef.current.throttle = 0;
-                    setPedalsActive((p) => ({ ...p, gas: false }));
-                  }}
-                  onPointerCancel={() => {
-                    controlInputRef.current.throttle = 0;
-                    setPedalsActive((p) => ({ ...p, gas: false }));
-                  }}
-                  onLostPointerCapture={() => {
-                    controlInputRef.current.throttle = 0;
-                    setPedalsActive((p) => ({ ...p, gas: false }));
-                  }}
-                  className={`rounded-xl border font-display font-bold shadow-lg touch-none transition-transform ${
-                    isShortLandscape ? 'w-[52px] h-[72px] text-[10px]' : 'w-16 h-28 sm:w-18 sm:h-32 text-xs'
-                  } ${
-                    pedalsActive.gas
-                      ? 'bg-emerald-500 border-emerald-300 text-slate-950 scale-95'
-                      : 'bg-emerald-950/92 border-emerald-400/45 text-emerald-200'
-                  }`}
-                >
-                  GAS
-                </button>
+              {/* Right Column: Mini Indicator Dock Directly Above Pedals */}
+              <div className="flex flex-col items-end gap-1 pointer-events-auto">
+                {!telemetry.onFoot && (
+                  <div className="flex items-center gap-1 bg-slate-950/90 border border-white/15 rounded-lg px-1.5 py-0.5 shadow-md">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.vibrate?.(8);
+                        actionsRef.current?.toggleIndicator('left');
+                      }}
+                      aria-label="Left Indicator"
+                      className={`flex items-center justify-center rounded border transition-colors ${
+                        isShortLandscape ? 'w-6 h-5' : 'w-7 h-5 sm:w-8 sm:h-6'
+                      } ${
+                        telemetry.indicatorMode === 'left' || telemetry.indicatorMode === 'hazard'
+                          ? telemetry.indicatorBlinkOn
+                            ? 'bg-amber-400 border-amber-200 text-slate-950 shadow-[0_0_8px_rgba(251,191,36,0.7)]'
+                            : 'bg-amber-500/25 border-amber-400/60 text-amber-300'
+                          : 'bg-slate-900/90 border-white/10 text-slate-400 active:bg-slate-800'
+                      }`}
+                    >
+                      <ChevronLeft className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.vibrate?.(10);
+                        actionsRef.current?.toggleIndicator('hazard');
+                      }}
+                      aria-label="Hazard Lights"
+                      className={`flex items-center justify-center rounded border transition-colors ${
+                        isShortLandscape ? 'w-6 h-5' : 'w-7 h-5 sm:w-8 sm:h-6'
+                      } ${
+                        telemetry.indicatorMode === 'hazard'
+                          ? telemetry.indicatorBlinkOn
+                            ? 'bg-red-500 border-red-200 text-white shadow-[0_0_8px_rgba(239,68,68,0.75)]'
+                            : 'bg-red-500/25 border-red-400/60 text-red-300'
+                          : 'bg-slate-900/90 border-white/10 text-red-400/80 active:bg-slate-800'
+                      }`}
+                    >
+                      <TriangleAlert className="w-2.5 h-2.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.vibrate?.(8);
+                        actionsRef.current?.toggleIndicator('right');
+                      }}
+                      aria-label="Right Indicator"
+                      className={`flex items-center justify-center rounded border transition-colors ${
+                        isShortLandscape ? 'w-6 h-5' : 'w-7 h-5 sm:w-8 sm:h-6'
+                      } ${
+                        telemetry.indicatorMode === 'right' || telemetry.indicatorMode === 'hazard'
+                          ? telemetry.indicatorBlinkOn
+                            ? 'bg-amber-400 border-amber-200 text-slate-950 shadow-[0_0_8px_rgba(251,191,36,0.7)]'
+                            : 'bg-amber-500/25 border-amber-400/60 text-amber-300'
+                          : 'bg-slate-900/90 border-white/10 text-slate-400 active:bg-slate-800'
+                      }`}
+                    >
+                      <ChevronRight className="w-3 h-3" />
+                    </button>
+                  </div>
+                )}
+
+                {/* Multi-Touch Captured Gas, Brake & Handbrake Pedals */}
+                <div className={`flex items-end touch-none ${isShortLandscape ? 'gap-1' : 'gap-1.5 sm:gap-2'}`}>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      controlInputRef.current.handbrake = true;
+                      setPedalsActive((p) => ({ ...p, park: true }));
+                      navigator.vibrate?.(10);
+                    }}
+                    onPointerUp={() => {
+                      controlInputRef.current.handbrake = false;
+                      setPedalsActive((p) => ({ ...p, park: false }));
+                    }}
+                    onPointerCancel={() => {
+                      controlInputRef.current.handbrake = false;
+                      setPedalsActive((p) => ({ ...p, park: false }));
+                    }}
+                    onLostPointerCapture={() => {
+                      controlInputRef.current.handbrake = false;
+                      setPedalsActive((p) => ({ ...p, park: false }));
+                    }}
+                    className={`rounded-xl border font-display font-bold shadow-lg touch-none transition-transform ${
+                      isShortLandscape ? 'w-11 h-12 text-[10px]' : 'w-12 h-16 sm:w-14 sm:h-18 text-[11px]'
+                    } ${
+                      pedalsActive.park
+                        ? 'bg-amber-500 border-amber-300 text-slate-950 scale-95'
+                        : 'bg-slate-900/92 border-white/15 text-amber-300'
+                    }`}
+                  >
+                    {isShortLandscape ? 'P' : 'PARK'}
+                  </button>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      audioEngine.init();
+                      controlInputRef.current.brake = 1;
+                      setPedalsActive((p) => ({ ...p, brake: true }));
+                    }}
+                    onPointerUp={() => {
+                      controlInputRef.current.brake = 0;
+                      setPedalsActive((p) => ({ ...p, brake: false }));
+                    }}
+                    onPointerCancel={() => {
+                      controlInputRef.current.brake = 0;
+                      setPedalsActive((p) => ({ ...p, brake: false }));
+                    }}
+                    onLostPointerCapture={() => {
+                      controlInputRef.current.brake = 0;
+                      setPedalsActive((p) => ({ ...p, brake: false }));
+                    }}
+                    className={`rounded-xl border font-display font-bold shadow-lg touch-none transition-transform ${
+                      isShortLandscape ? 'w-12 h-16 text-[10px]' : 'w-14 h-22 sm:w-16 sm:h-24 text-xs'
+                    } ${
+                      pedalsActive.brake
+                        ? 'bg-red-500 border-red-300 text-white scale-95'
+                        : 'bg-red-950/92 border-red-400/35 text-red-200'
+                    }`}
+                  >
+                    BRAKE
+                  </button>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      audioEngine.init();
+                      controlInputRef.current.throttle = 1;
+                      setPedalsActive((p) => ({ ...p, gas: true }));
+                    }}
+                    onPointerUp={() => {
+                      controlInputRef.current.throttle = 0;
+                      setPedalsActive((p) => ({ ...p, gas: false }));
+                    }}
+                    onPointerCancel={() => {
+                      controlInputRef.current.throttle = 0;
+                      setPedalsActive((p) => ({ ...p, gas: false }));
+                    }}
+                    onLostPointerCapture={() => {
+                      controlInputRef.current.throttle = 0;
+                      setPedalsActive((p) => ({ ...p, gas: false }));
+                    }}
+                    className={`rounded-xl border font-display font-bold shadow-lg touch-none transition-transform ${
+                      isShortLandscape ? 'w-[52px] h-[72px] text-[10px]' : 'w-16 h-28 sm:w-18 sm:h-32 text-xs'
+                    } ${
+                      pedalsActive.gas
+                        ? 'bg-emerald-500 border-emerald-300 text-slate-950 scale-95'
+                        : 'bg-emerald-950/92 border-emerald-400/45 text-emerald-200'
+                    }`}
+                  >
+                    GAS
+                  </button>
+                </div>
               </div>
             </div>
           )}
