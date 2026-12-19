@@ -35,6 +35,7 @@ import {
 import { ControlInputState, SimulatorActions, TaxiCanvas } from './components/TaxiCanvas';
 import { SteeringControls } from './components/SteeringControls';
 import { WalkControls } from './components/WalkControls';
+import { WalkControls } from './components/WalkControls';
 import { Minimap } from './components/Minimap';
 import { TachometerDial } from './components/TachometerDial';
 import { GarageModal } from './components/GarageModal';
@@ -156,6 +157,7 @@ export default function App() {
   const [homeMenuOpen, setHomeMenuOpen] = useState(true);
   const [selectedRole, setSelectedRole] = useState<GameRole>('taxi');
   const [gameOverState, setGameOverState] = useState<GameOverState | null>(null);
+  const [aiming, setAiming] = useState(false);
   const [aiming, setAiming] = useState(false);
 
   const [garageOpen, setGarageOpen] = useState(false);
