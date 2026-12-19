@@ -34,6 +34,7 @@ import {
 } from 'lucide-react';
 import { ControlInputState, SimulatorActions, TaxiCanvas } from './components/TaxiCanvas';
 import { SteeringControls } from './components/SteeringControls';
+import { WalkControls } from './components/WalkControls';
 import { Minimap } from './components/Minimap';
 import { TachometerDial } from './components/TachometerDial';
 import { GarageModal } from './components/GarageModal';
@@ -155,6 +156,7 @@ export default function App() {
   const [homeMenuOpen, setHomeMenuOpen] = useState(true);
   const [selectedRole, setSelectedRole] = useState<GameRole>('taxi');
   const [gameOverState, setGameOverState] = useState<GameOverState | null>(null);
+  const [aiming, setAiming] = useState(false);
 
   const [garageOpen, setGarageOpen] = useState(false);
   const [radioOpen, setRadioOpen] = useState(false);
@@ -1294,16 +1296,28 @@ export default function App() {
                   </div>
                 )}
 
-                <SteeringControls
-                  scheme={controlScheme}
-                  visualSteerAngle={telemetry.steeringAngle}
-                  controlInputRef={controlInputRef}
-                  isCssRotated={viewportMetrics.isPortrait}
-                  isCompact={isShortLandscape}
-                  onToggleScheme={() =>
-                    setControlScheme((s) => (s === 'wheel' ? 'arrows' : s === 'arrows' ? 'tilt' : 'wheel'))
-                  }
-                />
+                {telemetry.onFoot ? (
+                  <WalkControls
+                    controlInputRef={controlInputRef}
+                    isCompact={isShortLandscape}
+                    aiming={aiming}
+                    onToggleAim={() => {
+                      setAiming((v) => !v);
+                      actionsRef.current?.toggleWeapon();
+                    }}
+                  />
+                ) : (
+                  <SteeringControls
+                    scheme={controlScheme}
+                    visualSteerAngle={telemetry.steeringAngle}
+                    controlInputRef={controlInputRef}
+                    isCssRotated={viewportMetrics.isPortrait}
+                    isCompact={isShortLandscape}
+                    onToggleScheme={() =>
+                      setControlScheme((s) => (s === 'wheel' ? 'arrows' : s === 'arrows' ? 'tilt' : 'wheel'))
+                    }
+                  />
+                )}
               </div>
 
               {/* Ultra-Compact Mobile Single-Row Control Bar (fits cleanly on short Android landscape screens) */}
