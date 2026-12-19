@@ -491,15 +491,147 @@ function formatErrorMessage(err: unknown): string {
   return 'File missing or failed to load (404 / parse error)';
 }
 
+const GLB_CACHE_NAME = 'mzansi-glb-models-v1';
+const REAL_CORE_GLB_PATHS = [
+  QUANTUM_GLX_2020_GLB_PATH,
+  '/2014_volkswagen_golf_gti_mk7.glb',
+  '/2018_ford_everestendeavour.glb',
+  EVEREST_SECURITY_GLB_PATH,
+  AMBULANCE_GLB_PATH,
+  '/ford_transit_l2h2.glb',
+  '/models/sesfikile_minibus.glb',
+];
+
 const glbLoadQueue: (() => void)[] = [];
 let activeGlbLoads = 0;
 const MAX_CONCURRENT_GLB_LOADS = 2;
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => {
+    failedGlbPaths.clear();
+  });
+}
+
+function baseDirFromUrl(url: string): string {
+  const clean = url.split('?')[0].split('#')[0];
+  const idx = clean.lastIndexOf('/');
+  return idx >= 0 ? clean.slice(0, idx + 1) : '/';
+}
+
+function isValidGlbOrGltfBuffer(buf: ArrayBuffer): boolean {
+  if (!buf || buf.byteLength < 12) return false;
+  const view = new Uint8Array(buf, 0, Math.min(32, buf.byteLength));
+  // Binary GLB magic header: ASCII "glTF" (0x67, 0x6c, 0x54, 0x46)
+  if (view[0] === 0x67 && view[1] === 0x6c && view[2] === 0x54 && view[3] === 0x46) {
+    return true;
+  }
+  // Skip UTF-8 BOM & leading whitespace for JSON .gltf files
+  let i = 0;
+  if (view.length >= 3 && view[0] === 0xef && view[1] === 0xbb && view[2] === 0xbf) i = 3;
+  while (i < view.length && (view[i] === 0x20 || view[i] === 0x09 || view[i] === 0x0a || view[i] === 0x0d)) {
+    i++;
+  }
+  // Plain-text .gltf JSON must begin with '{'; reject HTML ('<', '<!doctype ...') immediately
+  return i < view.length && view[i] === 0x7b;
+}
+
+async function readGlbFromCacheStorage(url: string): Promise<ArrayBuffer | null> {
+  if (typeof caches === 'undefined') return null;
+  try {
+    const cache = await caches.open(GLB_CACHE_NAME);
+    const match = (await cache.match(url, { ignoreSearch: true })) || (await caches.match(url, { ignoreSearch: true }));
+    if (!match) return null;
+    const contentType = match.headers.get('content-type') || '';
+    if (/text\/html/i.test(contentType)) {
+      void cache.delete(url, { ignoreSearch: true });
+      return null;
+    }
+    const buf = await match.arrayBuffer();
+    if (!isValidGlbOrGltfBuffer(buf)) {
+      void cache.delete(url, { ignoreSearch: true });
+      return null;
+    }
+    return buf;
+  } catch {
+    return null;
+  }
+}
+
+async function writeGlbToCacheStorage(url: string, response: Response): Promise<void> {
+  if (typeof caches === 'undefined' || !response.ok) return;
+  const contentType = response.headers.get('content-type') || '';
+  if (/text\/html/i.test(contentType)) return;
+  try {
+    const cache = await caches.open(GLB_CACHE_NAME);
+    await cache.put(url, response);
+  } catch {
+    // Storage quota full or unavailable — ignore safely
+  }
+}
+
+function fetchGlbArrayBufferOfflineSafe(safePath: string): Promise<ArrayBuffer | null> {
+  return (async () => {
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (offline) {
+      return await readGlbFromCacheStorage(safePath);
+    }
+
+    // Try Cache Storage first for instant, zero-bandwidth offline-capable loading
+    const cachedBuf = await readGlbFromCacheStorage(safePath);
+    if (cachedBuf && isValidGlbOrGltfBuffer(cachedBuf)) {
+      return cachedBuf;
+    }
+
+    const res = await fetch(safePath, { cache: 'default' });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status} ${res.statusText || ''}`.trim());
+    }
+    const contentType = res.headers.get('content-type') || '';
+    if (/text\/html/i.test(contentType)) {
+      throw new Error('Asset not found (returned HTML)');
+    }
+    const buf = await res.clone().arrayBuffer();
+    if (!isValidGlbOrGltfBuffer(buf)) {
+      throw new Error('Asset not found (invalid GLB/GLTF payload)');
+    }
+    void writeGlbToCacheStorage(safePath, res);
+    return buf;
+  })();
+}
 
 function pumpGlbLoadQueue() {
   while (activeGlbLoads < MAX_CONCURRENT_GLB_LOADS && glbLoadQueue.length > 0) {
     const startNext = glbLoadQueue.shift();
     if (startNext) startNext();
   }
+}
+
+function finalizeLoadedGltf(
+  path: string,
+  safePath: string,
+  sceneRoot: THREE.Group,
+  resolve: (value: THREE.Group | null) => void
+) {
+  let meshCount = 0;
+  sceneRoot.traverse((child) => {
+    if ((child as THREE.Mesh).isMesh) meshCount++;
+  });
+  const visBox = computeVisibleVehicleBounds(sceneRoot);
+  const sz = new THREE.Vector3();
+  visBox.getSize(sz);
+  rawGlbCache.set(safePath, sceneRoot);
+  const sizeM = `${sz.x.toFixed(1)}×${sz.y.toFixed(1)}×${sz.z.toFixed(1)}m`;
+  updateGlbDiagnostic(path, {
+    status: 'loaded',
+    url: safePath,
+    meshCount,
+    sizeM,
+    error: undefined,
+    fallbackUsed: undefined,
+  });
+  activeGlbLoads = Math.max(0, activeGlbLoads - 1);
+  window.setTimeout(pumpGlbLoadQueue, 16);
+  resolve(sceneRoot);
 }
 
 function loadRawGlbOnce(path: string): Promise<THREE.Group | null> {
@@ -520,52 +652,77 @@ function loadRawGlbOnce(path: string): Promise<THREE.Group | null> {
   const p = new Promise<THREE.Group | null>((resolve) => {
     const runLoad = () => {
       activeGlbLoads++;
-      gltfLoader.load(
-        safePath,
-        (gltf) => {
-          const sceneRoot = gltf.scene;
-          let meshCount = 0;
-          sceneRoot.traverse((child) => {
-            if ((child as THREE.Mesh).isMesh) meshCount++;
-          });
-          const visBox = computeVisibleVehicleBounds(sceneRoot);
-          const sz = new THREE.Vector3();
-          visBox.getSize(sz);
-          rawGlbCache.set(safePath, sceneRoot);
-          const sizeM = `${sz.x.toFixed(1)}×${sz.y.toFixed(1)}×${sz.z.toFixed(1)}m`;
-          updateGlbDiagnostic(path, {
-            status: 'loaded',
-            url: safePath,
-            meshCount,
-            sizeM,
-            error: undefined,
-            fallbackUsed: undefined,
-          });
-          activeGlbLoads = Math.max(0, activeGlbLoads - 1);
-          window.setTimeout(pumpGlbLoadQueue, 16);
-          resolve(sceneRoot);
-        },
-        undefined,
-        (err) => {
-          const msg = formatErrorMessage(err);
+      const handleFailure = (err: unknown) => {
+        const msg = formatErrorMessage(err);
+        const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+        // Never permanently poison a GLB path because the user temporarily went offline
+        if (!isOffline) {
           failedGlbPaths.add(safePath);
-          updateGlbDiagnostic(path, {
-            status: 'error',
-            url: safePath,
-            error: msg,
-          });
-          console.warn(`[GLB ERROR] ${filenameFromPath(path)} -> ${safePath}: ${msg}`);
-          activeGlbLoads = Math.max(0, activeGlbLoads - 1);
-          window.setTimeout(pumpGlbLoadQueue, 16);
-          resolve(null);
+        } else {
+          rawGlbPromises.delete(safePath);
         }
-      );
+        updateGlbDiagnostic(path, {
+          status: 'error',
+          url: safePath,
+          error: isOffline ? 'Offline (not cached yet)' : msg,
+        });
+        if (!isOffline) {
+          console.warn(`[GLB ERROR] ${filenameFromPath(path)} -> ${safePath}: ${msg}`);
+        }
+        activeGlbLoads = Math.max(0, activeGlbLoads - 1);
+        window.setTimeout(pumpGlbLoadQueue, 16);
+        resolve(null);
+      };
+
+      const safeParseBuffer = (buf: ArrayBuffer) => {
+        if (!isValidGlbOrGltfBuffer(buf)) {
+          handleFailure(new Error('Invalid GLB/GLTF payload (expected binary glTF or JSON)'));
+          return;
+        }
+        try {
+          gltfLoader.parse(
+            buf,
+            baseDirFromUrl(safePath),
+            (gltf) => finalizeLoadedGltf(path, safePath, gltf.scene, resolve),
+            (parseErr) => handleFailure(parseErr)
+          );
+        } catch (syncErr) {
+          handleFailure(syncErr);
+        }
+      };
+
+      fetchGlbArrayBufferOfflineSafe(safePath)
+        .then((buf) => {
+          if (!buf || !isValidGlbOrGltfBuffer(buf)) {
+            handleFailure(new Error('Offline cache miss'));
+            return;
+          }
+          safeParseBuffer(buf);
+        })
+        .catch(async (fetchErr) => {
+          // Last-resort check in Cache Storage (handles flaky mobile connections)
+          const fallbackBuf = await readGlbFromCacheStorage(safePath);
+          if (fallbackBuf && isValidGlbOrGltfBuffer(fallbackBuf)) {
+            safeParseBuffer(fallbackBuf);
+            return;
+          }
+          handleFailure(fetchErr);
+        });
     };
     glbLoadQueue.push(runLoad);
     pumpGlbLoadQueue();
   });
   rawGlbPromises.set(safePath, p);
   return p;
+}
+
+function findAnyCachedVehicleGlb(preferredPaths: string[]): { raw: THREE.Group; resolvedPath: string } | null {
+  for (const p of preferredPaths) {
+    const safe = safeGlbUrl(p);
+    const hit = rawGlbCache.get(safe);
+    if (hit) return { raw: hit, resolvedPath: safe };
+  }
+  return null;
 }
 
 async function loadRawGlbWithFallback(
@@ -604,10 +761,12 @@ function getCachedGlbSync(path: string, fallbackPath?: string): { raw: THREE.Gro
   const safePath = safeGlbUrl(path);
   const direct = rawGlbCache.get(safePath);
   if (direct) return { raw: direct, resolvedPath: safePath };
-  if (fallbackPath && !fallbackPath.startsWith('procedural:') && failedGlbPaths.has(safePath)) {
+  if (fallbackPath && !fallbackPath.startsWith('procedural:')) {
     const safeFb = safeGlbUrl(fallbackPath);
     const fb = rawGlbCache.get(safeFb);
-    if (fb) return { raw: fb, resolvedPath: safeFb };
+    if (fb && (failedGlbPaths.has(safePath) || (typeof navigator !== 'undefined' && navigator.onLine === false))) {
+      return { raw: fb, resolvedPath: safeFb };
+    }
   }
   return null;
 }
@@ -743,9 +902,7 @@ export function preloadAllRosterGlbs() {
   preloadedAllRoster = true;
   const seen = new Set<string>();
   const allPaths = [
-    QUANTUM_GLX_2020_GLB_PATH,
-    EVEREST_SECURITY_GLB_PATH,
-    AMBULANCE_GLB_PATH,
+    ...REAL_CORE_GLB_PATHS,
     ...TRAFFIC_GLB_MODELS.map((m) => m.path),
     ...EMERGENCY_GLB_MODELS.map((m) => m.path),
   ];
@@ -760,7 +917,7 @@ export function preloadAllRosterGlbs() {
   uniquePaths.forEach((p, idx) => {
     window.setTimeout(() => {
       void loadRawGlbOnce(p);
-    }, 600 + idx * 320);
+    }, 350 + idx * 240);
   });
 }
 
@@ -1222,6 +1379,8 @@ function attachNormalizedWheelsToGlb(
         }
       }
       pos.needsUpdate = true;
+      geoClone.computeBoundingBox();
+      geoClone.computeBoundingSphere();
     }
     geoClone.userData = { ...(geoClone.userData || {}), sharedPool: true };
     recessedMergedGeoCache.set(gKey, geoClone);
@@ -1304,8 +1463,11 @@ function buildNormalizedVehicleFromRaw(
   const normSize = new THREE.Vector3();
   normBox.getSize(normSize);
 
-  const shouldTint = Boolean((opts.allowBodyTint && opts.customColorHex) || opts.sapsLivery);
-  const tintHex = opts.sapsLivery ? '#f8fafc' : opts.customColorHex || '#f8fafc';
+  const applySapsLivery = Boolean(
+    opts.sapsLivery && !/saps_gti-update|saps_hilux-update/i.test(resolvedPath)
+  );
+  const shouldTint = Boolean((opts.allowBodyTint && opts.customColorHex) || applySapsLivery);
+  const tintHex = applySapsLivery ? '#f8fafc' : opts.customColorHex || '#f8fafc';
 
   const isSrgSecurityGlb = /srg|everest/i.test(resolvedPath);
 
@@ -1315,6 +1477,9 @@ function buildNormalizedVehicleFromRaw(
     if (!mesh.visible) return; // keep skipped ground/shadow planes hidden
     mesh.castShadow = opts.castShadow ?? opts.wheelDetail === 'hero';
     mesh.receiveShadow = opts.wheelDetail === 'hero';
+    if (mesh.geometry && !mesh.geometry.boundingSphere) {
+      mesh.geometry.computeBoundingSphere();
+    }
 
     const ensureDoubleSide = (mat: THREE.Material) => {
       if ('side' in mat) mat.side = THREE.DoubleSide;
@@ -1343,6 +1508,9 @@ function buildNormalizedVehicleFromRaw(
       const clonedMat = origMat.clone() as THREE.MeshPhysicalMaterial;
       clonedMat.color = new THREE.Color(tintHex);
       clonedMat.side = THREE.DoubleSide;
+      clonedMat.transparent = false;
+      clonedMat.opacity = 1;
+      clonedMat.depthWrite = true;
       if (clonedMat.roughness !== undefined) {
         clonedMat.roughness = Math.min(clonedMat.roughness, 0.28);
       }
@@ -1387,7 +1555,7 @@ function buildNormalizedVehicleFromRaw(
     attachProceduralDeliveryLivery(wrapper, clone, normSize);
   }
 
-  if (opts.sapsLivery) {
+  if (applySapsLivery && opts.sapsLivery) {
     attachProceduralSapsLiveryAndLightbar(
       wrapper,
       clone,
@@ -3037,15 +3205,48 @@ export function createSesfikileTaxi(
   const wheels: THREE.Group[] = [];
   const frontWheelPivots: THREE.Group[] = [];
 
-  attachGlbModelIntoRoot(glbContainer, wheels, frontWheelPivots, QUANTUM_GLX_2020_GLB_PATH, undefined, {
-    targetLength: QUANTUM_GLX_2020_TARGET_LENGTH,
-    customColorHex: mainColor,
-    allowBodyTint: true,
-    hasSaRibbon: true,
-    wheelDetail,
-    rimColor: 0xf8fafc,
-    castShadow: wheelDetail === 'hero',
-  });
+  attachGlbModelIntoRoot(
+    glbContainer,
+    wheels,
+    frontWheelPivots,
+    QUANTUM_GLX_2020_GLB_PATH,
+    '/models/sesfikile_minibus.glb',
+    {
+      targetLength: QUANTUM_GLX_2020_TARGET_LENGTH,
+      customColorHex: mainColor,
+      allowBodyTint: true,
+      hasSaRibbon: true,
+      wheelDetail,
+      rimColor: 0xf8fafc,
+      castShadow: wheelDetail === 'hero',
+    },
+    () => {
+      // Offline cold-start safety net so the player taxi body is never invisible
+      const anyCached = findAnyCachedVehicleGlb(REAL_CORE_GLB_PATHS);
+      if (anyCached) {
+        const built = buildNormalizedVehicleFromRaw(anyCached.raw, anyCached.resolvedPath, {
+          targetLength: QUANTUM_GLX_2020_TARGET_LENGTH,
+          customColorHex: mainColor,
+          allowBodyTint: true,
+          hasSaRibbon: true,
+          wheelDetail,
+          rimColor: 0xf8fafc,
+          castShadow: wheelDetail === 'hero',
+          outWheels: wheels,
+          outFrontPivots: frontWheelPivots,
+        });
+        glbContainer.add(built);
+        return;
+      }
+      const fb = buildProceduralCivilianModelRig('nissan-4x4', mainColor, wheelDetail, {
+        targetLength: QUANTUM_GLX_2020_TARGET_LENGTH,
+        rimColor: 0xf8fafc,
+      });
+      glbContainer.add(fb.group);
+      wheels.push(...fb.wheels);
+      frontWheelPivots.push(...fb.frontWheelPivots);
+    }
+  );
 
   // Build detailed 16-seater Quantum GLX cabin interior + commuter avatars for hero player taxis
   const cabin =
@@ -3872,16 +4073,12 @@ export function createPoliceVehicle(
     ) ||
     EMERGENCY_GLB_MODELS[0];
 
-  // Use our curved 3D Toyota Hilux Prisoner Transporter directly only for procedural prisoner van units
-  if (
-    entry.id === 'metro-hilux-prisoner' ||
-    entry.path.startsWith('procedural:hilux-prisoner')
-  ) {
-    return createCurvedHiluxTransporterRig(
-      entry.id === 'metro-hilux-prisoner' ? 'Metro Police' : agency,
-      wheelDetail
-    );
-  }
+  const defaultGlbFallback =
+    entry.fallbackPath && !entry.fallbackPath.startsWith('procedural:')
+      ? entry.fallbackPath
+      : entry.targetLength >= 4.85
+        ? '/2018_ford_everestendeavour.glb'
+        : '/2014_volkswagen_golf_gti_mk7.glb';
 
   const g = new THREE.Group();
   const wheels: THREE.Group[] = [];
@@ -3903,7 +4100,7 @@ export function createPoliceVehicle(
     wheels,
     frontWheelPivots,
     entry.path,
-    entry.fallbackPath,
+    defaultGlbFallback,
     {
       targetLength: entry.targetLength,
       allowBodyTint: entry.allowBodyTint ?? Boolean(sapsLivery),
@@ -3919,26 +4116,34 @@ export function createPoliceVehicle(
       outBlueLights: blueLights,
     },
     () => {
-      if (
-        entry.fallbackPath === 'procedural:nissan-4x4' ||
-        entry.fallbackPath === 'procedural:ford-ranger' ||
-        entry.fallbackPath === 'procedural:hatchback' ||
-        entry.fallbackPath === 'procedural:sedan'
-      ) {
-        const procStyle = entry.fallbackPath.replace('procedural:', '') as ProceduralVehicleStyle;
-        const proc = buildProceduralCivilianModelRig(procStyle, entry.defaultColor || '#1e293b', wheelDetail, {
+      // Offline cold-start safety net: try any already-cached real 3D vehicle GLB before falling back
+      const anyCached = findAnyCachedVehicleGlb([
+        defaultGlbFallback,
+        '/2018_ford_everestendeavour.glb',
+        '/2014_volkswagen_golf_gti_mk7.glb',
+        '/ford_transit_l2h2.glb',
+        ...REAL_CORE_GLB_PATHS,
+      ]);
+      if (anyCached) {
+        const built = buildNormalizedVehicleFromRaw(anyCached.raw, anyCached.resolvedPath, {
           targetLength: entry.targetLength,
+          allowBodyTint: true,
+          customColorHex: sapsLivery ? '#f8fafc' : entry.defaultColor,
           sapsLivery,
           hiddenWindowLights: isUnmarked,
+          hasSaRibbon: false,
+          wheelDetail,
+          rimColor: 0xcbd5e1,
+          castShadow: wheelDetail === 'hero',
+          outWheels: wheels,
+          outFrontPivots: frontWheelPivots,
           outRedLights: redLights,
           outBlueLights: blueLights,
         });
-        g.add(proc.group);
-        wheels.push(...proc.wheels);
-        frontWheelPivots.push(...proc.frontWheelPivots);
+        g.add(built);
         return;
       }
-      // If external .glb (e.g. nissan_navara_2021_calibre_e.glb) is not yet in public/, fall back to curved police rig
+      // Last-resort offline-only guard so the police vehicle body never disappears if zero GLBs are cached
       const fb = createCurvedHiluxTransporterRig(resolvedAgency, wheelDetail);
       g.add(fb.group);
       wheels.push(...fb.wheels);
@@ -3982,15 +4187,52 @@ export function createSecuritySuv(
   const wheels: THREE.Group[] = [];
   const frontWheelPivots: THREE.Group[] = [];
 
-  attachGlbModelIntoRoot(g, wheels, frontWheelPivots, entry.path, entry.fallbackPath, {
-    targetLength: entry.targetLength,
-    allowBodyTint: false,
-    hasSaRibbon: false,
-    wheelDetail,
-    rimColor: 0xcbd5e1,
-    castShadow: wheelDetail === 'hero',
-    headingOffset: entry.headingOffset,
-  });
+  attachGlbModelIntoRoot(
+    g,
+    wheels,
+    frontWheelPivots,
+    entry.path,
+    entry.fallbackPath,
+    {
+      targetLength: entry.targetLength,
+      allowBodyTint: false,
+      hasSaRibbon: false,
+      wheelDetail,
+      rimColor: 0xcbd5e1,
+      castShadow: wheelDetail === 'hero',
+      headingOffset: entry.headingOffset,
+    },
+    () => {
+      // Offline safety net so the SRG Security SUV body never disappears
+      const anyCached = findAnyCachedVehicleGlb([
+        '/2018_ford_everestendeavour.glb',
+        EVEREST_SECURITY_GLB_PATH,
+        ...REAL_CORE_GLB_PATHS,
+      ]);
+      if (anyCached) {
+        const built = buildNormalizedVehicleFromRaw(anyCached.raw, anyCached.resolvedPath, {
+          targetLength: entry.targetLength,
+          allowBodyTint: true,
+          customColorHex: '#f97316',
+          hasSaRibbon: false,
+          wheelDetail,
+          rimColor: 0xcbd5e1,
+          castShadow: wheelDetail === 'hero',
+          outWheels: wheels,
+          outFrontPivots: frontWheelPivots,
+        });
+        g.add(built);
+        return;
+      }
+      const fb = buildProceduralCivilianModelRig('nissan-4x4', '#f97316', wheelDetail, {
+        targetLength: entry.targetLength,
+        rimColor: 0xcbd5e1,
+      });
+      g.add(fb.group);
+      wheels.push(...fb.wheels);
+      frontWheelPivots.push(...fb.frontWheelPivots);
+    }
+  );
 
   // Visible Armed Response roof strobe lightbar housing on the SRG Security Everest SUV
   const roofBarMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.65 });
@@ -4055,15 +4297,52 @@ export function createMetroAmbulance(
   const wheels: THREE.Group[] = [];
   const frontWheelPivots: THREE.Group[] = [];
 
-  attachGlbModelIntoRoot(g, wheels, frontWheelPivots, entry.path, entry.fallbackPath, {
-    targetLength: entry.targetLength,
-    allowBodyTint: false,
-    hasSaRibbon: false,
-    wheelDetail,
-    rimColor: 0xcbd5e1,
-    castShadow: wheelDetail === 'hero',
-    headingOffset: entry.headingOffset,
-  });
+  attachGlbModelIntoRoot(
+    g,
+    wheels,
+    frontWheelPivots,
+    entry.path,
+    entry.fallbackPath,
+    {
+      targetLength: entry.targetLength,
+      allowBodyTint: false,
+      hasSaRibbon: false,
+      wheelDetail,
+      rimColor: 0xcbd5e1,
+      castShadow: wheelDetail === 'hero',
+      headingOffset: entry.headingOffset,
+    },
+    () => {
+      // Offline safety net so the EMS Ambulance body never disappears
+      const anyCached = findAnyCachedVehicleGlb([
+        '/ford_transit_l2h2.glb',
+        AMBULANCE_GLB_PATH,
+        ...REAL_CORE_GLB_PATHS,
+      ]);
+      if (anyCached) {
+        const built = buildNormalizedVehicleFromRaw(anyCached.raw, anyCached.resolvedPath, {
+          targetLength: entry.targetLength,
+          allowBodyTint: true,
+          customColorHex: '#f8fafc',
+          hasSaRibbon: false,
+          wheelDetail,
+          rimColor: 0xcbd5e1,
+          castShadow: wheelDetail === 'hero',
+          outWheels: wheels,
+          outFrontPivots: frontWheelPivots,
+        });
+        g.add(built);
+        return;
+      }
+      const fb = buildProceduralCivilianModelRig('nissan-4x4', '#f8fafc', wheelDetail, {
+        targetLength: entry.targetLength,
+        rimColor: 0xcbd5e1,
+      });
+      g.add(fb.group);
+      wheels.push(...fb.wheels);
+      frontWheelPivots.push(...fb.frontWheelPivots);
+    }
+  );
 
   const { redLights, blueLights } = attachEmergencyGlowSprites(g, 'ambulance', entry.targetLength);
   addContactShadow(g, 2.55, entry.targetLength + 0.25);

@@ -57,8 +57,70 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+          globPatterns: [
+            '**/*.{js,css,html,ico,png,svg,woff,woff2}',
+            'models/*.glb',
+            'ambulance_with_interior.glb',
+            'SRG_security_Everest_2023.glb',
+            'toyota_hiace_passenger_van_l2h3_glx_2020.glb',
+          ],
+          maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
+          runtimeCaching: [
+            {
+              urlPattern: ({url}) => /\.(glb|gltf|wasm)$/i.test(url.pathname),
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'mzansi-glb-models-v1',
+                matchOptions: {
+                  ignoreSearch: true,
+                },
+                expiration: {
+                  maxEntries: 60,
+                  maxAgeSeconds: 60 * 60 * 24 * 90,
+                },
+                cacheableResponse: {
+                  statuses: [200],
+                },
+                plugins: [
+                  {
+                    cacheWillUpdate: async ({response}) => {
+                      if (!response || response.status !== 200) return null;
+                      const ct = response.headers.get('content-type') || '';
+                      if (/text\/html/i.test(ct)) return null;
+                      return response;
+                    },
+                  },
+                ],
+                rangeRequests: true,
+              },
+            },
+            {
+              urlPattern: ({url}) =>
+                url.hostname === 'www.gstatic.com' && url.pathname.startsWith('/draco/'),
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'mzansi-draco-v1',
+                expiration: {
+                  maxEntries: 20,
+                  maxAgeSeconds: 60 * 60 * 24 * 90,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: ({url}) =>
+                url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com',
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'mzansi-fonts-v1',
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+          ],
         },
         devOptions: {
           enabled: true,

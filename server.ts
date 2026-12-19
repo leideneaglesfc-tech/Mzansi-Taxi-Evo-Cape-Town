@@ -433,6 +433,30 @@ async function startServer() {
   }, 15000);
 
   const isProd = process.env.NODE_ENV === 'production';
+  const publicDir = path.resolve(__dirname, 'public');
+  const distDir = path.resolve(__dirname, 'dist');
+  const staticRoot = isProd ? distDir : publicDir;
+
+  // Return genuine 404s for missing 3D model/binary assets so SPA HTML fallback is never served or cached as a .glb
+  app.use((req, res, next) => {
+    if (!/\.(glb|gltf|wasm)$/i.test(req.path)) {
+      next();
+      return;
+    }
+    let decodedPath = req.path;
+    try {
+      decodedPath = decodeURIComponent(req.path);
+    } catch {
+      // Keep raw req.path
+    }
+    const candidate = path.resolve(staticRoot, `.${decodedPath}`);
+    if (!candidate.startsWith(staticRoot + path.sep) || !fs.existsSync(candidate)) {
+      res.status(404).type('text/plain').send('Asset not found');
+      return;
+    }
+    next();
+  });
+
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -445,9 +469,12 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(__dirname, 'dist');
     app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
+    app.get('*', (req, res) => {
+      if (/\.(glb|gltf|wasm)$/i.test(req.path)) {
+        res.status(404).type('text/plain').send('Asset not found');
+        return;
+      }
       const indexHtml = path.join(distDir, 'index.html');
       if (fs.existsSync(indexHtml)) {
         res.sendFile(indexHtml);
