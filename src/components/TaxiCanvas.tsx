@@ -59,6 +59,7 @@ import {
   GlbImportRole,
   PedestrianRig,
   TaxiRig,
+  animateHumanArmedAim,
   animateHumanWalk,
   animateHumanWave,
   computeVisibleVehicleBounds,
@@ -616,15 +617,16 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       z: number;
       heading: number;
     }[] = [
-      // Hero front pair (z = -425): right in front of the player spawn (-450, -435) flanking the open lane!
-      { kind: 'saps', rosterId: 'saps-gti-mk7', colorHex: '#f8fafc', x: -455.2, z: -425, heading: Math.PI - 0.35 },
-      { kind: 'metro', rosterId: 'metro-gti-mk7', colorHex: '#f8fafc', x: -444.8, z: -425, heading: Math.PI + 0.35 },
+      // Hero front row (z = -425): SAPS GTI, Metro GTI & SRG Security Everest visible right ahead of spawn!
+      { kind: 'saps', rosterId: 'saps-gti-mk7', colorHex: '#f8fafc', x: -456.2, z: -425, heading: Math.PI - 0.35 },
+      { kind: 'metro', rosterId: 'metro-gti-mk7', colorHex: '#f8fafc', x: -445.5, z: -425, heading: Math.PI + 0.25 },
+      { kind: 'security', rosterId: 'srg-security-everest', colorHex: '#f97316', x: -437.5, z: -424, heading: Math.PI + 0.48 },
       // Middle row (z = -414): Core Cape Town traffic & taxi fleet
       { kind: 'sedan', rosterId: 'corolla-e180-2014', colorHex: '#f1f5f9', x: -468, z: -414, heading: Math.PI },
       { kind: 'bakkie', rosterId: 'fortuner-2015', colorHex: '#475569', x: -459, z: -414, heading: Math.PI },
       { kind: 'bakkie', rosterId: 'ford-ranger-2023', colorHex: '#b91c1c', x: -441, z: -414, heading: Math.PI },
       { kind: 'taxi', rosterId: 'toyota-hiace-glx-2020', colorHex: '#f8fafc', x: -432, z: -414, heading: Math.PI },
-      // Back row (z = -402): EMS & Private Security (additional SAPS/Metro patrol bays are at every district Police Station)
+      // Back row (z = -402): EMS & extra Security unit
       { kind: 'ambulance', rosterId: 'wc-ems-ambulance', colorHex: '#f8fafc', x: -456, z: -402, heading: Math.PI },
       { kind: 'security', rosterId: 'srg-security-everest', colorHex: '#f97316', x: -444, z: -402, heading: Math.PI },
     ];
@@ -664,7 +666,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
     });
 
     // Spawn AI Traffic strictly from real .glb vehicle rosters (TRAFFIC_GLB_MODELS & EMERGENCY_GLB_MODELS)
-    // Prioritizes SAPS GTI + SAPS Hilux patrols and 2015 Toyota Fortuner + Ford Ranger 2023 Sport traffic even on low-end mobile (12 slots)
+    // Prioritizes SAPS, Metro, SRG Security Everest, Fortuner & Ranger so every tier sees the full Cape Town fleet
     const trafficAgents: TrafficAgent[] = [];
     const trafficSpecs: {
       rosterId: string;
@@ -673,7 +675,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
     }[] = [
       { rosterId: 'saps-gti-mk7', aggressive: false },
       { rosterId: 'saps-navara-2021', aggressive: false },
-      { rosterId: 'saps-corolla-e180', aggressive: false },
+      { rosterId: 'srg-security-everest', color: '#f97316', aggressive: false },
       { rosterId: 'metro-navara-2021', aggressive: false },
       { rosterId: 'metro-gti-mk7', aggressive: false },
       { rosterId: 'fortuner-2015', color: '#475569', aggressive: false },
@@ -681,9 +683,9 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       { rosterId: 'toyota-hiace-glx-2020', color: '#f8fafc', aggressive: true },
       { rosterId: 'corolla-e180-2014', color: '#0369a1', aggressive: false },
       { rosterId: 'wc-ems-ambulance', aggressive: false },
-      { rosterId: 'srg-security-everest', color: '#f97316', aggressive: false },
+      { rosterId: 'saps-corolla-e180', aggressive: false },
       { rosterId: 'saps-hilux-3', aggressive: false },
-      { rosterId: 'saps-gti-4', aggressive: false },
+      { rosterId: 'srg-security-everest', color: '#f97316', aggressive: false },
       { rosterId: 'saps-gti-5', aggressive: false },
       { rosterId: 'saps-corolla-e180', aggressive: false },
       { rosterId: 'metro-hilux-prisoner', aggressive: false },
@@ -1130,6 +1132,8 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         propsRef.current.onVoiceToast('Gaardjie', msg, 'gaardjie');
         audioEngine.speakSlang(msg, 'gaardjie');
       } else if (kind === 'saps' || kind === 'metro') {
+        phys.role = kind;
+        phys.weaponDrawn = true;
         phys.sirenActive = true;
         phys.policeChase = false;
         clearAiPoliceChase();
@@ -1265,6 +1269,8 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           audioEngine.speakSlang(msg, 'police');
         }
       } else if (kind === 'ambulance') {
+        phys.role = 'ems';
+        phys.weaponDrawn = false;
         phys.sirenActive = true;
         phys.policeChase = false;
         clearAiPoliceChase();
@@ -1297,6 +1303,8 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         propsRef.current.onVoiceToast('EMS 10177 Control', msg, 'radio');
         audioEngine.speakSlang(msg, 'radio');
       } else if (kind === 'security') {
+        phys.role = 'security';
+        phys.weaponDrawn = true;
         phys.sirenActive = true;
         phys.policeChase = false;
         phys.securityMode = phys.jobsCompleted % 2 === 0 ? 'alarm' : 'patrol';
@@ -1356,6 +1364,8 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           }
         }
       } else if (kind === 'bakkie') {
+        phys.role = 'taxi';
+        phys.weaponDrawn = false;
         phys.sirenActive = false;
         const farLots = PARKING_LOTS.filter((l) => Math.hypot(l.x - phys.x, l.z - phys.z) > 120);
         const lot = pickRandom(farLots.length ? farLots : PARKING_LOTS);
@@ -1368,6 +1378,8 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           'radio'
         );
       } else if (kind === 'sedan') {
+        phys.role = 'taxi';
+        phys.weaponDrawn = false;
         phys.sirenActive = false;
         const rank = pickRandom(CAPE_TOWN_RANKS);
         phys.activeDestination = rank;
@@ -2127,6 +2139,13 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           spawnX = -220;
           spawnZ = Z_ROADS[0] + getLeftHandLaneOffset('x', 1);
           spawnHeading = getLeftHandLaneHeading('x', 1);
+        } else if (role === 'security') {
+          targetKind = 'security';
+          targetRosterId = 'srg-security-everest';
+          targetColor = '#f97316';
+          spawnX = -320;
+          spawnZ = Z_ROADS[0] + getLeftHandLaneOffset('x', 1);
+          spawnHeading = getLeftHandLaneHeading('x', 1);
         } else if (role === 'ems') {
           targetKind = 'ambulance';
           targetRosterId = 'wc-ems-ambulance';
@@ -2214,9 +2233,15 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         );
       },
       toggleWeapon: () => {
-        const canUse = phys.role === 'saps' || phys.role === 'metro' || phys.vehicleKind === 'saps' || phys.vehicleKind === 'metro' || phys.vehicleKind === 'security';
+        const canUse =
+          phys.role === 'saps' ||
+          phys.role === 'metro' ||
+          phys.role === 'security' ||
+          phys.vehicleKind === 'saps' ||
+          phys.vehicleKind === 'metro' ||
+          phys.vehicleKind === 'security';
         if (!canUse) {
-          propsRef.current.onVoiceToast('Notice', 'Service firearms are reserved for SAPS / Metro officers.', 'radio');
+          propsRef.current.onVoiceToast('Notice', 'Service firearms are reserved for SAPS / Metro / Security officers.', 'radio');
           return;
         }
         phys.weaponDrawn = !phys.weaponDrawn;
@@ -2228,7 +2253,13 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         );
       },
       switchWeapon: () => {
-        const canUse = phys.role === 'saps' || phys.role === 'metro' || phys.vehicleKind === 'saps' || phys.vehicleKind === 'metro' || phys.vehicleKind === 'security';
+        const canUse =
+          phys.role === 'saps' ||
+          phys.role === 'metro' ||
+          phys.role === 'security' ||
+          phys.vehicleKind === 'saps' ||
+          phys.vehicleKind === 'metro' ||
+          phys.vehicleKind === 'security';
         if (!canUse) return;
         phys.weaponKind = phys.weaponKind === 'pistol' ? 'rifle' : 'pistol';
         phys.maxAmmo = phys.weaponKind === 'rifle' ? 30 : 15;
@@ -2249,7 +2280,13 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         audioEngine.playReload();
       },
       fireWeapon: () => {
-        const canUse = phys.role === 'saps' || phys.role === 'metro' || phys.vehicleKind === 'saps' || phys.vehicleKind === 'metro' || phys.vehicleKind === 'security';
+        const canUse =
+          phys.role === 'saps' ||
+          phys.role === 'metro' ||
+          phys.role === 'security' ||
+          phys.vehicleKind === 'saps' ||
+          phys.vehicleKind === 'metro' ||
+          phys.vehicleKind === 'security';
         if (!canUse || phys.gameOver) return;
         if (!phys.weaponDrawn) phys.weaponDrawn = true;
         if (phys.reloading) return;
@@ -2808,8 +2845,28 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         phys.bodyPitch = 0;
         phys.gear = 0;
 
-        if (Math.abs(walkSpeed) > 0.35) {
+        const canUseWeaponNow =
+          phys.role === 'saps' ||
+          phys.role === 'metro' ||
+          phys.role === 'security' ||
+          phys.vehicleKind === 'saps' ||
+          phys.vehicleKind === 'metro' ||
+          phys.vehicleKind === 'security';
+        const showArmedOnFoot = canUseWeaponNow && Boolean(phys.weaponDrawn || propsRef.current.aiming);
+        if (driverWalkRig.weaponPistol) {
+          driverWalkRig.weaponPistol.visible = showArmedOnFoot && phys.weaponKind === 'pistol';
+        }
+        if (driverWalkRig.weaponRifle) {
+          driverWalkRig.weaponRifle.visible = showArmedOnFoot && phys.weaponKind === 'rifle';
+        }
+
+        const isMoving = Math.abs(walkSpeed) > 0.35;
+        if (isMoving) {
           phys.walkPhase += dt * (autoSprint ? 12 : 7.5);
+        }
+        if (showArmedOnFoot) {
+          animateHumanArmedAim(driverWalkRig, isMoving, phys.walkPhase, phys.weaponKind, dt);
+        } else if (isMoving) {
           animateHumanWalk(driverWalkRig, phys.walkPhase, autoSprint ? 1.15 : 0.88);
         } else {
           resetHumanPose(driverWalkRig, dt);
@@ -3314,12 +3371,25 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           }
         }
 
-        // Steering wheel, dashboard needles, gear stick (shown only in Cockpit / Passenger Cabin views)
+        // Steering wheel, dashboard needles, gear stick & patrol firearm mount
         const showCockpitGauges = isInteriorCam;
         playerRig.steeringWheel.visible = showCockpitGauges;
         playerRig.speedNeedle.visible = showCockpitGauges;
         playerRig.rpmNeedle.visible = showCockpitGauges;
         playerRig.gearStick.visible = showCockpitGauges;
+        if (playerRig.cabinWeaponRack) {
+          const armedShift =
+            (phys.role === 'saps' ||
+              phys.role === 'metro' ||
+              phys.role === 'security' ||
+              phys.vehicleKind === 'saps' ||
+              phys.vehicleKind === 'metro' ||
+              phys.vehicleKind === 'security') &&
+            Boolean(phys.weaponDrawn);
+          playerRig.cabinWeaponRack.visible = armedShift;
+          if (playerRig.cabinPistol) playerRig.cabinPistol.visible = armedShift && phys.weaponKind === 'pistol';
+          if (playerRig.cabinRifle) playerRig.cabinRifle.visible = armedShift && phys.weaponKind === 'rifle';
+        }
         playerRig.steeringWheel.rotation.z = phys.steerAngle * 1.65;
         playerRig.speedNeedle.rotation.z = -1.2 + (speedKmh / 180) * 2.4;
         playerRig.rpmNeedle.rotation.z = -1.2 + (phys.rpm / 7200) * 2.4;
@@ -4212,6 +4282,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           const isDutyUnit =
             phys.role === 'saps' ||
             phys.role === 'metro' ||
+            phys.role === 'security' ||
             phys.vehicleKind === 'saps' ||
             phys.vehicleKind === 'metro' ||
             phys.vehicleKind === 'security';
@@ -4619,6 +4690,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           canUseWeapon:
             phys.role === 'saps' ||
             phys.role === 'metro' ||
+            phys.role === 'security' ||
             phys.vehicleKind === 'saps' ||
             phys.vehicleKind === 'metro' ||
             phys.vehicleKind === 'security',

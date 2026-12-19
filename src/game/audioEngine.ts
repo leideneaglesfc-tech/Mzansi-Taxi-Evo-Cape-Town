@@ -3,6 +3,11 @@ import { RadioStationId } from '../types/game';
 class TaxiAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private reverbNode: ConvolverNode | null = null;
+  private reverbSendGain: GainNode | null = null;
+  private clipperCurve: Float32Array<ArrayBuffer> | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
+
   private engineOsc: OscillatorNode | null = null;
   private engineSubOsc: OscillatorNode | null = null;
   private engineGain: GainNode | null = null;
@@ -16,6 +21,7 @@ class TaxiAudioEngine {
   private initialized = false;
   private muted = false;
   private radioVolume = 0.45;
+  private radioDucked = false;
   private station: RadioStationId = 'umhlobo';
   private stepTimer: number | null = null;
   private beatStep = 0;
@@ -28,6 +34,52 @@ class TaxiAudioEngine {
   private reportedVoiceError = false;
   private ttsCooldownUntil = 0;
 
+  // Real music track cache & player (populated by /api/radio-track when available)
+  private realTracksEnabled = true;
+  private trackBlobCache = new Map<RadioStationId, string>();
+  private trackFetchInFlight = new Set<RadioStationId>();
+  private activeMusicEl: HTMLAudioElement | null = null;
+  private activeMusicNode: MediaElementAudioSourceNode | null = null;
+  private activeMusicStation: RadioStationId | null = null;
+  private musicRequestSeq = 0;
+
+  private createStreetReverbIR(ctx: AudioContext): AudioBuffer {
+    const duration = 1.55;
+    const length = Math.floor(ctx.sampleRate * duration);
+    const ir = ctx.createBuffer(2, length, ctx.sampleRate);
+    // Early reflections simulating Cape Town CBD concrete/brick facades + exponential urban decay
+    const tapTimesSec = [0.018, 0.041, 0.073, 0.115, 0.168, 0.24, 0.34];
+    for (let ch = 0; ch < 2; ch++) {
+      const data = ir.getChannelData(ch);
+      let lowpass = 0;
+      for (let i = 0; i < length; i++) {
+        const t = i / ctx.sampleRate;
+        const env = Math.exp(-t * 3.1) * (t < 0.012 ? t / 0.012 : 1);
+        const white = (Math.random() * 2 - 1) * env;
+        lowpass = lowpass * 0.62 + white * 0.38;
+        data[i] = lowpass * 0.45;
+      }
+      tapTimesSec.forEach((tapSec, idx) => {
+        const sampleIdx = Math.min(length - 1, Math.floor((tapSec + ch * 0.004) * ctx.sampleRate));
+        const tapGain = 0.55 * Math.pow(0.72, idx);
+        data[sampleIdx] += (idx % 2 === 0 ? 1 : -1) * tapGain;
+      });
+    }
+    return ir;
+  }
+
+  private createSoftClipperCurve(amount = 36): Float32Array<ArrayBuffer> {
+    const n = 1024;
+    const buf = new ArrayBuffer(n * 4);
+    const curve = new Float32Array(buf);
+    const deg = Math.PI / 180;
+    for (let i = 0; i < n; i++) {
+      const x = (i * 2) / n - 1;
+      curve[i] = ((3 + amount) * x * 20 * deg) / (Math.PI + amount * Math.abs(x));
+    }
+    return curve;
+  }
+
   public init() {
     if (this.initialized) {
       if (this.ctx && this.ctx.state === 'suspended') {
@@ -35,13 +87,25 @@ class TaxiAudioEngine {
       }
       return;
     }
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
 
     this.ctx = new AudioCtx();
     this.masterGain = this.ctx.createGain();
-    this.masterGain.gain.value = this.muted ? 0 : 0.7;
+    this.masterGain.gain.value = this.muted ? 0 : 0.72;
     this.masterGain.connect(this.ctx.destination);
+
+    // Outdoor street convolution reverb bus for realistic ballistic crack decay
+    this.reverbNode = this.ctx.createConvolver();
+    this.reverbNode.buffer = this.createStreetReverbIR(this.ctx);
+    this.reverbSendGain = this.ctx.createGain();
+    this.reverbSendGain.gain.value = 0.65;
+    this.reverbNode.connect(this.reverbSendGain);
+    this.reverbSendGain.connect(this.masterGain);
+
+    this.clipperCurve = this.createSoftClipperCurve(42);
 
     // Engine oscillator pair
     this.engineGain = this.ctx.createGain();
@@ -90,7 +154,7 @@ class TaxiAudioEngine {
     this.voiceGain.gain.value = 1.0;
     this.voiceGain.connect(this.masterGain);
 
-    // Rain ambience bus (filtered pink/white noise loop)
+    // Shared 2-second white/pink noise buffer for rain, screech, percussion, and firearm transients
     const bufferSize = this.ctx.sampleRate * 2;
     const noiseBuf = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
     const out = noiseBuf.getChannelData(0);
@@ -100,6 +164,8 @@ class TaxiAudioEngine {
       out[i] = (lastOut + 0.04 * white) / 1.04;
       lastOut = out[i];
     }
+    this.noiseBuffer = noiseBuf;
+
     const rainSrc = this.ctx.createBufferSource();
     rainSrc.buffer = noiseBuf;
     rainSrc.loop = true;
@@ -130,13 +196,16 @@ class TaxiAudioEngine {
     screechSrc.start();
 
     this.initialized = true;
-    this.startRadioLoop();
+    this.startRadioPlayback();
   }
 
   public setMuted(muted: boolean) {
     this.muted = muted;
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.7, this.ctx.currentTime, 0.05);
+      this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.72, this.ctx.currentTime, 0.05);
+    }
+    if (this.activeMusicEl) {
+      this.activeMusicEl.muted = muted;
     }
   }
 
@@ -147,13 +216,20 @@ class TaxiAudioEngine {
   public setStation(station: RadioStationId) {
     this.station = station;
     this.beatStep = 0;
-    this.startRadioLoop();
+    this.startRadioPlayback();
+  }
+
+  private getEffectiveMusicLevel() {
+    return this.muted ? 0 : this.radioVolume * (this.radioDucked ? 0.14 : 0.45);
   }
 
   public setRadioVolume(vol: number) {
     this.radioVolume = Math.max(0, Math.min(1, vol));
     if (this.radioGain && this.ctx) {
-      this.radioGain.gain.setTargetAtTime(this.radioVolume * 0.45, this.ctx.currentTime, 0.05);
+      this.radioGain.gain.setTargetAtTime(this.getEffectiveMusicLevel(), this.ctx.currentTime, 0.05);
+    }
+    if (this.activeMusicEl && !this.activeMusicNode) {
+      this.activeMusicEl.volume = Math.min(1, this.getEffectiveMusicLevel() * 1.15);
     }
   }
 
@@ -387,63 +463,182 @@ class TaxiAudioEngine {
   public playGunshot(kind: 'pistol' | 'rifle' = 'pistol') {
     this.init();
     if (!this.ctx || !this.masterGain || this.muted) return;
-    const now = this.ctx.currentTime;
-    // Sharp punchy noise crack
-    const dur = kind === 'rifle' ? 0.19 : 0.13;
-    const bufferSize = Math.floor(this.ctx.sampleRate * dur);
-    const buf = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * (kind === 'rifle' ? 0.22 : 0.16)));
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const isRifle = kind === 'rifle';
+    const pitchJitter = 0.94 + Math.random() * 0.12;
+
+    // 1) Supersonic muzzle crack transient (0..28ms) passed through waveshaper saturation
+    const crackDur = isRifle ? 0.042 : 0.028;
+    const crackSamples = Math.floor(ctx.sampleRate * crackDur);
+    const crackBuf = ctx.createBuffer(1, crackSamples, ctx.sampleRate);
+    const crackData = crackBuf.getChannelData(0);
+    for (let i = 0; i < crackSamples; i++) {
+      const env = Math.exp(-i / (crackSamples * (isRifle ? 0.28 : 0.22)));
+      crackData[i] = (Math.random() * 2 - 1) * env;
     }
-    const noise = this.ctx.createBufferSource();
-    noise.buffer = buf;
+    const crackSrc = ctx.createBufferSource();
+    crackSrc.buffer = crackBuf;
 
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(kind === 'rifle' ? 1400 : 1900, now);
-    filter.Q.setValueAtTime(0.85, now);
+    const crackFilter = ctx.createBiquadFilter();
+    crackFilter.type = 'bandpass';
+    crackFilter.frequency.setValueAtTime((isRifle ? 2500 : 1950) * pitchJitter, now);
+    crackFilter.Q.setValueAtTime(0.75, now);
 
-    const gNoise = this.ctx.createGain();
-    gNoise.gain.setValueAtTime(kind === 'rifle' ? 0.36 : 0.28, now);
-    gNoise.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    const shaper = ctx.createWaveShaper();
+    shaper.curve = this.clipperCurve ?? this.createSoftClipperCurve(42);
+    shaper.oversample = '2x';
 
-    noise.connect(filter);
-    filter.connect(gNoise);
-    gNoise.connect(this.masterGain);
-    noise.start(now);
+    const crackGain = ctx.createGain();
+    crackGain.gain.setValueAtTime(isRifle ? 0.85 : 0.68, now);
+    crackGain.gain.exponentialRampToValueAtTime(0.001, now + crackDur);
 
-    // Low chest thump
-    const thump = this.ctx.createOscillator();
-    const gThump = this.ctx.createGain();
-    thump.type = 'triangle';
-    thump.frequency.setValueAtTime(kind === 'rifle' ? 190 : 150, now);
-    thump.frequency.exponentialRampToValueAtTime(38, now + 0.09);
-    gThump.gain.setValueAtTime(0.28, now);
-    gThump.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
-    thump.connect(gThump);
-    gThump.connect(this.masterGain);
+    crackSrc.connect(crackFilter);
+    crackFilter.connect(shaper);
+    shaper.connect(crackGain);
+    crackGain.connect(this.masterGain);
+    if (this.reverbNode) crackGain.connect(this.reverbNode);
+    crackSrc.start(now);
+
+    // 2) Broadband gunpowder blast & urban report tail (dry + wet outdoor echo)
+    const blastDur = isRifle ? 0.34 : 0.24;
+    const blastSamples = Math.floor(ctx.sampleRate * blastDur);
+    const blastBuf = ctx.createBuffer(1, blastSamples, ctx.sampleRate);
+    const blastData = blastBuf.getChannelData(0);
+    let lp = 0;
+    for (let i = 0; i < blastSamples; i++) {
+      const white = Math.random() * 2 - 1;
+      lp = lp * 0.45 + white * 0.55;
+      const env = Math.exp(-i / (blastSamples * (isRifle ? 0.24 : 0.18)));
+      blastData[i] = lp * env;
+    }
+    const blastSrc = ctx.createBufferSource();
+    blastSrc.buffer = blastBuf;
+
+    const blastFilter = ctx.createBiquadFilter();
+    blastFilter.type = 'lowpass';
+    blastFilter.frequency.setValueAtTime((isRifle ? 3600 : 2800) * pitchJitter, now);
+    blastFilter.frequency.exponentialRampToValueAtTime(340, now + blastDur);
+
+    const blastGain = ctx.createGain();
+    blastGain.gain.setValueAtTime(isRifle ? 0.55 : 0.42, now);
+    blastGain.gain.exponentialRampToValueAtTime(0.001, now + blastDur);
+
+    blastSrc.connect(blastFilter);
+    blastFilter.connect(blastGain);
+    blastGain.connect(this.masterGain);
+    if (this.reverbNode) {
+      const wetGain = ctx.createGain();
+      wetGain.gain.setValueAtTime(isRifle ? 0.62 : 0.46, now);
+      blastGain.connect(wetGain);
+      wetGain.connect(this.reverbNode);
+    }
+    blastSrc.start(now);
+
+    // 3) Low-frequency muzzle shockwave / chest thump
+    const thump = ctx.createOscillator();
+    const thumpGain = ctx.createGain();
+    thump.type = 'sine';
+    thump.frequency.setValueAtTime((isRifle ? 215 : 168) * pitchJitter, now);
+    thump.frequency.exponentialRampToValueAtTime(isRifle ? 38 : 34, now + (isRifle ? 0.11 : 0.085));
+    thumpGain.gain.setValueAtTime(isRifle ? 0.54 : 0.44, now);
+    thumpGain.gain.exponentialRampToValueAtTime(0.001, now + (isRifle ? 0.12 : 0.095));
+    thump.connect(thumpGain);
+    thumpGain.connect(this.masterGain);
     thump.start(now);
-    thump.stop(now + 0.11);
+    thump.stop(now + 0.13);
+
+    // 4) Mechanical steel slide / bolt cycle clack (~18ms after ignition)
+    const boltOsc = ctx.createOscillator();
+    const boltGain = ctx.createGain();
+    boltOsc.type = 'triangle';
+    boltOsc.frequency.setValueAtTime((isRifle ? 3100 : 2650) * pitchJitter, now + 0.018);
+    boltOsc.frequency.exponentialRampToValueAtTime(880, now + 0.044);
+    boltGain.gain.setValueAtTime(0.11, now + 0.018);
+    boltGain.gain.exponentialRampToValueAtTime(0.001, now + 0.048);
+    boltOsc.connect(boltGain);
+    boltGain.connect(this.masterGain);
+    boltOsc.start(now + 0.018);
+    boltOsc.stop(now + 0.052);
+
+    // 5) Spent brass casing tinkle bouncing on tar (~290ms + 390ms)
+    [0.29, 0.39].forEach((delaySec, bounceIdx) => {
+      const brassOsc = ctx.createOscillator();
+      const brassGain = ctx.createGain();
+      brassOsc.type = 'sine';
+      const baseHz = (isRifle ? 5600 : 4850) * (0.95 + Math.random() * 0.12);
+      brassOsc.frequency.setValueAtTime(baseHz, now + delaySec);
+      brassOsc.frequency.exponentialRampToValueAtTime(baseHz * 0.88, now + delaySec + 0.045);
+      brassGain.gain.setValueAtTime(bounceIdx === 0 ? 0.045 : 0.022, now + delaySec);
+      brassGain.gain.exponentialRampToValueAtTime(0.0005, now + delaySec + 0.05);
+      brassOsc.connect(brassGain);
+      brassGain.connect(this.masterGain!);
+      brassOsc.start(now + delaySec);
+      brassOsc.stop(now + delaySec + 0.055);
+    });
   }
 
   public playReload() {
     this.init();
     if (!this.ctx || !this.masterGain || this.muted) return;
-    const now = this.ctx.currentTime;
-    [0, 0.18, 0.36].forEach((offset, i) => {
-      if (!this.ctx || !this.masterGain) return;
-      const osc = this.ctx.createOscillator();
-      const g = this.ctx.createGain();
-      osc.type = 'square';
-      osc.frequency.setValueAtTime(i === 2 ? 980 : 620 + i * 110, now + offset);
-      osc.frequency.exponentialRampToValueAtTime(280, now + offset + 0.05);
-      g.gain.setValueAtTime(0.07, now + offset);
-      g.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.06);
-      osc.connect(g);
-      g.connect(this.masterGain);
-      osc.start(now + offset);
-      osc.stop(now + offset + 0.065);
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+
+    // 1) Magazine release latch click (0ms)
+    const latch = ctx.createOscillator();
+    const latchG = ctx.createGain();
+    latch.type = 'triangle';
+    latch.frequency.setValueAtTime(2200, now);
+    latch.frequency.exponentialRampToValueAtTime(750, now + 0.028);
+    latchG.gain.setValueAtTime(0.11, now);
+    latchG.gain.exponentialRampToValueAtTime(0.001, now + 0.032);
+    latch.connect(latchG);
+    latchG.connect(this.masterGain);
+    latch.start(now);
+    latch.stop(now + 0.036);
+
+    // 2) Fresh magazine seating thud (190ms)
+    const mag = ctx.createOscillator();
+    const magG = ctx.createGain();
+    mag.type = 'sine';
+    mag.frequency.setValueAtTime(340, now + 0.19);
+    mag.frequency.exponentialRampToValueAtTime(95, now + 0.24);
+    magG.gain.setValueAtTime(0.18, now + 0.19);
+    magG.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+    mag.connect(magG);
+    magG.connect(this.masterGain);
+    mag.start(now + 0.19);
+    mag.stop(now + 0.26);
+
+    // 3) Steel slide / R5 charging handle rack + lock (380ms & 440ms)
+    [0.38, 0.44].forEach((offset, idx) => {
+      if (this.noiseBuffer) {
+        const slideSrc = ctx.createBufferSource();
+        slideSrc.buffer = this.noiseBuffer;
+        const slideF = ctx.createBiquadFilter();
+        slideF.type = 'bandpass';
+        slideF.frequency.setValueAtTime(idx === 0 ? 2900 : 3400, now + offset);
+        slideF.Q.setValueAtTime(2.8, now + offset);
+        const slideG = ctx.createGain();
+        slideG.gain.setValueAtTime(0.16, now + offset);
+        slideG.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.048);
+        slideSrc.connect(slideF);
+        slideF.connect(slideG);
+        slideG.connect(this.masterGain!);
+        slideSrc.start(now + offset);
+        slideSrc.stop(now + offset + 0.052);
+      }
+      const ping = ctx.createOscillator();
+      const pingG = ctx.createGain();
+      ping.type = 'triangle';
+      ping.frequency.setValueAtTime(idx === 0 ? 1550 : 2450, now + offset);
+      ping.frequency.exponentialRampToValueAtTime(840, now + offset + 0.04);
+      pingG.gain.setValueAtTime(0.09, now + offset);
+      pingG.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.045);
+      ping.connect(pingG);
+      pingG.connect(this.masterGain!);
+      ping.start(now + offset);
+      ping.stop(now + offset + 0.05);
     });
   }
 
@@ -517,6 +712,16 @@ class TaxiAudioEngine {
     this.voiceErrorHandler = handler;
   }
 
+  private setRadioDucked(ducked: boolean) {
+    this.radioDucked = ducked;
+    if (this.radioGain && this.ctx) {
+      this.radioGain.gain.setTargetAtTime(this.getEffectiveMusicLevel(), this.ctx.currentTime, ducked ? 0.08 : 0.18);
+    }
+    if (this.activeMusicEl && !this.activeMusicNode) {
+      this.activeMusicEl.volume = Math.min(1, this.getEffectiveMusicLevel() * 1.15);
+    }
+  }
+
   private stopActiveVoice() {
     if (this.activeVoiceSource) {
       try {
@@ -536,9 +741,7 @@ class TaxiAudioEngine {
       }
       this.activeVoiceEl = null;
     }
-    if (this.radioGain && this.ctx) {
-      this.radioGain.gain.setTargetAtTime(this.radioVolume * 0.45, this.ctx.currentTime, 0.12);
-    }
+    this.setRadioDucked(false);
   }
 
   private playDecodedVoiceBuffer(buf: AudioBuffer) {
@@ -552,17 +755,12 @@ class TaxiAudioEngine {
     src.buffer = buf;
     src.connect(this.voiceGain);
 
-    // Gently duck background radio while Cape Town speaker talks
-    if (this.radioGain) {
-      this.radioGain.gain.setTargetAtTime(this.radioVolume * 0.14, this.ctx.currentTime, 0.08);
-    }
+    this.setRadioDucked(true);
 
     src.onended = () => {
       if (this.activeVoiceSource === src) {
         this.activeVoiceSource = null;
-        if (this.radioGain && this.ctx) {
-          this.radioGain.gain.setTargetAtTime(this.radioVolume * 0.45, this.ctx.currentTime, 0.18);
-        }
+        this.setRadioDucked(false);
       }
     };
 
@@ -659,15 +857,136 @@ class TaxiAudioEngine {
     })();
   }
 
-  private startRadioLoop() {
+  private stopRealMusicPlayer() {
+    if (this.activeMusicNode) {
+      try {
+        this.activeMusicNode.disconnect();
+      } catch {
+        // Ignore disconnect error
+      }
+      this.activeMusicNode = null;
+    }
+    if (this.activeMusicEl) {
+      try {
+        this.activeMusicEl.pause();
+        this.activeMusicEl.removeAttribute('src');
+        this.activeMusicEl.load();
+      } catch {
+        // Ignore cleanup error
+      }
+      this.activeMusicEl = null;
+    }
+    this.activeMusicStation = null;
+  }
+
+  private stopSynthRadioLoop() {
     if (this.stepTimer !== null) {
       window.clearInterval(this.stepTimer);
       this.stepTimer = null;
     }
+  }
+
+  private playRealStationUrl(station: RadioStationId, blobUrl: string) {
+    if (this.station !== station || station === 'off') return;
+    this.stopRealMusicPlayer();
+    const audioEl = new Audio(blobUrl);
+    audioEl.loop = true;
+    audioEl.preload = 'auto';
+    audioEl.muted = this.muted;
+    this.activeMusicEl = audioEl;
+    this.activeMusicStation = station;
+
+    if (this.ctx && this.radioGain) {
+      try {
+        const node = this.ctx.createMediaElementSource(audioEl);
+        node.connect(this.radioGain);
+        this.activeMusicNode = node;
+      } catch {
+        audioEl.volume = Math.min(1, this.getEffectiveMusicLevel() * 1.15);
+      }
+    } else {
+      audioEl.volume = Math.min(1, this.getEffectiveMusicLevel() * 1.15);
+    }
+
+    audioEl
+      .play()
+      .then(() => {
+        if (this.station === station && this.activeMusicEl === audioEl) {
+          // Real music track is now playing cleanly; silence the fallback synth groove
+          this.stopSynthRadioLoop();
+        }
+      })
+      .catch(() => {
+        // Autoplay or decode issue: keep synthesized radio loop active
+      });
+  }
+
+  private async ensureRealStationTrack(station: RadioStationId, reqSeq: number) {
+    if (!this.realTracksEnabled || station === 'off' || typeof window === 'undefined') return;
+    const cached = this.trackBlobCache.get(station);
+    if (cached) {
+      if (this.musicRequestSeq === reqSeq && this.station === station) {
+        this.playRealStationUrl(station, cached);
+      }
+      return;
+    }
+    if (this.trackFetchInFlight.has(station)) return;
+    this.trackFetchInFlight.add(station);
+    try {
+      const res = await fetch(`/api/radio-track?station=${encodeURIComponent(station)}`);
+      if (!res.ok) {
+        if (res.status === 404 || res.status === 501) {
+          this.realTracksEnabled = false;
+        }
+        return;
+      }
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.startsWith('audio/')) return;
+      const blob = await res.blob();
+      if (blob.size < 1024) return;
+      const blobUrl = URL.createObjectURL(blob);
+      this.trackBlobCache.set(station, blobUrl);
+      if (this.musicRequestSeq === reqSeq && this.station === station) {
+        this.playRealStationUrl(station, blobUrl);
+      }
+    } catch {
+      // Keep fallback groove active cleanly
+    } finally {
+      this.trackFetchInFlight.delete(station);
+    }
+  }
+
+  private startRadioPlayback() {
+    const reqSeq = ++this.musicRequestSeq;
+    const targetStation = this.station;
+    if (targetStation === 'off') {
+      this.stopSynthRadioLoop();
+      this.stopRealMusicPlayer();
+      return;
+    }
+
+    const cachedUrl = this.trackBlobCache.get(targetStation);
+    if (cachedUrl) {
+      this.stopSynthRadioLoop();
+      this.playRealStationUrl(targetStation, cachedUrl);
+      return;
+    }
+
+    if (this.activeMusicStation && this.activeMusicStation !== targetStation) {
+      this.stopRealMusicPlayer();
+    }
+
+    // Play rich fallback groove immediately while real track streams/caches
+    this.startSynthRadioLoop();
+    void this.ensureRealStationTrack(targetStation, reqSeq);
+  }
+
+  private startSynthRadioLoop() {
+    this.stopSynthRadioLoop();
     if (this.station === 'off') return;
 
-    const bpm = this.station === 'umhlobo' ? 105 : this.station === 'goodhope' ? 124 : 116;
-    const stepMs = (60 / bpm / 2) * 1000; // eighth-note groove
+    const bpm = this.station === 'umhlobo' ? 112 : this.station === 'goodhope' ? 124 : 118;
+    const stepMs = (60 / bpm / 4) * 1000; // crisp 16th-note Amapiano / Kwaito / House groove
 
     this.stepTimer = window.setInterval(() => {
       if (!this.ctx || !this.radioGain || this.muted || this.station === 'off') return;
@@ -677,7 +996,7 @@ class TaxiAudioEngine {
       this.beatStep++;
       const now = this.ctx.currentTime;
 
-      // Kick drum on 0, 4, 8, 12 (plus syncopated Kwaito/Gqom kicks)
+      // 4-on-the-floor warm punchy kick + syncopated ghost kicks
       const isKick =
         step % 4 === 0 ||
         (this.station === 'umhlobo' && (step === 6 || step === 14)) ||
@@ -686,85 +1005,120 @@ class TaxiAudioEngine {
         const k = this.ctx.createOscillator();
         const kg = this.ctx.createGain();
         k.type = 'sine';
-        k.frequency.setValueAtTime(this.station === 'goodhope' ? 135 : 115, now);
-        k.frequency.exponentialRampToValueAtTime(38, now + 0.14);
-        kg.gain.setValueAtTime(0.42, now);
-        kg.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+        k.frequency.setValueAtTime(this.station === 'goodhope' ? 132 : 112, now);
+        k.frequency.exponentialRampToValueAtTime(38, now + 0.12);
+        kg.gain.setValueAtTime(step % 4 === 0 ? 0.36 : 0.22, now);
+        kg.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
         k.connect(kg);
         kg.connect(this.radioGain);
         k.start(now);
-        k.stop(now + 0.17);
+        k.stop(now + 0.15);
       }
 
-      // Snare / Rim clap
-      if (step === 4 || step === 12 || (this.station === 'goodhope' && step === 7)) {
-        const s = this.ctx.createOscillator();
-        const sg = this.ctx.createGain();
-        s.type = 'triangle';
-        s.frequency.setValueAtTime(310, now);
-        s.frequency.exponentialRampToValueAtTime(140, now + 0.08);
-        sg.gain.setValueAtTime(0.18, now);
-        sg.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
-        s.connect(sg);
-        sg.connect(this.radioGain);
-        s.start(now);
-        s.stop(now + 0.1);
+      // Crisp shaker / closed hi-hat offbeats
+      if (this.noiseBuffer && (step % 2 === 1 || step % 4 === 2)) {
+        const hat = this.ctx.createBufferSource();
+        hat.buffer = this.noiseBuffer;
+        const hf = this.ctx.createBiquadFilter();
+        hf.type = 'highpass';
+        hf.frequency.setValueAtTime(step % 4 === 2 ? 6800 : 8400, now);
+        const hg = this.ctx.createGain();
+        hg.gain.setValueAtTime(step % 4 === 2 ? 0.08 : 0.038, now);
+        hg.gain.exponentialRampToValueAtTime(0.001, now + (step % 4 === 2 ? 0.06 : 0.03));
+        hat.connect(hf);
+        hf.connect(hg);
+        hg.connect(this.radioGain);
+        hat.start(now);
+        hat.stop(now + 0.07);
       }
 
-      // Kwaito / House Bassline
-      const kwaitoNotes = [55, 0, 55, 65.41, 73.42, 0, 65.41, 82.41, 55, 0, 55, 73.42, 82.41, 0, 65.41, 49];
-      const gqomNotes = [49, 49, 0, 49, 55, 0, 49, 65.41, 49, 49, 0, 55, 65.41, 0, 58.27, 49];
-      const kfmNotes = [65.41, 0, 82.41, 98, 73.42, 0, 98, 110, 65.41, 0, 82.41, 98, 87.31, 0, 73.42, 65.41];
+      // Filtered noise clap + rim on 4 and 12
+      if (step === 4 || step === 12) {
+        if (this.noiseBuffer) {
+          const clap = this.ctx.createBufferSource();
+          clap.buffer = this.noiseBuffer;
+          const cf = this.ctx.createBiquadFilter();
+          cf.type = 'bandpass';
+          cf.frequency.setValueAtTime(1650, now);
+          cf.Q.setValueAtTime(1.1, now);
+          const cg = this.ctx.createGain();
+          cg.gain.setValueAtTime(0.16, now);
+          cg.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+          clap.connect(cf);
+          cf.connect(cg);
+          cg.connect(this.radioGain);
+          clap.start(now);
+          clap.stop(now + 0.12);
+        }
+        const rim = this.ctx.createOscillator();
+        const rg = this.ctx.createGain();
+        rim.type = 'triangle';
+        rim.frequency.setValueAtTime(420, now);
+        rim.frequency.exponentialRampToValueAtTime(185, now + 0.05);
+        rg.gain.setValueAtTime(0.1, now);
+        rg.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+        rim.connect(rg);
+        rg.connect(this.radioGain);
+        rim.start(now);
+        rim.stop(now + 0.065);
+      }
+
+      // Amapiano log-drum / Kwaito / Deep House bassline
+      const amapianoBass = [55, 0, 55, 65.41, 0, 73.42, 65.41, 0, 55, 0, 65.41, 73.42, 82.41, 0, 73.42, 49];
+      const gqomBass = [49, 49, 0, 49, 55, 0, 49, 65.41, 49, 0, 55, 58.27, 65.41, 0, 58.27, 49];
+      const kfmBass = [65.41, 0, 82.41, 0, 73.42, 0, 98, 0, 65.41, 0, 82.41, 98, 87.31, 0, 73.42, 65.41];
       const line =
-        this.station === 'umhlobo' ? kwaitoNotes : this.station === 'goodhope' ? gqomNotes : kfmNotes;
+        this.station === 'umhlobo' ? amapianoBass : this.station === 'goodhope' ? gqomBass : kfmBass;
       const note = line[step];
       if (note > 0) {
         const b = this.ctx.createOscillator();
         const bf = this.ctx.createBiquadFilter();
         const bg = this.ctx.createGain();
-        b.type = 'sawtooth';
-        b.frequency.value = note;
+        b.type = this.station === 'umhlobo' ? 'triangle' : 'sawtooth';
+        // Log-drum knock transient
+        b.frequency.setValueAtTime(note * (this.station === 'umhlobo' ? 2.1 : 1.15), now);
+        b.frequency.exponentialRampToValueAtTime(note, now + 0.032);
         bf.type = 'lowpass';
-        bf.frequency.value = this.station === 'umhlobo' ? 420 : 520;
-        bg.gain.setValueAtTime(0.24, now);
-        bg.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+        bf.frequency.value = this.station === 'umhlobo' ? 380 : 480;
+        bg.gain.setValueAtTime(0.28, now);
+        bg.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
         b.connect(bf);
         bf.connect(bg);
         bg.connect(this.radioGain);
         b.start(now);
-        b.stop(now + 0.22);
+        b.stop(now + 0.21);
       }
 
-      // Chord stab / Marimba organ
-      if (step === 2 || step === 6 || step === 10 || step === 14) {
+      // Warm electric Rhodes / Marimba chords
+      if (step === 0 || step === 6 || step === 10) {
         const chordFreqs =
           this.station === 'umhlobo'
-            ? [220, 261.63, 329.63]
+            ? [220, 261.63, 329.63, 392.0]
             : this.station === 'goodhope'
-              ? [196, 233.08, 293.66]
-              : [261.63, 329.63, 392.0];
+              ? [196, 233.08, 293.66, 349.23]
+              : [261.63, 329.63, 392.0, 493.88];
         chordFreqs.forEach((f) => {
           if (!this.ctx || !this.radioGain) return;
           const o = this.ctx.createOscillator();
           const og = this.ctx.createGain();
-          o.type = this.station === 'umhlobo' ? 'triangle' : 'sine';
+          o.type = 'sine';
           o.frequency.value = f;
-          og.gain.setValueAtTime(0.06, now);
-          og.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+          og.gain.setValueAtTime(0.045, now);
+          og.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
           o.connect(og);
           og.connect(this.radioGain);
           o.start(now);
-          o.stop(now + 0.15);
+          o.stop(now + 0.25);
         });
       }
     }, stepMs);
   }
 
   public dispose() {
-    if (this.stepTimer !== null) {
-      window.clearInterval(this.stepTimer);
-      this.stepTimer = null;
-    }
+    this.stopSynthRadioLoop();
+    this.stopRealMusicPlayer();
+    this.trackBlobCache.forEach((url) => URL.revokeObjectURL(url));
+    this.trackBlobCache.clear();
     if (this.ctx) {
       void this.ctx.close();
       this.ctx = null;

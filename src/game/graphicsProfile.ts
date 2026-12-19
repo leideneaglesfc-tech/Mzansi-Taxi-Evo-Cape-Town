@@ -6,6 +6,7 @@ export interface GraphicsQualityProfile {
   tier: GraphicsTier;
   isSoftwareGl: boolean;
   isLowEndMobile: boolean;
+  isAndroid: boolean;
   antialias: boolean;
   maxPixelRatio: number;
   shadowsEnabled: boolean;
@@ -34,6 +35,7 @@ export interface GraphicsQualityProfile {
 interface HardwareProbe {
   isSoftwareGl: boolean;
   isLowEndMobile: boolean;
+  isAndroid: boolean;
   gpuName: string;
 }
 
@@ -42,7 +44,7 @@ let cachedProbe: HardwareProbe | null = null;
 export function probeDeviceHardware(): HardwareProbe {
   if (cachedProbe) return cachedProbe;
   if (typeof document === 'undefined') {
-    cachedProbe = { isSoftwareGl: false, isLowEndMobile: false, gpuName: 'unknown' };
+    cachedProbe = { isSoftwareGl: false, isLowEndMobile: false, isAndroid: false, gpuName: 'unknown' };
     return cachedProbe;
   }
 
@@ -64,7 +66,8 @@ export function probeDeviceHardware(): HardwareProbe {
   }
 
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
-  const isAndroidOrMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+  const isAndroid = /Android/i.test(ua);
+  const isAndroidOrMobile = isAndroid || /iPhone|iPad|iPod|Mobile/i.test(ua);
   const coarsePointer =
     typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches);
   const deviceMemory =
@@ -84,6 +87,7 @@ export function probeDeviceHardware(): HardwareProbe {
   cachedProbe = {
     isSoftwareGl,
     isLowEndMobile: !isSoftwareGl && (isBudgetGpu || isLowRamOrMobileTouch),
+    isAndroid,
     gpuName,
   };
   return cachedProbe;
@@ -93,9 +97,12 @@ export function resolveGraphicsProfile(setting: GraphicsQualitySetting): Graphic
   const probe = probeDeviceHardware();
   let tier: GraphicsTier;
   if (setting === 'auto') {
-    tier = probe.isLowEndMobile ? 'low' : 'high';
+    tier = probe.isAndroid || probe.isLowEndMobile ? 'medium' : 'high';
   } else {
     tier = setting;
+  }
+  if (probe.isAndroid && tier === 'low') {
+    tier = 'medium';
   }
 
   const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
@@ -106,6 +113,7 @@ export function resolveGraphicsProfile(setting: GraphicsQualitySetting): Graphic
       tier: 'low',
       isSoftwareGl: probe.isSoftwareGl,
       isLowEndMobile: probe.isLowEndMobile,
+      isAndroid: probe.isAndroid,
       antialias: false,
       maxPixelRatio: dpr >= 2 ? 0.8 : 0.95,
       shadowsEnabled: false,
@@ -138,6 +146,7 @@ export function resolveGraphicsProfile(setting: GraphicsQualitySetting): Graphic
       tier: 'medium',
       isSoftwareGl: probe.isSoftwareGl,
       isLowEndMobile: probe.isLowEndMobile,
+      isAndroid: probe.isAndroid,
       antialias: false,
       maxPixelRatio: Math.min(dpr, 1.15),
       shadowsEnabled: !probe.isSoftwareGl,
@@ -169,6 +178,7 @@ export function resolveGraphicsProfile(setting: GraphicsQualitySetting): Graphic
     tier: 'high',
     isSoftwareGl: probe.isSoftwareGl,
     isLowEndMobile: probe.isLowEndMobile,
+    isAndroid: probe.isAndroid,
     antialias: !probe.isSoftwareGl,
     maxPixelRatio: probe.isSoftwareGl ? 1 : Math.min(dpr, 1.35),
     shadowsEnabled: !probe.isSoftwareGl,

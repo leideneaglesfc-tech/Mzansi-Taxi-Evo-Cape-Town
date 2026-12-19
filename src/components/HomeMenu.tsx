@@ -1,5 +1,5 @@
 import React from 'react';
-import { Ambulance, Car, Shield, ShieldAlert } from 'lucide-react';
+import { Ambulance, Car, Shield, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { GameRole } from '../types/game';
 
 interface HomeMenuProps {
@@ -55,6 +55,17 @@ const ROLE_OPTIONS: {
     icon: <ShieldAlert className="w-5 h-5" />,
   },
   {
+    id: 'security',
+    title: 'SRG Security Armed Response',
+    subtitle: 'Private Armed Response & Alarms',
+    vehicle: 'SRG Security Everest 2023',
+    highlights: 'Alarm callouts · Perimeter patrols · 9mm & R5 rifle',
+    ctaLabel: 'Start SRG Shift',
+    accentClass: 'border-orange-400 bg-orange-500/12',
+    iconBg: 'bg-orange-500 text-slate-950',
+    icon: <ShieldCheck className="w-5 h-5" />,
+  },
+  {
     id: 'ems',
     title: 'EMS 10177 Responder',
     subtitle: 'Western Cape Emergency Medical',
@@ -98,7 +109,7 @@ export const HomeMenu: React.FC<HomeMenuProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 mt-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-3.5 mt-5">
           {ROLE_OPTIONS.map((role) => {
             const isSelected = role.id === selectedRole;
             return (

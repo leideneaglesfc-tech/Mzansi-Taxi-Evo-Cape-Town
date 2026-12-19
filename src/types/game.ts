@@ -11,7 +11,7 @@ export type DrivableVehicleKind = 'taxi' | 'saps' | 'metro' | 'ambulance' | 'sec
 export type GraphicsTier = 'low' | 'medium' | 'high';
 export type GraphicsQualitySetting = 'auto' | GraphicsTier;
 export type IndicatorMode = 'off' | 'left' | 'right' | 'hazard';
-export type GameRole = 'taxi' | 'saps' | 'metro' | 'ems';
+export type GameRole = 'taxi' | 'saps' | 'metro' | 'security' | 'ems';
 export type IncidentKind = 'robbery' | 'accident' | 'pursuit' | 'alarm';
 export type WeaponKind = 'pistol' | 'rifle';
 

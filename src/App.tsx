@@ -571,9 +571,12 @@ export default function App() {
   const gfxBadgeText =
     profile.graphicsQuality === 'auto' ? `Auto (${gfxTierLabel})` : gfxTierLabel;
   const cycleGraphicsQuality = () => {
+    const order = resolvedGfx.isAndroid
+      ? GRAPHICS_ORDER.filter((q) => q !== 'low')
+      : GRAPHICS_ORDER;
     setProfile((prev) => {
-      const next =
-        GRAPHICS_ORDER[(GRAPHICS_ORDER.indexOf(prev.graphicsQuality) + 1) % GRAPHICS_ORDER.length];
+      const idx = order.indexOf(prev.graphicsQuality);
+      const next = order[(idx >= 0 ? idx + 1 : 0) % order.length];
       return { ...prev, graphicsQuality: next };
     });
   };
@@ -1235,7 +1238,15 @@ export default function App() {
               {/* Left Column: Firearms Control Dock & Steering Controls */}
               <div className="flex flex-col items-start gap-1.5 pointer-events-auto">
                 {telemetry.canUseWeapon && !homeMenuOpen && (
-                  <div className="flex items-center gap-1 evo-glass-panel rounded-xl p-1">
+                  <div className="flex items-center gap-1.5 evo-glass-panel rounded-xl p-1.5 border border-amber-400/35 shadow-lg">
+                    <span className="hidden sm:inline-flex items-center gap-1 px-1.5 py-1 rounded-md bg-slate-900/75 border border-white/15 text-[10px] font-bold text-amber-300 tracking-wide">
+                      <Shield className="w-3 h-3 text-sky-400" />
+                      {telemetry.role === 'security' || telemetry.vehicleKind === 'security'
+                        ? 'SRG ARMED'
+                        : telemetry.role === 'metro' || telemetry.vehicleKind === 'metro'
+                          ? 'METRO'
+                          : 'SAPS'}
+                    </span>
                     <button
                       type="button"
                       onClick={() => {
@@ -1268,7 +1279,7 @@ export default function App() {
                         navigator.vibrate?.(10);
                         actionsRef.current?.switchWeapon();
                       }}
-                      className="evo-glass-btn px-2 py-1.5 rounded-lg text-white text-[11px] font-mono font-semibold"
+                      className="evo-glass-btn px-2 py-1.5 rounded-lg text-amber-200 text-[11px] font-mono font-semibold"
                       title="Switch 9mm / R5 Rifle"
                     >
                       {telemetry.weaponKind === 'rifle' ? 'R5' : '9mm'}
@@ -1289,7 +1300,7 @@ export default function App() {
                     >
                       <RotateCcw className={`w-3 h-3 ${telemetry.reloading ? 'animate-spin' : ''}`} />
                       <span className="font-mono text-[10px]">
-                        {telemetry.reloading ? '...' : `${telemetry.ammo ?? 0}`}
+                        {telemetry.reloading ? '...' : `${telemetry.ammo ?? 0}/${telemetry.maxAmmo ?? 15}`}
                       </span>
                     </button>
                   </div>

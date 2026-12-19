@@ -53,6 +53,9 @@ export interface TaxiRig {
   wiperLeft: THREE.Group;
   wiperRight: THREE.Group;
   driverGroup: THREE.Group;
+  cabinWeaponRack?: THREE.Group;
+  cabinPistol?: THREE.Group;
+  cabinRifle?: THREE.Group;
   lightRed?: VehicleLightNode;
   lightBlue?: VehicleLightNode;
   redLights?: VehicleLightNode[];
@@ -91,6 +94,8 @@ export interface PedestrianRig {
   leftArm: THREE.Group;
   leftLeg: THREE.Group;
   rightLeg: THREE.Group;
+  weaponPistol?: THREE.Group;
+  weaponRifle?: THREE.Group;
 }
 
 // --- GLB Model Cache, Fallback Loader & Auto-Normalizer (with Draco Support) ---
@@ -174,16 +179,6 @@ function sniffRasterMimeType(bytes: Uint8Array, declared?: string): string | nul
   return null;
 }
 
-function uint8ToDataUrl(bytes: Uint8Array, mimeType: string): string {
-  const chunkSize = 0x4000;
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    const end = Math.min(i + chunkSize, bytes.length);
-    binary += String.fromCharCode(...bytes.subarray(i, end));
-  }
-  return `data:${mimeType};base64,${btoa(binary)}`;
-}
-
 function createFallbackWhiteTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 1;
@@ -199,16 +194,23 @@ function createFallbackWhiteTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function decodeDataUrlToCanvasTexture(dataUrl: string, maxDim = 2048): Promise<THREE.Texture> {
-  if (typeof Image === 'undefined' || typeof document === 'undefined') {
+function decodeImageBytesToCanvasTexture(
+  bytes: Uint8Array,
+  mimeType: string,
+  maxDim = 1024
+): Promise<THREE.Texture> {
+  if (typeof Image === 'undefined' || typeof document === 'undefined' || typeof URL === 'undefined') {
     return Promise.resolve(new THREE.Texture());
   }
   return new Promise((resolve) => {
+    const blob = new Blob([bytes as BlobPart], { type: mimeType });
+    const objectUrl = URL.createObjectURL(blob);
     const img = new Image();
     img.decoding = 'async';
     img.onload = () => {
       const w = img.naturalWidth || img.width;
       const h = img.naturalHeight || img.height;
+      URL.revokeObjectURL(objectUrl);
       if (!w || !h) {
         resolve(createFallbackWhiteTexture());
         return;
@@ -238,9 +240,10 @@ function decodeDataUrlToCanvasTexture(dataUrl: string, maxDim = 2048): Promise<T
       resolve(tex);
     };
     img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
       resolve(createFallbackWhiteTexture());
     };
-    img.src = dataUrl;
+    img.src = objectUrl;
   });
 }
 
@@ -301,8 +304,7 @@ function registerSafeEmbeddedTextureLoader(loader: GLTFLoader) {
               if (!mimeType) {
                 return createFallbackWhiteTexture();
               }
-              const dataUrl = uint8ToDataUrl(bytes, mimeType);
-              const tex = await decodeDataUrlToCanvasTexture(dataUrl, 2048);
+              const tex = await decodeImageBytesToCanvasTexture(bytes, mimeType, 1024);
               tex.userData = { ...tex.userData, mimeType };
               return tex;
             })
@@ -1276,6 +1278,8 @@ function buildNormalizedVehicleFromRaw(
   const shouldTint = Boolean((opts.allowBodyTint && opts.customColorHex) || opts.sapsLivery);
   const tintHex = opts.sapsLivery ? '#f8fafc' : opts.customColorHex || '#f8fafc';
 
+  const isSrgSecurityGlb = /srg|everest/i.test(resolvedPath);
+
   clone.traverse((child) => {
     const mesh = child as THREE.Mesh;
     if (!mesh.isMesh) return;
@@ -1285,6 +1289,18 @@ function buildNormalizedVehicleFromRaw(
 
     const ensureDoubleSide = (mat: THREE.Material) => {
       if ('side' in mat) mat.side = THREE.DoubleSide;
+      if (isSrgSecurityGlb) {
+        const stdMat = mat as THREE.MeshStandardMaterial;
+        if (typeof stdMat.roughness === 'number') {
+          stdMat.roughness = Math.min(stdMat.roughness, 0.44);
+        }
+        if (typeof stdMat.metalness === 'number') {
+          stdMat.metalness = Math.min(stdMat.metalness, 0.28);
+        }
+        if (typeof stdMat.envMapIntensity === 'number') {
+          stdMat.envMapIntensity = Math.max(stdMat.envMapIntensity || 1, 1.35);
+        }
+      }
       return mat;
     };
 
@@ -1331,13 +1347,17 @@ function buildNormalizedVehicleFromRaw(
   );
 
   if (opts.hasSaRibbon) {
-    const flankX = Math.max(0.92, normSize.x * 0.502);
-    addSAFlagRibbonsToFlanks(wrapper, flankX, 0.86, -0.05, Math.min(3.4, normSize.z * 0.64), 0.62);
+    const ribbonW = Math.min(3.35, normSize.z * 0.62);
+    const ribbonH = THREE.MathUtils.clamp(normSize.y * 0.25, 0.34, 0.56);
+    const ribbonY = THREE.MathUtils.clamp(normSize.y * 0.4, 0.54, 0.92);
+    const flankSampler = createDoorFlankContourSampler(clone, normSize, ribbonY - ribbonH * 0.4, ribbonY + ribbonH * 0.4);
+    addSAFlagRibbonsToFlanks(wrapper, flankSampler, ribbonY, -0.05, ribbonW, ribbonH);
   }
 
   if (opts.sapsLivery) {
     attachProceduralSapsLiveryAndLightbar(
       wrapper,
+      clone,
       normSize,
       opts.sapsLivery,
       opts.outRedLights,
@@ -1591,9 +1611,102 @@ function getSARibbonDecalTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+/**
+ * Samples the true outer door/body X half-width across Z inside the door beltline band,
+ * filtering out side-mirror protrusions so vehicle stripes hug the sheet metal flush (~8mm)
+ * rather than floating in mid-air at the mirror width.
+ */
+function createDoorFlankContourSampler(
+  clone: THREE.Group,
+  normSize: THREE.Vector3,
+  bandMinY: number,
+  bandMaxY: number
+): (worldZ: number) => number {
+  const bins = 16;
+  const zMin = -normSize.z * 0.45;
+  const zMax = normSize.z * 0.45;
+  const binMaxX = new Float32Array(bins);
+  const v = new THREE.Vector3();
+
+  clone.updateMatrixWorld(true);
+  clone.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.geometry || !mesh.visible) return;
+    const pos = mesh.geometry.getAttribute('position');
+    if (!pos) return;
+    const step = Math.max(1, Math.floor(pos.count / 6500));
+    for (let i = 0; i < pos.count; i += step) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+      if (v.y < bandMinY || v.y > bandMaxY) continue;
+      if (v.z < zMin || v.z > zMax) continue;
+      const ax = Math.abs(v.x);
+      if (ax < normSize.x * 0.25) continue;
+      const idx = Math.min(bins - 1, Math.max(0, Math.floor(((v.z - zMin) / (zMax - zMin)) * bins)));
+      if (ax > binMaxX[idx]) binMaxX[idx] = ax;
+    }
+  });
+
+  // Compute robust median door half-width from mid-cabin bins so mirrors never inflate the stripe offset
+  const midSamples: number[] = [];
+  for (let i = 3; i < bins - 3; i++) {
+    if (binMaxX[i] > 0.1) midSamples.push(binMaxX[i]);
+  }
+  const fallbackHalfW = Math.min(normSize.x * 0.465, normSize.x * 0.5 - 0.04);
+  if (midSamples.length === 0) {
+    return () => fallbackHalfW;
+  }
+  midSamples.sort((a, b) => a - b);
+  const medianX = midSamples[Math.floor(midSamples.length * 0.5)];
+  const mirrorCap = Math.min(normSize.x * 0.49, medianX + 0.032);
+
+  for (let i = 0; i < bins; i++) {
+    if (binMaxX[i] <= 0.1) binMaxX[i] = medianX;
+    else if (binMaxX[i] > mirrorCap) binMaxX[i] = medianX;
+  }
+  // 1-2-1 smoothing pass for crisp sheet-metal hugging curve
+  const smoothed = new Float32Array(bins);
+  for (let i = 0; i < bins; i++) {
+    const prev = binMaxX[Math.max(0, i - 1)];
+    const cur = binMaxX[i];
+    const next = binMaxX[Math.min(bins - 1, i + 1)];
+    smoothed[i] = (prev + cur * 2 + next) * 0.25;
+  }
+
+  return (worldZ: number) => {
+    const t = THREE.MathUtils.clamp((worldZ - zMin) / (zMax - zMin), 0, 1) * (bins - 1);
+    const i0 = Math.floor(t);
+    const i1 = Math.min(bins - 1, i0 + 1);
+    const frac = t - i0;
+    return THREE.MathUtils.lerp(smoothed[i0], smoothed[i1], frac);
+  };
+}
+
+function createConformingFlankPlane(
+  width: number,
+  height: number,
+  zCenter: number,
+  sampleHalfW: (worldZ: number) => number,
+  side: 1 | -1,
+  flipU = false,
+  offsetMeters = 0.009
+): THREE.BufferGeometry {
+  const geo = new THREE.PlaneGeometry(width, height, 11, 2);
+  const pos = geo.getAttribute('position');
+  for (let i = 0; i < pos.count; i++) {
+    const lx = pos.getX(i);
+    // worldZ formula matches rotation.y = side * PI/2 (with optional scale.x = -1 flip)
+    const worldZ = side > 0 ? zCenter - lx : flipU ? zCenter - lx : zCenter + lx;
+    const xSurface = sampleHalfW(worldZ) + offsetMeters;
+    pos.setZ(i, xSurface);
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+
 function addSAFlagRibbonsToFlanks(
   parent: THREE.Group,
-  xOffset: number,
+  xOrSampler: number | ((worldZ: number) => number),
   yPos = 0.86,
   zPos = -0.05,
   width = 3.4,
@@ -1608,13 +1721,29 @@ function addSAFlagRibbonsToFlanks(
     side: THREE.DoubleSide,
   });
 
-  const rightDecal = new THREE.Mesh(new THREE.PlaneGeometry(width, height), ribbonMat);
-  rightDecal.position.set(xOffset, yPos, zPos);
+  if (typeof xOrSampler === 'number') {
+    const rightDecal = new THREE.Mesh(new THREE.PlaneGeometry(width, height), ribbonMat);
+    rightDecal.position.set(xOrSampler, yPos, zPos);
+    rightDecal.rotation.y = Math.PI / 2;
+    parent.add(rightDecal);
+
+    const leftDecal = new THREE.Mesh(new THREE.PlaneGeometry(width, height), ribbonMat);
+    leftDecal.position.set(-xOrSampler, yPos, zPos);
+    leftDecal.rotation.y = -Math.PI / 2;
+    leftDecal.scale.x = -1;
+    parent.add(leftDecal);
+    return;
+  }
+
+  const rightGeo = createConformingFlankPlane(width, height, zPos, xOrSampler, 1, false, 0.009);
+  const rightDecal = new THREE.Mesh(rightGeo, ribbonMat);
+  rightDecal.position.set(0, yPos, zPos);
   rightDecal.rotation.y = Math.PI / 2;
   parent.add(rightDecal);
 
-  const leftDecal = new THREE.Mesh(new THREE.PlaneGeometry(width, height), ribbonMat);
-  leftDecal.position.set(-xOffset, yPos, zPos);
+  const leftGeo = createConformingFlankPlane(width, height, zPos, xOrSampler, -1, true, 0.009);
+  const leftDecal = new THREE.Mesh(leftGeo, ribbonMat);
+  leftDecal.position.set(0, yPos, zPos);
   leftDecal.rotation.y = -Math.PI / 2;
   leftDecal.scale.x = -1;
   parent.add(leftDecal);
@@ -1689,17 +1818,23 @@ function getSapsBattenburgDecalTexture(agency: 'saps' | 'metro'): THREE.CanvasTe
  */
 function attachProceduralSapsLiveryAndLightbar(
   wrapper: THREE.Group,
+  clone: THREE.Group,
   normSize: THREE.Vector3,
   agency: 'saps' | 'metro',
   outRedLights?: VehicleLightNode[],
   outBlueLights?: VehicleLightNode[]
 ) {
-  // 1. Flush left & right door stripe decals aligned with the scaled bounding box
-  const flankX = Math.max(0.82, normSize.x * 0.502);
-  const decalW = Math.min(2.85, normSize.z * 0.58);
-  const decalH = THREE.MathUtils.clamp(normSize.y * 0.23, 0.28, 0.44);
-  const decalY = THREE.MathUtils.clamp(normSize.y * 0.46, 0.56, 0.96);
+  // 1. Body-conforming left & right door stripe decals hugging the scaled sheet metal (~9mm off door skin, never floating at mirror tips)
+  const decalW = Math.min(2.75, normSize.z * 0.56);
+  const decalH = THREE.MathUtils.clamp(normSize.y * 0.22, 0.26, 0.42);
+  const decalY = THREE.MathUtils.clamp(normSize.y * 0.43, 0.54, 0.90);
   const decalZ = normSize.z * 0.015;
+  const sampleDoorHalfW = createDoorFlankContourSampler(
+    clone,
+    normSize,
+    decalY - decalH * 0.45,
+    decalY + decalH * 0.45
+  );
 
   const decalMat = new THREE.MeshBasicMaterial({
     map: getSapsBattenburgDecalTexture(agency),
@@ -1710,13 +1845,15 @@ function attachProceduralSapsLiveryAndLightbar(
     side: THREE.DoubleSide,
   });
 
-  const rightDecal = new THREE.Mesh(new THREE.PlaneGeometry(decalW, decalH), decalMat);
-  rightDecal.position.set(flankX, decalY, decalZ);
+  const rightGeo = createConformingFlankPlane(decalW, decalH, decalZ, sampleDoorHalfW, 1, false, 0.009);
+  const rightDecal = new THREE.Mesh(rightGeo, decalMat);
+  rightDecal.position.set(0, decalY, decalZ);
   rightDecal.rotation.y = Math.PI / 2;
   wrapper.add(rightDecal);
 
-  const leftDecal = new THREE.Mesh(new THREE.PlaneGeometry(decalW, decalH), decalMat);
-  leftDecal.position.set(-flankX, decalY, decalZ);
+  const leftGeo = createConformingFlankPlane(decalW, decalH, decalZ, sampleDoorHalfW, -1, false, 0.009);
+  const leftDecal = new THREE.Mesh(leftGeo, decalMat);
+  leftDecal.position.set(0, decalY, decalZ);
   leftDecal.rotation.y = -Math.PI / 2;
   wrapper.add(leftDecal);
 
@@ -2052,6 +2189,20 @@ function attachSharedRigInternals(
   slidingDoor.position.set(doorX, 1.04, 0.08);
   bodyGroup.add(slidingDoor);
 
+  // 3D Tactical Weapon Rack / Window Mount (9mm Service Pistol + R5 Rifle, shown during SAPS / Metro / Security shifts)
+  const cabinWeaponRack = new THREE.Group();
+  cabinWeaponRack.visible = false;
+  const cabinPistol = build3DPistolMesh();
+  cabinPistol.position.set(0.32, 1.36, 0.56);
+  cabinPistol.rotation.set(0.05, 0.12, 0);
+  cabinPistol.scale.setScalar(1.35);
+  const cabinRifle = build3DRifleMesh();
+  cabinRifle.position.set(0.16, 1.28, 0.42);
+  cabinRifle.rotation.set(-0.22, 0.08, 0);
+  cabinRifle.scale.setScalar(1.2);
+  cabinWeaponRack.add(cabinPistol, cabinRifle);
+  bodyGroup.add(cabinWeaponRack);
+
   return {
     slidingDoor,
     steeringWheel,
@@ -2067,6 +2218,9 @@ function attachSharedRigInternals(
     wiperLeft,
     wiperRight,
     driverGroup,
+    cabinWeaponRack,
+    cabinPistol,
+    cabinRifle,
   };
 }
 
@@ -3103,7 +3257,7 @@ export function createCurvedHiluxTransporterRig(
     bPillar.position.set(side * 0.956, 1.62, 0.42);
     root.add(bPillar);
 
-    // High-visibility Livery Decal Band (Metro Police / SAPS)
+    // High-visibility Livery Decal Band flush against the curved cab/canopy side skin
     const decalMat = new THREE.MeshBasicMaterial({
       map: getHiluxPrisonerLiveryTexture(agency),
       transparent: true,
@@ -3112,7 +3266,7 @@ export function createCurvedHiluxTransporterRig(
       polygonOffsetFactor: -2,
     });
     const flankDecal = new THREE.Mesh(new THREE.PlaneGeometry(3.45, 0.98), decalMat);
-    flankDecal.position.set(side * 0.974, 1.15, -0.78);
+    flankDecal.position.set(side * 0.946, 1.15, -0.78);
     flankDecal.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
     root.add(flankDecal);
 
@@ -3414,10 +3568,34 @@ export function createSecuritySuv(
     allowBodyTint: false,
     hasSaRibbon: false,
     wheelDetail,
-    rimColor: 0x334155,
+    rimColor: 0xcbd5e1,
     castShadow: wheelDetail === 'hero',
     headingOffset: entry.headingOffset,
   });
+
+  // Visible Armed Response roof strobe lightbar housing on the SRG Security Everest SUV
+  const roofBarMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.65 });
+  const roofBar = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.06, 0.22), roofBarMat);
+  roofBar.position.set(0, 1.88, -0.1);
+  const amberPodMat = new THREE.MeshStandardMaterial({
+    color: 0xf97316,
+    emissive: 0xf97316,
+    emissiveIntensity: 1.45,
+    roughness: 0.14,
+  });
+  const whitePodMat = new THREE.MeshStandardMaterial({
+    color: 0xfef3c7,
+    emissive: 0xfef3c7,
+    emissiveIntensity: 1.25,
+    roughness: 0.14,
+  });
+  const podGeo = new THREE.CylinderGeometry(0.048, 0.048, 0.36, 10);
+  podGeo.rotateZ(Math.PI / 2);
+  const amberPod = new THREE.Mesh(podGeo, amberPodMat);
+  amberPod.position.set(-0.31, 1.915, -0.1);
+  const whitePod = new THREE.Mesh(podGeo, whitePodMat);
+  whitePod.position.set(0.31, 1.915, -0.1);
+  g.add(roofBar, amberPod, whitePod);
 
   const { redLights, blueLights } = attachEmergencyGlowSprites(g, 'security', entry.targetLength);
   addContactShadow(g, 2.35, entry.targetLength + 0.25);
@@ -3654,6 +3832,9 @@ export function createDrivableVehicleRig(
     wiperLeft: shared.wiperLeft,
     wiperRight: shared.wiperRight,
     driverGroup: shared.driverGroup,
+    cabinWeaponRack: shared.cabinWeaponRack,
+    cabinPistol: shared.cabinPistol,
+    cabinRifle: shared.cabinRifle,
     lightRed,
     lightBlue,
     redLights,
@@ -3759,8 +3940,51 @@ const SA_SKIN_TONES = [0x4a2c1a, 0x6b3f24, 0x8d5534, 0xb57c52, 0xd4a17a, 0xe8bfa
 const SA_HAIR_COLORS = [0x09090b, 0x18181b, 0x271c15, 0x3f2314];
 const SA_BEANIE_COLORS = [0xeab308, 0xdc2626, 0x15803d, 0x1e293b, 0x0284c7];
 
-export type HumanRole = 'civilian' | 'saps' | 'driver';
+export type HumanRole = 'civilian' | 'saps' | 'security' | 'driver';
 export type HumanHairStyle = 'afro' | 'fade' | 'braids' | 'beanie' | 'cap' | 'saps-cap';
+
+function build3DPistolMesh(): THREE.Group {
+  const g = new THREE.Group();
+  const gunSteel = getCachedHumanMat(0x1e293b, 0.35, 0.8);
+  const gunDark = getCachedHumanMat(0x09090b, 0.55, 0.45);
+  const slide = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.044, 0.22), gunSteel);
+  slide.position.set(0, 0.02, 0.09);
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.04, 8), gunDark);
+  barrel.rotation.x = Math.PI / 2;
+  barrel.position.set(0, 0.022, 0.21);
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.11, 0.052), gunDark);
+  grip.position.set(0, -0.048, 0.015);
+  grip.rotation.x = 0.22;
+  g.add(slide, barrel, grip);
+  return g;
+}
+
+function build3DRifleMesh(): THREE.Group {
+  const g = new THREE.Group();
+  const gunSteel = getCachedHumanMat(0x1e293b, 0.38, 0.78);
+  const gunBlack = getCachedHumanMat(0x09090b, 0.65, 0.35);
+  const sightGlow = getCachedHumanMat(0x38bdf8, 0.2, 0.2, 0x38bdf8, 0.6);
+
+  const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.075, 0.32), gunSteel);
+  receiver.position.set(0, 0.02, 0.11);
+  const handguard = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.056, 0.24), gunBlack);
+  handguard.position.set(0, 0.022, 0.37);
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.24, 8), gunSteel);
+  barrel.rotation.x = Math.PI / 2;
+  barrel.position.set(0, 0.026, 0.56);
+  const stock = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.072, 0.22), gunBlack);
+  stock.position.set(0, 0.012, -0.14);
+  const mag = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.16, 0.056), gunBlack);
+  mag.position.set(0, -0.085, 0.17);
+  mag.rotation.x = -0.18;
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.1, 0.048), gunBlack);
+  grip.position.set(0, -0.05, 0.02);
+  grip.rotation.x = 0.24;
+  const optic = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.032, 0.08), sightGlow);
+  optic.position.set(0, 0.072, 0.12);
+  g.add(receiver, handguard, barrel, stock, mag, grip, optic);
+  return g;
+}
 
 export function createPedestrian(
   shirtColor = 0xf59e0b,
@@ -3773,19 +3997,22 @@ export function createPedestrian(
 
   const skinHex = SA_SKIN_TONES[seed % SA_SKIN_TONES.length];
   const hairHex = SA_HAIR_COLORS[seed % SA_HAIR_COLORS.length];
-  const resolvedShirtHex = role === 'saps' ? 0x1e3a8a : shirtColor;
-  const resolvedPantsHex = role === 'saps' ? 0x0f172a : pantsColor;
+  const resolvedShirtHex = role === 'saps' ? 0x1e3a8a : role === 'security' ? 0x18181b : shirtColor;
+  const resolvedPantsHex = role === 'saps' || role === 'security' ? 0x0f172a : pantsColor;
 
   const skinMat = getCachedHumanMat(skinHex, 0.72);
   const hairMat = getCachedHumanMat(hairHex, 0.9);
   const eyeMat = getCachedHumanMat(0x09090b, 0.35);
   const shirtMat = getCachedHumanMat(resolvedShirtHex, 0.82);
   const pantsMat = getCachedHumanMat(resolvedPantsHex, 0.85);
-  const shoeMat = getCachedHumanMat(role === 'saps' ? 0x020617 : seed % 2 === 0 ? 0x18181b : 0xf1f5f9, 0.72);
+  const shoeMat = getCachedHumanMat(
+    role === 'saps' || role === 'security' ? 0x020617 : seed % 2 === 0 ? 0x18181b : 0xf1f5f9,
+    0.72
+  );
 
   const styles: HumanHairStyle[] = ['afro', 'fade', 'braids', 'beanie', 'cap'];
   const hairStyle: HumanHairStyle =
-    options?.hairStyle ?? (role === 'saps' ? 'saps-cap' : styles[seed % styles.length]);
+    options?.hairStyle ?? (role === 'saps' || role === 'security' ? 'saps-cap' : styles[seed % styles.length]);
 
   const group = new THREE.Group();
   const bodyRoot = new THREE.Group();
@@ -3805,11 +4032,17 @@ export function createPedestrian(
   neck.position.y = 0.55;
   torso.add(pelvis, chest, neck);
 
-  if (role === 'saps') {
-    const vestMat = getCachedHumanMat(0xa3e635, 0.45, 0.05, 0x84cc16, 0.25);
+  if (role === 'saps' || role === 'security') {
+    const vestMat =
+      role === 'security'
+        ? getCachedHumanMat(0xf97316, 0.45, 0.05, 0xea580c, 0.28)
+        : getCachedHumanMat(0xa3e635, 0.45, 0.05, 0x84cc16, 0.25);
     const vestStripe = new THREE.Mesh(geos.vestStripe, vestMat);
     vestStripe.position.y = 0.26;
-    const badge = new THREE.Mesh(geos.capBadge, getCachedHumanMat(0xfacc15, 0.25, 0.75));
+    const badge = new THREE.Mesh(
+      geos.capBadge,
+      getCachedHumanMat(role === 'security' ? 0xfbbf24 : 0xfacc15, 0.25, 0.75)
+    );
     badge.position.set(0.09, 0.39, 0.105);
     torso.add(vestStripe, badge);
   }
@@ -3922,6 +4155,19 @@ export function createPedestrian(
   const leftLegRig = buildLeg(-1);
   const rightLegRig = buildLeg(1);
 
+  // Attach 3D Service Pistol & R5 Rifle to the right hand socket (oriented forward when arm aims forward)
+  const weaponPistol = build3DPistolMesh();
+  weaponPistol.position.set(0, -0.22, 0.02);
+  weaponPistol.rotation.x = Math.PI / 2;
+  weaponPistol.visible = false;
+  rightArmRig.elbow.add(weaponPistol);
+
+  const weaponRifle = build3DRifleMesh();
+  weaponRifle.position.set(-0.02, -0.22, 0.02);
+  weaponRifle.rotation.x = Math.PI / 2;
+  weaponRifle.visible = false;
+  rightArmRig.elbow.add(weaponRifle);
+
   return {
     group,
     bodyRoot,
@@ -3939,7 +4185,48 @@ export function createPedestrian(
     leftArm: leftArmRig.shoulder,
     leftLeg: leftLegRig.hip,
     rightLeg: rightLegRig.hip,
+    weaponPistol,
+    weaponRifle,
   };
+}
+
+export function animateHumanArmedAim(
+  rig: PedestrianRig,
+  moving: boolean,
+  phase: number,
+  weaponKind: 'pistol' | 'rifle',
+  dt: number
+) {
+  const damp = 14;
+  if (moving) {
+    const s = Math.sin(phase);
+    const c = Math.cos(phase);
+    rig.bodyRoot.position.y = Math.abs(s) * 0.024;
+    rig.leftHip.rotation.x = s * 0.48;
+    rig.rightHip.rotation.x = -s * 0.48;
+    rig.leftKnee.rotation.x = Math.max(0.06, -c * 0.56 + 0.2);
+    rig.rightKnee.rotation.x = Math.max(0.06, c * 0.56 + 0.2);
+  } else {
+    rig.bodyRoot.position.y = THREE.MathUtils.damp(rig.bodyRoot.position.y, 0, damp, dt);
+    rig.leftHip.rotation.x = THREE.MathUtils.damp(rig.leftHip.rotation.x, 0.08, damp, dt);
+    rig.rightHip.rotation.x = THREE.MathUtils.damp(rig.rightHip.rotation.x, -0.08, damp, dt);
+    rig.leftKnee.rotation.x = THREE.MathUtils.damp(rig.leftKnee.rotation.x, 0.1, damp, dt);
+    rig.rightKnee.rotation.x = THREE.MathUtils.damp(rig.rightKnee.rotation.x, 0.1, damp, dt);
+  }
+
+  // Tactical stance aiming right hand (+left support hand) straight toward target
+  rig.torso.rotation.x = THREE.MathUtils.damp(rig.torso.rotation.x, 0.04, damp, dt);
+  rig.torso.rotation.y = THREE.MathUtils.damp(rig.torso.rotation.y, weaponKind === 'rifle' ? 0.18 : 0.08, damp, dt);
+  rig.head.rotation.y = THREE.MathUtils.damp(rig.head.rotation.y, weaponKind === 'rifle' ? -0.14 : -0.06, damp, dt);
+
+  rig.rightShoulder.rotation.x = THREE.MathUtils.damp(rig.rightShoulder.rotation.x, -1.46, damp, dt);
+  rig.rightShoulder.rotation.z = THREE.MathUtils.damp(rig.rightShoulder.rotation.z, weaponKind === 'rifle' ? 0.12 : 0.06, damp, dt);
+  rig.rightElbow.rotation.x = THREE.MathUtils.damp(rig.rightElbow.rotation.x, -0.1, damp, dt);
+  rig.rightElbow.rotation.z = THREE.MathUtils.damp(rig.rightElbow.rotation.z, 0, damp, dt);
+
+  rig.leftShoulder.rotation.x = THREE.MathUtils.damp(rig.leftShoulder.rotation.x, weaponKind === 'rifle' ? -1.28 : -1.2, damp, dt);
+  rig.leftShoulder.rotation.z = THREE.MathUtils.damp(rig.leftShoulder.rotation.z, weaponKind === 'rifle' ? -0.34 : -0.28, damp, dt);
+  rig.leftElbow.rotation.x = THREE.MathUtils.damp(rig.leftElbow.rotation.x, -0.45, damp, dt);
 }
 
 export function animateHumanWalk(rig: PedestrianRig, phase: number, speedFactor = 1) {
