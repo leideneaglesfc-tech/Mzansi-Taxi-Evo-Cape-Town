@@ -29,6 +29,127 @@ import {
 import { GraphicsQualityProfile, resolveGraphicsProfile } from './graphicsProfile';
 import { DrivableVehicleKind } from '../types/game';
 
+function createTaxiRankShelter(rankName = 'BELLVILLE RANK'): THREE.Group {
+  const shelter = new THREE.Group();
+  shelter.name = 'TaxiRankShelter';
+
+  const steelMat = new THREE.MeshStandardMaterial({
+    color: 0x3b4248,
+    roughness: 0.6,
+    metalness: 0.7,
+  });
+
+  const roofMat = new THREE.MeshStandardMaterial({
+    color: 0x8a959e,
+    roughness: 0.45,
+    metalness: 0.8,
+  });
+
+  const woodMat = new THREE.MeshStandardMaterial({
+    color: 0x8c5a32,
+    roughness: 0.85,
+  });
+
+  const yellowSignMat = new THREE.MeshStandardMaterial({
+    color: 0xf5b800,
+    roughness: 0.4,
+  });
+
+  // 1. Concrete Base Slab
+  const base = new THREE.Mesh(
+    new THREE.BoxGeometry(6.4, 0.15, 2.6),
+    new THREE.MeshStandardMaterial({ color: 0x777777, roughness: 0.9 })
+  );
+  base.position.y = 0.075;
+  base.receiveShadow = true;
+  shelter.add(base);
+
+  // 2. Four Steel Support Posts
+  const postGeo = new THREE.CylinderGeometry(0.06, 0.06, 2.6, 8);
+  const postPositions: [number, number][] = [
+    [-2.8, -0.9],
+    [2.8, -0.9],
+    [-2.8, 0.9],
+    [2.8, 0.9],
+  ];
+
+  postPositions.forEach(([x, z]) => {
+    const post = new THREE.Mesh(postGeo, steelMat);
+    const isFront = z > 0;
+    post.scale.y = isFront ? 0.92 : 1.0;
+    post.position.set(x, (2.6 * post.scale.y) / 2 + 0.15, z);
+    post.castShadow = true;
+    shelter.add(post);
+  });
+
+  // 3. Slanted Corrugated Roof
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(6.6, 0.08, 2.8), roofMat);
+  roof.position.set(0, 2.65, 0);
+  roof.rotation.x = 0.08;
+  roof.castShadow = true;
+  shelter.add(roof);
+
+  // 4. Back Windbreak Panel
+  const backPanel = new THREE.Mesh(
+    new THREE.BoxGeometry(5.6, 1.4, 0.05),
+    new THREE.MeshStandardMaterial({ color: 0x1e6b38, roughness: 0.7 })
+  );
+  backPanel.position.set(0, 1.35, -0.9);
+  shelter.add(backPanel);
+
+  // 5. Commuter Bench
+  const benchSeat = new THREE.Mesh(new THREE.BoxGeometry(5.0, 0.08, 0.45), woodMat);
+  benchSeat.position.set(0, 0.6, -0.55);
+  shelter.add(benchSeat);
+
+  [-2.0, 0, 2.0].forEach((x) => {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.45, 0.4), steelMat);
+    leg.position.set(x, 0.375, -0.55);
+    shelter.add(leg);
+  });
+
+  // 6. Taxi Rank Sign Pole & Board
+  const signPole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 3.2, 8), steelMat);
+  signPole.position.set(3.6, 1.6, 0.6);
+  shelter.add(signPole);
+
+  const signBoard = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.55, 0.06), yellowSignMat);
+  signBoard.position.set(3.6, 2.9, 0.6);
+  shelter.add(signBoard);
+
+  // Canvas Text Texture for the Rank Name
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 200;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#f5b800';
+    ctx.fillRect(0, 0, 512, 200);
+    ctx.strokeStyle = '#111111';
+    ctx.lineWidth = 14;
+    ctx.strokeRect(10, 10, 492, 180);
+
+    ctx.fillStyle = '#111111';
+    ctx.font = 'bold 44px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('TAXI RANK', 256, 72);
+
+    ctx.font = 'bold 36px sans-serif';
+    ctx.fillText(rankName.toUpperCase(), 256, 136);
+
+    const texture = new THREE.CanvasTexture(canvas);
+    const frontFace = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.36, 0.51),
+      new THREE.MeshBasicMaterial({ map: texture })
+    );
+    frontFace.position.set(3.6, 2.9, 0.635);
+    shelter.add(frontFace);
+  }
+
+  return shelter;
+}
+
 export interface TrafficLightMeshes {
   red: THREE.Mesh;
   amber: THREE.Mesh;
@@ -790,6 +911,19 @@ export function buildCapeTownWorld(
     const { halfW: plazaHalfW, halfD: plazaHalfD } = getRankHalfSize(rank);
     const feederZ = getRankFeederZ(rank);
     const isLargeTerminus = (rank.bayCount ?? 5) > 10;
+  // Procedural Taxi Rank Shelters along the back edge of the plaza
+const shelterOffsetsX = isLargeTerminus ? [-10, 10] : [ 0 ];
+  shelterOffsetsX.forEach((offsetX) => {
+    const shelter = createTaxiRankShelter(rank.name);
+    // Place near the back edge of the plaza so it never blocks taxi lanes
+    const shelterX = rank.plazaX + offsetX;
+    const shelterZ = rank.plazaZ + sz * (plazaHalfD - 2.2);
+
+    shelter.position.set(shelterX, 0, shelterZ);
+    // Face the shelter toward the taxi bays / road
+    shelter.rotation.y = sz === 1 ? Math.PI : 0;
+    scene.add(shelter);
+  });
 
     const plazaPad = new THREE.Mesh(
       new THREE.PlaneGeometry(plazaHalfW * 2, plazaHalfD * 2),
