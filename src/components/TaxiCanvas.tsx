@@ -1124,6 +1124,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       activeDestination: CAPE_TOWN_RANKS[3], // Gugulethu first trip
       doorOpen: false,
       doorTimer: 0,
+      doorProgress: 0,
       suspensionY: 0,
       suspensionVel: 0,
       bodyRoll: 0,
@@ -1670,7 +1671,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       toggleDoorPickup: () => {
         phys.doorOpen = !phys.doorOpen;
         phys.doorTimer = phys.doorOpen ? 4.2 : 0;
-        audioEngine.playDoorSlide();
+        audioEngine.playDoorSlide(phys.doorOpen);
       },
       setIndicator: (mode: IndicatorMode) => {
         if (phys.onFoot && mode !== 'off') return;
@@ -3571,26 +3572,46 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           playerRig.cabinDriverRig.group.visible = camMode === 'cabin';
         }
 
-        // Sliding door anchor, interior cabin door panel & Gaardjie door operator
+        // 2-stage silky mechanical minibus sliding door animation:
+        // Stage 1 (0.00 -> 0.24): unlatch & kick outward onto exterior rail with subtle yaw lead
+        // Stage 2 (0.24 -> 1.00): smooth cubic ease-in-out glide backward along the side rail
         if (phys.doorTimer > 0) {
           phys.doorTimer -= dt;
-          if (phys.doorTimer <= 0) phys.doorOpen = false;
+          if (phys.doorTimer <= 0 && phys.doorOpen) {
+            phys.doorOpen = false;
+            audioEngine.playDoorSlide(false);
+          }
         }
+        const doorTarget = phys.doorOpen ? 1 : 0;
+        const doorSpeed = phys.doorOpen ? 1.55 : 1.28; // ~0.65s open, ~0.78s soft close
+        if (phys.doorProgress < doorTarget) {
+          phys.doorProgress = Math.min(doorTarget, phys.doorProgress + doorSpeed * dt);
+        } else if (phys.doorProgress > doorTarget) {
+          phys.doorProgress = Math.max(doorTarget, phys.doorProgress - doorSpeed * dt);
+        }
+        const smooth01 = (v: number) => v * v * (3 - 2 * v);
+        const kickT = smooth01(THREE.MathUtils.clamp(phys.doorProgress / 0.24, 0, 1));
+        const slideT = smooth01(THREE.MathUtils.clamp((phys.doorProgress - 0.22) / 0.78, 0, 1));
+        const settleDrop = (1 - kickT) * -0.006;
+        // Subtle rear-edge yaw lead while unlatching out onto the track
+        const trackYaw = Math.sin(kickT * Math.PI) * -0.022 * (1 - slideT * 0.65);
+
         const closedDoorX = -0.964;
         const closedDoorZ = 0.08;
-        const targetDoorZ = phys.doorOpen ? closedDoorZ - 1.14 : closedDoorZ;
-        const targetDoorX = phys.doorOpen ? closedDoorX - 0.11 : closedDoorX;
-        playerRig.slidingDoor.position.z = THREE.MathUtils.damp(playerRig.slidingDoor.position.z, targetDoorZ, 9, dt);
-        playerRig.slidingDoor.position.x = THREE.MathUtils.damp(playerRig.slidingDoor.position.x, targetDoorX, 9, dt);
+        playerRig.slidingDoor.position.set(
+          closedDoorX - kickT * 0.115,
+          1.04 + settleDrop,
+          closedDoorZ - slideT * 1.14
+        );
+        playerRig.slidingDoor.rotation.y = trackYaw;
 
         if (playerRig.cabinSlidingDoor) {
-          const targetCabinDoorZ = phys.doorOpen ? -0.82 : 0.165;
-          playerRig.cabinSlidingDoor.position.z = THREE.MathUtils.damp(
-            playerRig.cabinSlidingDoor.position.z,
-            targetCabinDoorZ,
-            9,
-            dt
+          playerRig.cabinSlidingDoor.position.set(
+            -0.89 - kickT * 0.085,
+            0.44 + settleDrop,
+            0.165 - slideT * 0.985
           );
+          playerRig.cabinSlidingDoor.rotation.y = trackYaw;
         }
 
         if (playerRig.cabinPassengers && isInteriorCam) {
@@ -3621,12 +3642,13 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         if (playerRig.gaardjieGroup && playerRig.gaardjieArm) {
           playerRig.gaardjieGroup.visible = camMode !== 'cockpit' && phys.vehicleKind === 'taxi';
           const gaardjieWaving = phys.doorOpen || phys.nearWaving;
-          const targetGX = phys.doorOpen ? -0.86 : -0.78;
-          playerRig.gaardjieGroup.position.x = THREE.MathUtils.damp(playerRig.gaardjieGroup.position.x, targetGX, 8, dt);
+          const targetGX = -0.78 - slideT * 0.08;
+          const targetGY = -Math.PI / 4 + slideT * (-Math.PI / 2.3 + Math.PI / 4);
+          playerRig.gaardjieGroup.position.x = THREE.MathUtils.damp(playerRig.gaardjieGroup.position.x, targetGX, 7, dt);
           playerRig.gaardjieGroup.rotation.y = THREE.MathUtils.damp(
             playerRig.gaardjieGroup.rotation.y,
-            phys.doorOpen ? -Math.PI / 2.3 : -Math.PI / 4,
-            8,
+            targetGY,
+            6,
             dt
           );
           if (gaardjieWaving) {

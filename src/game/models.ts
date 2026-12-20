@@ -3045,8 +3045,17 @@ function createQuantumCabinInterior(stripeColorHex = '#f59e0b'): {
   doorFrameB.position.set(0, 1.06, -0.41);
   const doorTopBar = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.08, 0.89), pillarMat);
   doorTopBar.position.set(0, 1.48, 0);
-  cabinSlidingDoor.add(doorLower, doorArmrest, doorFrameF, doorFrameB, doorTopBar);
+  const doorHandle = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.045, 0.16), steelRailMat);
+  doorHandle.position.set(0.045, 0.62, 0.28);
+  cabinSlidingDoor.add(doorLower, doorArmrest, doorFrameF, doorFrameB, doorTopBar, doorHandle);
   g.add(cabinSlidingDoor);
+
+  // Upper & lower interior sliding door guide tracks along the left doorway
+  const upperRail = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.035, 2.05), steelRailMat);
+  upperRail.position.set(-0.92, 1.94, -0.34);
+  const lowerRail = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.028, 2.05), steelRailMat);
+  lowerRail.position.set(-0.92, 0.45, -0.34);
+  g.add(upperRail, lowerRail);
 
   // 5. High-Roof L2H3 Ceiling Liner, AC Console, Dome Lights & Overhead Grab Rails
   const roof = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.07, 4.18), headlinerMat);

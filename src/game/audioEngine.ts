@@ -327,21 +327,68 @@ class TaxiAudioEngine {
     osc.stop(now + 0.24);
   }
 
-  public playDoorSlide() {
+  public playDoorSlide(opening = true) {
     this.init();
     if (!this.ctx || !this.masterGain || this.muted) return;
     const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(180, now);
-    osc.frequency.linearRampToValueAtTime(95, now + 0.14);
-    g.gain.setValueAtTime(0.14, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-    osc.connect(g);
-    g.connect(this.masterGain);
-    osc.start(now);
-    osc.stop(now + 0.18);
+    const dur = opening ? 0.52 : 0.62;
+
+    // 1. Subtle metallic unlatch click at start (opening)
+    if (opening) {
+      const latch = this.ctx.createOscillator();
+      const latchG = this.ctx.createGain();
+      latch.type = 'triangle';
+      latch.frequency.setValueAtTime(340, now);
+      latch.frequency.exponentialRampToValueAtTime(140, now + 0.045);
+      latchG.gain.setValueAtTime(0.09, now);
+      latchG.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+      latch.connect(latchG);
+      latchG.connect(this.masterGain);
+      latch.start(now);
+      latch.stop(now + 0.06);
+    }
+
+    // 2. Smooth roller rail glide (band-pass filtered noise)
+    const sampleCount = Math.floor(this.ctx.sampleRate * dur);
+    const buf = this.ctx.createBuffer(1, sampleCount, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < sampleCount; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buf;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.setValueAtTime(2.6, now);
+    filter.frequency.setValueAtTime(opening ? 320 : 520, now);
+    filter.frequency.linearRampToValueAtTime(opening ? 640 : 280, now + dur * 0.78);
+
+    const glideG = this.ctx.createGain();
+    glideG.gain.setValueAtTime(0.001, now);
+    glideG.gain.linearRampToValueAtTime(0.085, now + 0.09);
+    glideG.gain.setValueAtTime(0.08, now + dur * 0.65);
+    glideG.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    noise.connect(filter);
+    filter.connect(glideG);
+    glideG.connect(this.masterGain);
+    noise.start(now);
+    noise.stop(now + dur + 0.02);
+
+    // 3. Soft stop cushion / striker latch thump at end
+    const thumpTime = now + dur * 0.88;
+    const thump = this.ctx.createOscillator();
+    const thumpG = this.ctx.createGain();
+    thump.type = 'sine';
+    thump.frequency.setValueAtTime(opening ? 115 : 155, thumpTime);
+    thump.frequency.exponentialRampToValueAtTime(opening ? 58 : 72, thumpTime + 0.09);
+    thumpG.gain.setValueAtTime(opening ? 0.08 : 0.12, thumpTime);
+    thumpG.gain.exponentialRampToValueAtTime(0.001, thumpTime + 0.1);
+    thump.connect(thumpG);
+    thumpG.connect(this.masterGain);
+    thump.start(thumpTime);
+    thump.stop(thumpTime + 0.11);
   }
 
   public playGearShift() {
