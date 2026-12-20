@@ -578,9 +578,146 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
     sceneRefs.current.playerRig = initialRig;
     sceneRefs.current.vehicleKind = 'taxi';
 
-    const driverWalkRig = createPedestrian(0xf59e0b, 0x1e293b, { role: 'driver', seed: 1, hairStyle: 'cap' });
-    driverWalkRig.group.visible = false;
-    scene.add(driverWalkRig.group);
+    // Pre-built uniform-matched on-foot player avatars (mobile-friendly shared human geometries)
+    const driverWalkRigCivilian = createPedestrian(0xf59e0b, 0x1e293b, { role: 'driver', seed: 1, hairStyle: 'cap' });
+    const driverWalkRigSaps = createPedestrian(0x1d4ed8, 0x0f172a, { role: 'saps', seed: 4, hairStyle: 'saps-cap' });
+    const driverWalkRigSecurity = createPedestrian(0x0f172a, 0x09090b, { role: 'security', seed: 12, hairStyle: 'saps-cap' });
+    driverWalkRigCivilian.group.visible = false;
+    driverWalkRigSaps.group.visible = false;
+    driverWalkRigSecurity.group.visible = false;
+    scene.add(driverWalkRigCivilian.group, driverWalkRigSaps.group, driverWalkRigSecurity.group);
+    let driverWalkRig = driverWalkRigCivilian;
+    const syncDriverWalkUniform = (kind: DrivableVehicleKind, role: GameRole) => {
+      driverWalkRigCivilian.group.visible = false;
+      driverWalkRigSaps.group.visible = false;
+      driverWalkRigSecurity.group.visible = false;
+      if (kind === 'saps' || kind === 'metro' || role === 'saps' || role === 'metro') {
+        driverWalkRig = driverWalkRigSaps;
+      } else if (kind === 'security' || role === 'security') {
+        driverWalkRig = driverWalkRigSecurity;
+      } else {
+        driverWalkRig = driverWalkRigCivilian;
+      }
+    };
+
+    // Zero-GC mobile-friendly realistic accident VFX pools (metal sparks + tumbling bumper/glass debris)
+    const sparkCount = quality.tier === 'low' ? 18 : 34;
+    const sparkGeo = new THREE.BoxGeometry(0.055, 0.055, 0.34);
+    const sparkMat = new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.95 });
+    const sparkInst = new THREE.InstancedMesh(sparkGeo, sparkMat, sparkCount);
+    sparkInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    sparkInst.frustumCulled = false;
+    const sparkSlots = Array.from({ length: sparkCount }, () => ({
+      active: false,
+      x: 0,
+      y: -50,
+      z: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      life: 0,
+      maxLife: 0.35,
+    }));
+    let sparkCursor = 0;
+    let sparkWasActive = false;
+
+    const debrisCount = quality.tier === 'low' ? 16 : 28;
+    const debrisGeo = new THREE.BoxGeometry(0.18, 0.06, 0.14);
+    const debrisMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45, metalness: 0.25 });
+    const debrisInst = new THREE.InstancedMesh(debrisGeo, debrisMat, debrisCount);
+    debrisInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    debrisInst.frustumCulled = false;
+    const _debrisGlassCol = new THREE.Color(0xbae6fd);
+    const _debrisPlasticCol = new THREE.Color(0x1e293b);
+    const _debrisPaintCol = new THREE.Color(0xdc2626);
+    const _smokeEngineLightCol = new THREE.Color(0xdbeafe);
+    const _smokeEngineDarkCol = new THREE.Color(0x334155);
+    const debrisSlots = Array.from({ length: debrisCount }, () => ({
+      active: false,
+      x: 0,
+      y: -50,
+      z: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      rx: 0,
+      ry: 0,
+      rz: 0,
+      vrx: 0,
+      vry: 0,
+      life: 0,
+      maxLife: 2.2,
+    }));
+    let debrisCursor = 0;
+    let debrisWasActive = false;
+    let engineSmokeCooldown = 0;
+    let impactShake = 0;
+    let impactRoll = 0;
+
+    // Hide spark & debris slots initially off-screen
+    _smokeDummy.position.set(0, -50, 0);
+    _smokeDummy.scale.setScalar(0.001);
+    _smokeDummy.updateMatrix();
+    for (let i = 0; i < sparkCount; i++) sparkInst.setMatrixAt(i, _smokeDummy.matrix);
+    for (let i = 0; i < debrisCount; i++) {
+      debrisInst.setMatrixAt(i, _smokeDummy.matrix);
+      debrisInst.setColorAt(i, i % 2 === 0 ? _debrisGlassCol : _debrisPlasticCol);
+    }
+    sparkInst.instanceMatrix.needsUpdate = true;
+    debrisInst.instanceMatrix.needsUpdate = true;
+    if (debrisInst.instanceColor) debrisInst.instanceColor.needsUpdate = true;
+    scene.add(sparkInst, debrisInst);
+
+    const triggerAccidentBurst = (cx: number, cz: number, cy: number, intensity: number) => {
+      const power = THREE.MathUtils.clamp(intensity, 2.5, 22);
+      const nSparks = Math.min(sparkCount, Math.max(4, Math.round(power * 1.15)));
+      for (let i = 0; i < nSparks; i++) {
+        const s = sparkSlots[sparkCursor % sparkCount];
+        sparkCursor++;
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 2.6 + Math.random() * (power * 0.55);
+        s.active = true;
+        s.x = cx + (Math.random() - 0.5) * 0.35;
+        s.y = cy + Math.random() * 0.25;
+        s.z = cz + (Math.random() - 0.5) * 0.35;
+        s.vx = Math.cos(ang) * spd;
+        s.vy = 2.2 + Math.random() * (power * 0.35);
+        s.vz = Math.sin(ang) * spd;
+        s.life = 0;
+        s.maxLife = 0.22 + Math.random() * 0.28;
+      }
+      const nDebris = Math.min(debrisCount, Math.max(2, Math.round(power * 0.55)));
+      let debColDirty = false;
+      for (let i = 0; i < nDebris; i++) {
+        const idx = debrisCursor % debrisCount;
+        const d = debrisSlots[idx];
+        debrisCursor++;
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 1.6 + Math.random() * (power * 0.35);
+        d.active = true;
+        d.x = cx + (Math.random() - 0.5) * 0.55;
+        d.y = cy + Math.random() * 0.28;
+        d.z = cz + (Math.random() - 0.5) * 0.55;
+        d.vx = Math.cos(ang) * spd;
+        d.vy = 2.4 + Math.random() * 3.4;
+        d.vz = Math.sin(ang) * spd;
+        d.rx = Math.random() * 6;
+        d.ry = Math.random() * 6;
+        d.rz = Math.random() * 6;
+        d.vrx = (Math.random() - 0.5) * 14;
+        d.vry = (Math.random() - 0.5) * 14;
+        d.life = 0;
+        d.maxLife = 1.4 + Math.random() * 1.4;
+        debrisInst.setColorAt(
+          idx,
+          i % 3 === 0 ? _debrisGlassCol : i % 3 === 1 ? _debrisPlasticCol : _debrisPaintCol
+        );
+        debColDirty = true;
+      }
+      if (debColDirty && debrisInst.instanceColor) debrisInst.instanceColor.needsUpdate = true;
+      impactShake = Math.max(impactShake, Math.min(0.68, power * 0.038));
+      impactRoll = (Math.random() > 0.5 ? 1 : -1) * Math.min(0.14, power * 0.008);
+    };
 
     // 3D Pulsing Job Beacon (for Police Suspect, EMS Rescue, & Cargo Pallet)
     const jobBeaconGroup = new THREE.Group();
@@ -1662,6 +1799,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           phys.indicatorTimer = 0;
           phys.indicatorAutoCancelArmed = false;
           sceneRefs.current.playerRig = null;
+          syncDriverWalkUniform(phys.vehicleKind, phys.role);
           driverWalkRig.group.position.set(phys.x, 0, phys.z);
           driverWalkRig.group.rotation.y = phys.heading;
           driverWalkRig.group.visible = true;
@@ -3055,13 +3193,17 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
                 phys.vx *= 0.72;
                 phys.vz *= 0.72;
                 phys.yawRate += (offset > 0 ? 1 : -1) * (nx * nfz - nz * nfx) * impactSpeed * 0.25;
+                if (impactSpeed > 2.2) {
+                  triggerAccidentBurst(closestX, closestZ, 0.72, impactSpeed);
+                }
                 if (impactSpeed > 3.6 && phys.collisionCooldown <= 0) {
                   phys.collisionCooldown = 1.1;
                   phys.collisionStrikes = Math.min(5, phys.collisionStrikes + 1);
                   phys.cleanRun = false;
-                  phys.health = Math.max(10, phys.health - Math.round(impactSpeed * 1.4));
-                  phys.suspensionVel = -Math.min(3.5, impactSpeed * 0.25);
-                  audioEngine.playCollision(impactSpeed / 16);
+                  phys.health = Math.max(10, phys.health - Math.round(impactSpeed * 1.45));
+                  phys.suspensionVel = -Math.min(4.2, impactSpeed * 0.3);
+                  phys.bodyRoll += (offset > 0 ? 1 : -1) * Math.min(0.16, impactSpeed * 0.012);
+                  audioEngine.playCollision(impactSpeed / 14);
                   if (phys.collisionStrikes >= 5) {
                     propsRef.current.onVoiceToast('Mechanic', '5/5 Strikes! Limp mode active — Repair in Garage or HUD!', 'rage');
                   }
@@ -3129,6 +3271,27 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           }
         }
       }
+      // Damaged radiator steam / dark engine smoke rising from bonnet
+      engineSmokeCooldown = Math.max(0, engineSmokeCooldown - dt);
+      if (!phys.onFoot && phys.health < 65 && engineSmokeCooldown <= 0) {
+        const heavyDmg = phys.health < 35;
+        engineSmokeCooldown = heavyDmg ? 0.075 : 0.14;
+        const idx = smokeCursor % smokeCount;
+        const slot = smokeSlots[idx];
+        smokeCursor++;
+        slot.active = true;
+        slot.x = phys.x + nfx * 1.65 + (Math.random() - 0.5) * 0.35;
+        slot.y = phys.y + 1.02;
+        slot.z = phys.z + nfz * 1.65 + (Math.random() - 0.5) * 0.35;
+        slot.vx = (Math.random() - 0.5) * 0.6;
+        slot.vy = heavyDmg ? 2.1 + Math.random() * 0.8 : 1.5 + Math.random() * 0.5;
+        slot.vz = (Math.random() - 0.5) * 0.6;
+        slot.life = 0;
+        slot.maxLife = heavyDmg ? 0.95 : 0.65;
+        slot.baseScale = heavyDmg ? 0.52 : 0.34;
+        smokeInst.setColorAt(idx, heavyDmg ? _smokeEngineDarkCol : _smokeEngineLightCol);
+        colorDirty = true;
+      }
       if (colorDirty && smokeInst.instanceColor) {
         smokeInst.instanceColor.needsUpdate = true;
       }
@@ -3154,6 +3317,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           const sc = (s.baseScale + t * 1.75) * (1 - t * 0.35);
           _smokeDummy.position.set(s.x, s.y, s.z);
           _smokeDummy.scale.setScalar(sc);
+          _smokeDummy.rotation.set(0, 0, 0);
           _smokeDummy.updateMatrix();
           smokeInst.setMatrixAt(i, _smokeDummy.matrix);
         }
@@ -3162,6 +3326,78 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         smokeInst.instanceMatrix.needsUpdate = true;
       }
       smokeWasActive = anySmokeActive;
+
+      // Update realistic collision sparks (with gravity)
+      let anySparkActive = false;
+      for (let i = 0; i < sparkCount; i++) {
+        const sp = sparkSlots[i];
+        if (!sp.active) continue;
+        anySparkActive = true;
+        sp.life += dt;
+        if (sp.life >= sp.maxLife) {
+          sp.active = false;
+          _smokeDummy.position.set(0, -50, 0);
+          _smokeDummy.scale.setScalar(0.001);
+          _smokeDummy.updateMatrix();
+          sparkInst.setMatrixAt(i, _smokeDummy.matrix);
+        } else {
+          sp.vy -= 14.5 * dt;
+          sp.x += sp.vx * dt;
+          sp.y = Math.max(0.05, sp.y + sp.vy * dt);
+          sp.z += sp.vz * dt;
+          const fade = 1 - sp.life / sp.maxLife;
+          _smokeDummy.position.set(sp.x, sp.y, sp.z);
+          _smokeDummy.rotation.set(0, Math.atan2(sp.vx, sp.vz), 0);
+          _smokeDummy.scale.set(fade, fade, 0.7 + fade * 1.1);
+          _smokeDummy.updateMatrix();
+          sparkInst.setMatrixAt(i, _smokeDummy.matrix);
+        }
+      }
+      if (anySparkActive || sparkWasActive) {
+        sparkInst.instanceMatrix.needsUpdate = true;
+      }
+      sparkWasActive = anySparkActive;
+
+      // Update tumbling plastic/glass collision debris (bounces & settles on asphalt)
+      let anyDebrisActive = false;
+      for (let i = 0; i < debrisCount; i++) {
+        const d = debrisSlots[i];
+        if (!d.active) continue;
+        anyDebrisActive = true;
+        d.life += dt;
+        if (d.life >= d.maxLife) {
+          d.active = false;
+          _smokeDummy.position.set(0, -50, 0);
+          _smokeDummy.scale.setScalar(0.001);
+          _smokeDummy.updateMatrix();
+          debrisInst.setMatrixAt(i, _smokeDummy.matrix);
+        } else {
+          d.vy -= 16.0 * dt;
+          d.x += d.vx * dt;
+          d.y += d.vy * dt;
+          d.z += d.vz * dt;
+          if (d.y < 0.05) {
+            d.y = 0.05;
+            d.vy = Math.abs(d.vy) > 0.6 ? -d.vy * 0.36 : 0;
+            d.vx *= 0.68;
+            d.vz *= 0.68;
+            d.vrx *= 0.65;
+            d.vry *= 0.65;
+          }
+          d.rx += d.vrx * dt;
+          d.ry += d.vry * dt;
+          const fade = d.life > d.maxLife * 0.75 ? (d.maxLife - d.life) / (d.maxLife * 0.25) : 1;
+          _smokeDummy.position.set(d.x, d.y, d.z);
+          _smokeDummy.rotation.set(d.rx, d.ry, d.rz);
+          _smokeDummy.scale.setScalar(Math.max(0.01, fade));
+          _smokeDummy.updateMatrix();
+          debrisInst.setMatrixAt(i, _smokeDummy.matrix);
+        }
+      }
+      if (anyDebrisActive || debrisWasActive) {
+        debrisInst.instanceMatrix.needsUpdate = true;
+      }
+      debrisWasActive = anyDebrisActive;
 
       // RPM simulation
       const maxRpm = isSport ? 7800 : 7200;
@@ -3581,13 +3817,23 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
                 phys.vz -= 1.35 * vn * nz;
                 phys.vx *= 0.7;
                 phys.vz *= 0.7;
-                agent.curSpeed *= 0.4;
+                agent.curSpeed *= 0.25;
+                // Transfer real lateral knockback to struck AI vehicle
+                const hitX = (phys.x + ax) * 0.5;
+                const hitZ = (phys.z + az) * 0.5;
+                if (impact > 2.2) {
+                  triggerAccidentBurst(hitX, hitZ, 0.78, impact);
+                  phys.yawRate += (nx * nfz - nz * nfx) * impact * 0.2;
+                  phys.bodyRoll += (nx * nrz - nz * nrx) * Math.min(0.16, impact * 0.015);
+                }
                 if (impact > 3.5 && phys.collisionCooldown <= 0) {
                   phys.collisionCooldown = 1.0;
                   phys.collisionStrikes = Math.min(5, phys.collisionStrikes + 1);
                   phys.cleanRun = false;
-                  phys.health = Math.max(10, phys.health - 8);
-                  audioEngine.playCollision(impact / 15);
+                  phys.health = Math.max(10, phys.health - Math.round(6 + impact * 0.9));
+                  phys.suspensionVel = -Math.min(4.0, impact * 0.28);
+                  audioEngine.playCollision(impact / 13);
+                  audioEngine.playHorn();
                 }
               }
               if (totalSpeed > 2) {
@@ -4574,6 +4820,16 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         _camTargetLook.set(phys.x, 0, phys.z + 6);
         camera.position.lerp(_camTargetPos, 1 - Math.exp(-6 * dt));
         camera.lookAt(_camTargetLook);
+      }
+
+      // Exponentially damped camera shake & micro roll from vehicle impacts
+      if (impactShake > 0.002) {
+        camera.position.x += (Math.random() - 0.5) * impactShake;
+        camera.position.y += (Math.random() - 0.5) * impactShake * 0.65;
+        camera.position.z += (Math.random() - 0.5) * impactShake;
+        camera.rotation.z += impactRoll;
+        impactShake = THREE.MathUtils.damp(impactShake, 0, 11, dt);
+        impactRoll = THREE.MathUtils.damp(impactRoll, 0, 12, dt);
       }
 
       // Keep directional sun shadow frustum centered near player (throttle shadow pass on mobile/Android)

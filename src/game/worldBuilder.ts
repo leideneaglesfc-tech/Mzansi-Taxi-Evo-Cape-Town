@@ -29,43 +29,59 @@ import {
 import { GraphicsQualityProfile, resolveGraphicsProfile } from './graphicsProfile';
 import { DrivableVehicleKind } from '../types/game';
 
-function createTaxiRankShelter(rankName = 'BELLVILLE RANK'): THREE.Group {
+interface SharedShelterAssets {
+  steelMat: THREE.MeshStandardMaterial;
+  roofMat: THREE.MeshStandardMaterial;
+  woodMat: THREE.MeshStandardMaterial;
+  yellowSignMat: THREE.MeshStandardMaterial;
+  concreteMat: THREE.MeshStandardMaterial;
+  greenPanelMat: THREE.MeshStandardMaterial;
+  baseGeo: THREE.BoxGeometry;
+  postGeo: THREE.CylinderGeometry;
+  roofGeo: THREE.BoxGeometry;
+  backPanelGeo: THREE.BoxGeometry;
+  benchSeatGeo: THREE.BoxGeometry;
+  legGeo: THREE.BoxGeometry;
+  signPoleGeo: THREE.CylinderGeometry;
+  signBoardGeo: THREE.BoxGeometry;
+  signFaceGeo: THREE.PlaneGeometry;
+}
+
+function createSharedShelterAssets(): SharedShelterAssets {
+  return {
+    steelMat: new THREE.MeshStandardMaterial({ color: 0x3b4248, roughness: 0.6, metalness: 0.7 }),
+    roofMat: new THREE.MeshStandardMaterial({ color: 0x8a959e, roughness: 0.45, metalness: 0.8 }),
+    woodMat: new THREE.MeshStandardMaterial({ color: 0x8c5a32, roughness: 0.85 }),
+    yellowSignMat: new THREE.MeshStandardMaterial({ color: 0xf5b800, roughness: 0.4 }),
+    concreteMat: new THREE.MeshStandardMaterial({ color: 0x777777, roughness: 0.9 }),
+    greenPanelMat: new THREE.MeshStandardMaterial({ color: 0x1e6b38, roughness: 0.7 }),
+    baseGeo: new THREE.BoxGeometry(6.4, 0.15, 2.6),
+    postGeo: new THREE.CylinderGeometry(0.06, 0.06, 2.6, 8),
+    roofGeo: new THREE.BoxGeometry(6.6, 0.08, 2.8),
+    backPanelGeo: new THREE.BoxGeometry(5.6, 1.4, 0.05),
+    benchSeatGeo: new THREE.BoxGeometry(5.0, 0.08, 0.45),
+    legGeo: new THREE.BoxGeometry(0.08, 0.45, 0.4),
+    signPoleGeo: new THREE.CylinderGeometry(0.05, 0.05, 3.2, 8),
+    signBoardGeo: new THREE.BoxGeometry(1.4, 0.55, 0.06),
+    signFaceGeo: new THREE.PlaneGeometry(1.36, 0.51),
+  };
+}
+
+function createTaxiRankShelter(
+  rankName: string,
+  assets: SharedShelterAssets,
+  castShadows: boolean
+): THREE.Group {
   const shelter = new THREE.Group();
   shelter.name = 'TaxiRankShelter';
 
-  const steelMat = new THREE.MeshStandardMaterial({
-    color: 0x3b4248,
-    roughness: 0.6,
-    metalness: 0.7,
-  });
-
-  const roofMat = new THREE.MeshStandardMaterial({
-    color: 0x8a959e,
-    roughness: 0.45,
-    metalness: 0.8,
-  });
-
-  const woodMat = new THREE.MeshStandardMaterial({
-    color: 0x8c5a32,
-    roughness: 0.85,
-  });
-
-  const yellowSignMat = new THREE.MeshStandardMaterial({
-    color: 0xf5b800,
-    roughness: 0.4,
-  });
-
   // 1. Concrete Base Slab
-  const base = new THREE.Mesh(
-    new THREE.BoxGeometry(6.4, 0.15, 2.6),
-    new THREE.MeshStandardMaterial({ color: 0x777777, roughness: 0.9 })
-  );
+  const base = new THREE.Mesh(assets.baseGeo, assets.concreteMat);
   base.position.y = 0.075;
-  base.receiveShadow = true;
+  base.receiveShadow = castShadows;
   shelter.add(base);
 
   // 2. Four Steel Support Posts
-  const postGeo = new THREE.CylinderGeometry(0.06, 0.06, 2.6, 8);
   const postPositions: [number, number][] = [
     [-2.8, -0.9],
     [2.8, -0.9],
@@ -74,46 +90,43 @@ function createTaxiRankShelter(rankName = 'BELLVILLE RANK'): THREE.Group {
   ];
 
   postPositions.forEach(([x, z]) => {
-    const post = new THREE.Mesh(postGeo, steelMat);
+    const post = new THREE.Mesh(assets.postGeo, assets.steelMat);
     const isFront = z > 0;
     post.scale.y = isFront ? 0.92 : 1.0;
     post.position.set(x, (2.6 * post.scale.y) / 2 + 0.15, z);
-    post.castShadow = true;
+    post.castShadow = castShadows;
     shelter.add(post);
   });
 
   // 3. Slanted Corrugated Roof
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(6.6, 0.08, 2.8), roofMat);
+  const roof = new THREE.Mesh(assets.roofGeo, assets.roofMat);
   roof.position.set(0, 2.65, 0);
   roof.rotation.x = 0.08;
-  roof.castShadow = true;
+  roof.castShadow = castShadows;
   shelter.add(roof);
 
   // 4. Back Windbreak Panel
-  const backPanel = new THREE.Mesh(
-    new THREE.BoxGeometry(5.6, 1.4, 0.05),
-    new THREE.MeshStandardMaterial({ color: 0x1e6b38, roughness: 0.7 })
-  );
+  const backPanel = new THREE.Mesh(assets.backPanelGeo, assets.greenPanelMat);
   backPanel.position.set(0, 1.35, -0.9);
   shelter.add(backPanel);
 
   // 5. Commuter Bench
-  const benchSeat = new THREE.Mesh(new THREE.BoxGeometry(5.0, 0.08, 0.45), woodMat);
+  const benchSeat = new THREE.Mesh(assets.benchSeatGeo, assets.woodMat);
   benchSeat.position.set(0, 0.6, -0.55);
   shelter.add(benchSeat);
 
   [-2.0, 0, 2.0].forEach((x) => {
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.45, 0.4), steelMat);
+    const leg = new THREE.Mesh(assets.legGeo, assets.steelMat);
     leg.position.set(x, 0.375, -0.55);
     shelter.add(leg);
   });
 
-  // 6. Taxi Rank Sign Pole & Board
-  const signPole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 3.2, 8), steelMat);
+  // 6. Taxi Rank Sign Pole & Double-Sided Board
+  const signPole = new THREE.Mesh(assets.signPoleGeo, assets.steelMat);
   signPole.position.set(3.6, 1.6, 0.6);
   shelter.add(signPole);
 
-  const signBoard = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.55, 0.06), yellowSignMat);
+  const signBoard = new THREE.Mesh(assets.signBoardGeo, assets.yellowSignMat);
   signBoard.position.set(3.6, 2.9, 0.6);
   shelter.add(signBoard);
 
@@ -133,21 +146,529 @@ function createTaxiRankShelter(rankName = 'BELLVILLE RANK'): THREE.Group {
     ctx.font = 'bold 44px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('TAXI RANK', 256, 72);
+    ctx.fillText('TAXI RANK', 256, 72, 460);
 
     ctx.font = 'bold 36px sans-serif';
-    ctx.fillText(rankName.toUpperCase(), 256, 136);
+    ctx.fillText(rankName.toUpperCase(), 256, 136, 460);
 
     const texture = new THREE.CanvasTexture(canvas);
-    const frontFace = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.36, 0.51),
-      new THREE.MeshBasicMaterial({ map: texture })
-    );
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const faceMat = new THREE.MeshBasicMaterial({ map: texture });
+
+    const frontFace = new THREE.Mesh(assets.signFaceGeo, faceMat);
     frontFace.position.set(3.6, 2.9, 0.635);
-    shelter.add(frontFace);
+    const backFace = new THREE.Mesh(assets.signFaceGeo, faceMat);
+    backFace.position.set(3.6, 2.9, 0.565);
+    backFace.rotation.y = Math.PI;
+    shelter.add(frontFace, backFace);
   }
 
   return shelter;
+}
+
+interface SharedSpazaAssets {
+  concreteMat: THREE.MeshLambertMaterial;
+  steelDarkMat: THREE.MeshLambertMaterial;
+  barMat: THREE.MeshLambertMaterial;
+  woodMat: THREE.MeshLambertMaterial;
+  windowDarkMat: THREE.MeshBasicMaterial;
+  windowGlowMat: THREE.MeshBasicMaterial;
+  awningMat: THREE.MeshStandardMaterial;
+  doorMat: THREE.MeshStandardMaterial;
+  signFrameMat: THREE.MeshLambertMaterial;
+  crateRedMat: THREE.MeshLambertMaterial;
+  crateBlueMat: THREE.MeshLambertMaterial;
+  padGeo: THREE.BoxGeometry;
+  bodyGeo: THREE.BoxGeometry;
+  ribGeo: THREE.BoxGeometry;
+  roofRibGeo: THREE.BoxGeometry;
+  cornerPostGeo: THREE.BoxGeometry;
+  roofCapGeo: THREE.BoxGeometry;
+  windowBackGeo: THREE.BoxGeometry;
+  windowGlowGeo: THREE.BoxGeometry;
+  frameHorizGeo: THREE.BoxGeometry;
+  frameVertGeo: THREE.BoxGeometry;
+  barVertGeo: THREE.BoxGeometry;
+  barHorizGeo: THREE.BoxGeometry;
+  awningGeo: THREE.BoxGeometry;
+  strutGeo: THREE.BoxGeometry;
+  counterGeo: THREE.BoxGeometry;
+  bracketGeo: THREE.BoxGeometry;
+  doorGeo: THREE.BoxGeometry;
+  handleGeo: THREE.BoxGeometry;
+  signBoardGeo: THREE.BoxGeometry;
+  signFaceGeo: THREE.PlaneGeometry;
+  crateGeo: THREE.BoxGeometry;
+}
+
+function createSharedSpazaAssets(): SharedSpazaAssets {
+  return {
+    concreteMat: new THREE.MeshLambertMaterial({ color: 0x78716c }),
+    steelDarkMat: new THREE.MeshLambertMaterial({ color: 0x1f2937 }),
+    barMat: new THREE.MeshLambertMaterial({ color: 0x334155 }),
+    woodMat: new THREE.MeshLambertMaterial({ color: 0x92400e }),
+    windowDarkMat: new THREE.MeshBasicMaterial({ color: 0x0f172a }),
+    windowGlowMat: new THREE.MeshBasicMaterial({ color: 0xfef3c7 }),
+    awningMat: new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.55, metalness: 0.25 }),
+    doorMat: new THREE.MeshStandardMaterial({ color: 0x374151, roughness: 0.55, metalness: 0.35 }),
+    signFrameMat: new THREE.MeshLambertMaterial({ color: 0xfacc15 }),
+    crateRedMat: new THREE.MeshLambertMaterial({ color: 0xb91c1c }),
+    crateBlueMat: new THREE.MeshLambertMaterial({ color: 0x1d4ed8 }),
+    padGeo: new THREE.BoxGeometry(6.6, 0.14, 3.2),
+    bodyGeo: new THREE.BoxGeometry(6.0, 2.6, 2.5),
+    ribGeo: new THREE.BoxGeometry(0.08, 2.48, 0.06),
+    roofRibGeo: new THREE.BoxGeometry(0.08, 0.05, 2.42),
+    cornerPostGeo: new THREE.BoxGeometry(0.14, 2.64, 0.14),
+    roofCapGeo: new THREE.BoxGeometry(6.16, 0.08, 2.66),
+    windowBackGeo: new THREE.BoxGeometry(3.4, 1.05, 0.08),
+    windowGlowGeo: new THREE.BoxGeometry(3.26, 0.14, 0.03),
+    frameHorizGeo: new THREE.BoxGeometry(3.52, 0.07, 0.1),
+    frameVertGeo: new THREE.BoxGeometry(0.07, 1.12, 0.1),
+    barVertGeo: new THREE.BoxGeometry(0.035, 1.02, 0.035),
+    barHorizGeo: new THREE.BoxGeometry(3.36, 0.035, 0.035),
+    awningGeo: new THREE.BoxGeometry(3.6, 0.06, 1.12),
+    strutGeo: new THREE.BoxGeometry(0.04, 0.04, 0.92),
+    counterGeo: new THREE.BoxGeometry(3.6, 0.08, 0.48),
+    bracketGeo: new THREE.BoxGeometry(0.05, 0.38, 0.05),
+    doorGeo: new THREE.BoxGeometry(0.86, 1.98, 0.06),
+    handleGeo: new THREE.BoxGeometry(0.04, 0.14, 0.06),
+    signBoardGeo: new THREE.BoxGeometry(5.2, 0.72, 0.08),
+    signFaceGeo: new THREE.PlaneGeometry(5.12, 0.66),
+    crateGeo: new THREE.BoxGeometry(0.42, 0.32, 0.3),
+  };
+}
+
+let cachedSpazaAssets: SharedSpazaAssets | null = null;
+function getSpazaAssets(): SharedSpazaAssets {
+  if (!cachedSpazaAssets) {
+    cachedSpazaAssets = createSharedSpazaAssets();
+  }
+  return cachedSpazaAssets;
+}
+
+const _spazaDummy = new THREE.Object3D();
+
+function createSpazaShop(
+  shopName: string,
+  wallColor = 0x1d4ed8,
+  assets: SharedSpazaAssets = getSpazaAssets(),
+  castShadows = false
+): THREE.Group {
+  const shop = new THREE.Group();
+  shop.name = 'SpazaShop';
+
+  // 1. Concrete Pad (6.6m x 0.14m x 3.2m)
+  const pad = new THREE.Mesh(assets.padGeo, assets.concreteMat);
+  pad.position.set(0, 0.07, 0.1);
+  pad.receiveShadow = castShadows;
+  shop.add(pad);
+
+  const wallMat = new THREE.MeshStandardMaterial({
+    color: wallColor,
+    roughness: 0.62,
+    metalness: 0.28,
+  });
+
+  // 2. Main Corrugated Shipping Container Body (6.0m x 2.6m x 2.5m)
+  const body = new THREE.Mesh(assets.bodyGeo, wallMat);
+  body.position.set(0, 1.44, 0);
+  body.castShadow = castShadows;
+  body.receiveShadow = castShadows;
+  shop.add(body);
+
+  // Corner steel posts
+  [
+    [-2.96, -1.21],
+    [2.96, -1.21],
+    [-2.96, 1.21],
+    [2.96, 1.21],
+  ].forEach(([cx, cz]) => {
+    const post = new THREE.Mesh(assets.cornerPostGeo, assets.steelDarkMat);
+    post.position.set(cx, 1.44, cz);
+    shop.add(post);
+  });
+
+  // Corrugation ribs via a single InstancedMesh (back, front flanks, sides)
+  const ribCoords: { x: number; y: number; z: number; ry: number }[] = [];
+  for (let x = -2.6; x <= 2.601; x += 0.4) {
+    // Back wall full corrugation
+    ribCoords.push({ x, y: 1.44, z: -1.27, ry: 0 });
+    // Front wall outside the serving window & door
+    if (x < -2.65 || x > 2.35) {
+      ribCoords.push({ x, y: 1.44, z: 1.27, ry: 0 });
+    }
+  }
+  for (let z = -0.9; z <= 0.901; z += 0.45) {
+    ribCoords.push({ x: -3.02, y: 1.44, z, ry: Math.PI / 2 });
+    ribCoords.push({ x: 3.02, y: 1.44, z, ry: Math.PI / 2 });
+  }
+  if (ribCoords.length > 0) {
+    const ribsInst = new THREE.InstancedMesh(assets.ribGeo, wallMat, ribCoords.length);
+    ribCoords.forEach((rc, i) => {
+      _spazaDummy.position.set(rc.x, rc.y, rc.z);
+      _spazaDummy.rotation.set(0, rc.ry, 0);
+      _spazaDummy.scale.setScalar(1);
+      _spazaDummy.updateMatrix();
+      ribsInst.setMatrixAt(i, _spazaDummy.matrix);
+    });
+    ribsInst.instanceMatrix.needsUpdate = true;
+    ribsInst.computeBoundingSphere();
+    shop.add(ribsInst);
+  }
+
+  // Roof cap & subtle corrugation ribs
+  const roofCap = new THREE.Mesh(assets.roofCapGeo, assets.steelDarkMat);
+  roofCap.position.set(0, 2.76, 0);
+  roofCap.castShadow = castShadows;
+  shop.add(roofCap);
+
+  const roofRibCount = 13;
+  const roofRibs = new THREE.InstancedMesh(assets.roofRibGeo, wallMat, roofRibCount);
+  for (let i = 0; i < roofRibCount; i++) {
+    _spazaDummy.position.set(-2.6 + i * 0.43, 2.815, 0);
+    _spazaDummy.rotation.set(0, 0, 0);
+    _spazaDummy.scale.setScalar(1);
+    _spazaDummy.updateMatrix();
+    roofRibs.setMatrixAt(i, _spazaDummy.matrix);
+  }
+  roofRibs.instanceMatrix.needsUpdate = true;
+  roofRibs.computeBoundingSphere();
+  shop.add(roofRibs);
+
+  // 3. Dark Serving Window with Vertical Steel Burglar Bars (offset slightly right to make room for door)
+  const winX = 0.55;
+  const winY = 1.48;
+  const winZ = 1.24;
+
+  const windowBack = new THREE.Mesh(assets.windowBackGeo, assets.windowDarkMat);
+  windowBack.position.set(winX, winY, winZ);
+  shop.add(windowBack);
+
+  const interiorLight = new THREE.Mesh(assets.windowGlowGeo, assets.windowGlowMat);
+  interiorLight.position.set(winX, winY + 0.41, winZ + 0.032);
+  shop.add(interiorLight);
+
+  // Window frame rails
+  const frameTop = new THREE.Mesh(assets.frameHorizGeo, assets.steelDarkMat);
+  frameTop.position.set(winX, winY + 0.54, winZ + 0.04);
+  const frameBot = new THREE.Mesh(assets.frameHorizGeo, assets.steelDarkMat);
+  frameBot.position.set(winX, winY - 0.54, winZ + 0.04);
+  const frameL = new THREE.Mesh(assets.frameVertGeo, assets.steelDarkMat);
+  frameL.position.set(winX - 1.72, winY, winZ + 0.04);
+  const frameR = new THREE.Mesh(assets.frameVertGeo, assets.steelDarkMat);
+  frameR.position.set(winX + 1.72, winY, winZ + 0.04);
+  shop.add(frameTop, frameBot, frameL, frameR);
+
+  // 10 Vertical steel burglar bars + 1 horizontal cross-bar
+  const barsInst = new THREE.InstancedMesh(assets.barVertGeo, assets.barMat, 10);
+  for (let i = 0; i < 10; i++) {
+    const bx = winX - 1.44 + i * 0.32;
+    _spazaDummy.position.set(bx, winY, winZ + 0.065);
+    _spazaDummy.rotation.set(0, 0, 0);
+    _spazaDummy.scale.setScalar(1);
+    _spazaDummy.updateMatrix();
+    barsInst.setMatrixAt(i, _spazaDummy.matrix);
+  }
+  barsInst.instanceMatrix.needsUpdate = true;
+  barsInst.computeBoundingSphere();
+  shop.add(barsInst);
+
+  const crossBar = new THREE.Mesh(assets.barHorizGeo, assets.barMat);
+  crossBar.position.set(winX, winY + 0.06, winZ + 0.065);
+  shop.add(crossBar);
+
+  // 4. Flip-Up Hatch Awning + angled support struts
+  const awningPivot = new THREE.Group();
+  awningPivot.position.set(winX, winY + 0.55, 1.27);
+  awningPivot.rotation.x = 0.22; // tilts forward and slightly downward to shade customers
+  const awning = new THREE.Mesh(assets.awningGeo, assets.awningMat);
+  awning.position.set(0, 0, 0.56);
+  awning.castShadow = castShadows;
+  awningPivot.add(awning);
+  shop.add(awningPivot);
+
+  [-1.65, 1.65].forEach((sx) => {
+    const strut = new THREE.Mesh(assets.strutGeo, assets.steelDarkMat);
+    strut.position.set(winX + sx, winY + 0.2, 1.65);
+    strut.rotation.x = -0.58;
+    shop.add(strut);
+  });
+
+  // 5. Wooden Counter Shelf + brackets
+  const counter = new THREE.Mesh(assets.counterGeo, assets.woodMat);
+  counter.position.set(winX, winY - 0.54, 1.5);
+  counter.castShadow = castShadows;
+  counter.receiveShadow = castShadows;
+  shop.add(counter);
+
+  [-1.4, 0, 1.4].forEach((bx) => {
+    const br = new THREE.Mesh(assets.bracketGeo, assets.steelDarkMat);
+    br.position.set(winX + bx, winY - 0.72, 1.38);
+    br.rotation.x = -0.68;
+    shop.add(br);
+  });
+
+  // Side steel entry door
+  const door = new THREE.Mesh(assets.doorGeo, assets.doorMat);
+  door.position.set(-2.12, 1.13, 1.26);
+  const handle = new THREE.Mesh(assets.handleGeo, assets.signFrameMat);
+  handle.position.set(-1.82, 1.05, 1.31);
+  shop.add(door, handle);
+
+  // Stacked plastic cold-drink crates beside the counter
+  const crate1 = new THREE.Mesh(assets.crateGeo, assets.crateRedMat);
+  crate1.position.set(2.55, 0.3, 1.46);
+  const crate2 = new THREE.Mesh(assets.crateGeo, assets.crateBlueMat);
+  crate2.position.set(2.55, 0.62, 1.46);
+  crate2.rotation.y = 0.08;
+  shop.add(crate1, crate2);
+
+  // 6. Yellow/Red Canvas-Textured Signboard (double-sided)
+  const signBoard = new THREE.Mesh(assets.signBoardGeo, assets.signFrameMat);
+  signBoard.position.set(0, 3.16, 1.22);
+  shop.add(signBoard);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    // Yellow base with bold red border
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.strokeStyle = '#dc2626';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(5, 5, 502, 118);
+
+    // Lower red ribbon strip
+    ctx.fillStyle = '#dc2626';
+    ctx.fillRect(10, 74, 492, 44);
+
+    // Shop Name
+    ctx.fillStyle = '#b91c1c';
+    ctx.font = 'bold 40px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(shopName.toUpperCase(), 256, 42, 472);
+
+    // Product tagline
+    ctx.fillStyle = '#fef08a';
+    ctx.font = 'bold 21px sans-serif';
+    ctx.fillText('AIRTIME • COLD DRINKS • AMAGWINYA', 256, 97, 476);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const faceMat = new THREE.MeshBasicMaterial({ map: tex });
+
+    const frontFace = new THREE.Mesh(assets.signFaceGeo, faceMat);
+    frontFace.position.set(0, 3.16, 1.265);
+    const backFace = new THREE.Mesh(assets.signFaceGeo, faceMat);
+    backFace.position.set(0, 3.16, 1.175);
+    backFace.rotation.y = Math.PI;
+    shop.add(frontFace, backFace);
+  }
+
+  return shop;
+}
+
+interface SharedPassengerAssets {
+  pelvisGeo: THREE.BoxGeometry;
+  torsoGeo: THREE.BoxGeometry;
+  neckGeo: THREE.CylinderGeometry;
+  headGeo: THREE.SphereGeometry;
+  hairGeo: THREE.SphereGeometry;
+  upperArmGeo: THREE.BoxGeometry;
+  forearmGeo: THREE.BoxGeometry;
+  handGeo: THREE.BoxGeometry;
+  thighGeo: THREE.BoxGeometry;
+  calfGeo: THREE.BoxGeometry;
+  shoeGeo: THREE.BoxGeometry;
+  skinMats: THREE.MeshLambertMaterial[];
+  topMats: THREE.MeshLambertMaterial[];
+  pantsMats: THREE.MeshLambertMaterial[];
+  shoeMats: THREE.MeshLambertMaterial[];
+  hairMats: THREE.MeshLambertMaterial[];
+}
+
+function createSharedPassengerAssets(): SharedPassengerAssets {
+  const skinColors = [0x3b2214, 0x4a2c1a, 0x5c3824, 0x6f452d, 0x8d5a3b, 0xa87554];
+  const topColors = [
+    0x1d4ed8, 0xdc2626, 0x16a34a, 0xeab308, 0x9333ea,
+    0xea580c, 0x0d9488, 0xf1f5f9, 0xec4899, 0x334155,
+  ];
+  const pantsColors = [0x1e293b, 0x1e3a8a, 0x374151, 0x44403c, 0x3f3f46, 0x1f2937];
+  const shoeColors = [0x111827, 0x451a03, 0xe5e7eb];
+  const hairColors = [0x0f0f10, 0x1c140e];
+
+  return {
+    pelvisGeo: new THREE.BoxGeometry(0.3, 0.14, 0.18),
+    torsoGeo: new THREE.BoxGeometry(0.32, 0.44, 0.19),
+    neckGeo: new THREE.CylinderGeometry(0.045, 0.05, 0.08, 6),
+    headGeo: new THREE.SphereGeometry(0.11, 8, 7),
+    hairGeo: new THREE.SphereGeometry(0.115, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    upperArmGeo: new THREE.BoxGeometry(0.085, 0.24, 0.085),
+    forearmGeo: new THREE.BoxGeometry(0.074, 0.22, 0.074),
+    handGeo: new THREE.BoxGeometry(0.062, 0.072, 0.054),
+    thighGeo: new THREE.BoxGeometry(0.11, 0.39, 0.115),
+    calfGeo: new THREE.BoxGeometry(0.095, 0.39, 0.1),
+    shoeGeo: new THREE.BoxGeometry(0.1, 0.08, 0.2),
+    skinMats: skinColors.map((c) => new THREE.MeshLambertMaterial({ color: c })),
+    topMats: topColors.map((c) => new THREE.MeshLambertMaterial({ color: c })),
+    pantsMats: pantsColors.map((c) => new THREE.MeshLambertMaterial({ color: c })),
+    shoeMats: shoeColors.map((c) => new THREE.MeshLambertMaterial({ color: c })),
+    hairMats: hairColors.map((c) => new THREE.MeshLambertMaterial({ color: c })),
+  };
+}
+
+let cachedPassengerAssets: SharedPassengerAssets | null = null;
+function getPassengerAssets(): SharedPassengerAssets {
+  if (!cachedPassengerAssets) {
+    cachedPassengerAssets = createSharedPassengerAssets();
+  }
+  return cachedPassengerAssets;
+}
+
+function createRankPassenger(
+  isSeated: boolean,
+  forceHail?: boolean,
+  assets: SharedPassengerAssets = getPassengerAssets()
+): THREE.Group {
+  const person = new THREE.Group();
+  person.name = isSeated ? 'RankPassengerSeated' : 'RankPassengerStanding';
+
+  const pick = <T,>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
+  const skinMat = pick(assets.skinMats);
+  const topMat = pick(assets.topMats);
+  const pantsMat = pick(assets.pantsMats);
+  const shoeMat = pick(assets.shoeMats);
+  const hairMat = pick(assets.hairMats);
+
+  // Articulated Hips pivot (standing: feet flush at y=0; seated: pelvis bottom rests at local y=0.49)
+  const hips = new THREE.Group();
+  hips.position.y = isSeated ? 0.56 : 0.88;
+  person.add(hips);
+
+  const pelvis = new THREE.Mesh(assets.pelvisGeo, pantsMat);
+  hips.add(pelvis);
+
+  // Torso pivot
+  const torso = new THREE.Group();
+  torso.position.y = 0.06;
+  hips.add(torso);
+
+  const chest = new THREE.Mesh(assets.torsoGeo, topMat);
+  chest.position.y = 0.22;
+  torso.add(chest);
+
+  const neck = new THREE.Mesh(assets.neckGeo, skinMat);
+  neck.position.y = 0.46;
+  torso.add(neck);
+
+  // Head pivot
+  const head = new THREE.Group();
+  head.position.y = 0.5;
+  head.rotation.y = (Math.random() - 0.5) * 0.42;
+  torso.add(head);
+
+  const skull = new THREE.Mesh(assets.headGeo, skinMat);
+  skull.position.y = 0.1;
+  head.add(skull);
+
+  const hair = new THREE.Mesh(assets.hairGeo, hairMat);
+  hair.position.set(0, 0.115, -0.01);
+  head.add(hair);
+
+  // Helper to build articulated shoulder -> elbow -> hand
+  const buildArm = (side: -1 | 1) => {
+    const shoulder = new THREE.Group();
+    shoulder.position.set(side * 0.2, 0.39, 0);
+    const upperArm = new THREE.Mesh(assets.upperArmGeo, topMat);
+    upperArm.position.y = -0.11;
+    shoulder.add(upperArm);
+
+    const elbow = new THREE.Group();
+    elbow.position.y = -0.23;
+    shoulder.add(elbow);
+
+    const forearm = new THREE.Mesh(assets.forearmGeo, skinMat);
+    forearm.position.y = -0.1;
+    elbow.add(forearm);
+
+    const hand = new THREE.Mesh(assets.handGeo, skinMat);
+    hand.position.y = -0.22;
+    elbow.add(hand);
+
+    torso.add(shoulder);
+    return { shoulder, elbow };
+  };
+
+  const leftArm = buildArm(-1);
+  const rightArm = buildArm(1);
+
+  // Helper to build articulated hip -> knee -> shoe
+  const buildLeg = (side: -1 | 1) => {
+    const hip = new THREE.Group();
+    hip.position.set(side * 0.085, -0.02, 0);
+    const thigh = new THREE.Mesh(assets.thighGeo, pantsMat);
+    thigh.position.y = -0.195;
+    hip.add(thigh);
+
+    const knee = new THREE.Group();
+    knee.position.y = -0.39;
+    hip.add(knee);
+
+    const calf = new THREE.Mesh(assets.calfGeo, pantsMat);
+    calf.position.y = -0.195;
+    knee.add(calf);
+
+    const shoe = new THREE.Mesh(assets.shoeGeo, shoeMat);
+    shoe.position.set(0, -0.43, 0.045);
+    knee.add(shoe);
+
+    hips.add(hip);
+    return { hip, knee };
+  };
+
+  const leftLeg = buildLeg(-1);
+  const rightLeg = buildLeg(1);
+
+  if (isSeated) {
+    // Sitting pose on bench
+    leftLeg.hip.rotation.set(-Math.PI / 2 + 0.04, 0.05, 0);
+    rightLeg.hip.rotation.set(-Math.PI / 2 + 0.04, -0.05, 0);
+    leftLeg.knee.rotation.x = Math.PI / 2 - 0.04;
+    rightLeg.knee.rotation.x = Math.PI / 2 - 0.04;
+
+    torso.rotation.x = -0.08;
+    leftArm.shoulder.rotation.set(-0.28, 0, 0.08);
+    leftArm.elbow.rotation.x = -0.68;
+    rightArm.shoulder.rotation.set(-0.28, 0, -0.08);
+    rightArm.elbow.rotation.x = -0.68;
+  } else {
+    // Standing pose; half raise an arm to hail taxis
+    leftLeg.hip.rotation.z = 0.03;
+    rightLeg.hip.rotation.z = -0.03;
+    leftLeg.knee.rotation.x = 0.02;
+    rightLeg.knee.rotation.x = 0.02;
+
+    const isHailing = forceHail ?? Math.random() < 0.5;
+    person.userData.isHailing = isHailing;
+
+    if (isHailing) {
+      rightArm.shoulder.rotation.set(-2.35, 0, -0.22);
+      rightArm.elbow.rotation.x = -0.25;
+      leftArm.shoulder.rotation.set(-0.12, 0, 0.1);
+      leftArm.elbow.rotation.x = -0.22;
+      head.rotation.x = -0.08;
+    } else {
+      leftArm.shoulder.rotation.set(-0.08, 0, 0.08);
+      leftArm.elbow.rotation.x = -0.18;
+      rightArm.shoulder.rotation.set(-0.22, 0, -0.1);
+      rightArm.elbow.rotation.x = -0.55;
+    }
+  }
+
+  return person;
 }
 
 export interface TrafficLightMeshes {
@@ -906,24 +1427,96 @@ export function buildCapeTownWorld(
   });
   const benchWoodMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.85 });
 
+  const shelterAssets = createSharedShelterAssets();
+  const spazaAssets = getSpazaAssets();
+  const passengerAssets = getPassengerAssets();
+
+  const SPAZA_SHOP_NAMES = [
+    'Station Spaza',
+    'Voortrekker Tuck',
+    'Interchange Spaza',
+    'NY1 Fresh Spaza',
+    'Delft Corner Shop',
+    'Town Centre Spaza',
+    'Site C Amagwinya',
+  ];
+  const SPAZA_WALL_COLORS = [
+    0x1d4ed8,
+    0x15803d,
+    0xb91c1c,
+    0xd97706,
+    0x0f766e,
+    0xc2410c,
+    0x6d28d9,
+  ];
+
   CAPE_TOWN_RANKS.forEach((rank, rIdx) => {
     const sz = rank.plazaZ >= rank.z ? 1 : -1;
     const { halfW: plazaHalfW, halfD: plazaHalfD } = getRankHalfSize(rank);
     const feederZ = getRankFeederZ(rank);
     const isLargeTerminus = (rank.bayCount ?? 5) > 10;
-  // Procedural Taxi Rank Shelters along the back edge of the plaza
-const shelterOffsetsX = isLargeTerminus ? [-10, 10] : [ 0 ];
-  shelterOffsetsX.forEach((offsetX) => {
-    const shelter = createTaxiRankShelter(rank.name);
-    // Place near the back edge of the plaza so it never blocks taxi lanes
-    const shelterX = rank.plazaX + offsetX;
-    const shelterZ = rank.plazaZ + sz * (plazaHalfD - 2.2);
 
-    shelter.position.set(shelterX, 0, shelterZ);
-    // Face the shelter toward the taxi bays / road
-    shelter.rotation.y = sz === 1 ? Math.PI : 0;
-    scene.add(shelter);
-  });
+    // Place passenger waiting shelters along the back edge of every rank plaza
+    // (small ranks place one left-of-center to leave clear space for the side Spaza shop)
+    const shelterOffsetsX = isLargeTerminus ? [-10, 10] : [-5.5];
+    shelterOffsetsX.forEach((offsetX, sIdx) => {
+      const shelter = createTaxiRankShelter(rank.name, shelterAssets, castShadows);
+      const shelterX = rank.plazaX + offsetX;
+      const shelterZ = rank.plazaZ + sz * (plazaHalfD - 2.2);
+
+      shelter.position.set(shelterX, 0, shelterZ);
+      // Face the shelter toward the taxi bays / road
+      shelter.rotation.y = sz === 1 ? Math.PI : 0;
+      worldGroup.add(shelter);
+
+      colliders.push({
+        x: shelterX,
+        z: shelterZ,
+        halfW: 3.3,
+        halfD: 1.4,
+        kind: 'building',
+      });
+
+      // 2 seated commuters on each shelter's bench (bench seat top at y=0.64, slab at y=0.15)
+      [-1.15, 1.15].forEach((bx) => {
+        const seated = createRankPassenger(true, false, passengerAssets);
+        seated.position.set(bx, 0.15, -0.52);
+        shelter.add(seated);
+      });
+
+      // 2 standing/hailing commuters beside each shelter (one hailing per shelter)
+      const standingPositions: [number, number, boolean][] = [
+        [-3.8, 0.35, sIdx % 2 === 1],
+        [4.3, 0.25, sIdx % 2 === 0],
+      ];
+      standingPositions.forEach(([px, pz, hail]) => {
+        const standing = createRankPassenger(false, hail, passengerAssets);
+        standing.position.set(px, 0, pz);
+        standing.rotation.y = (Math.random() - 0.5) * 0.4;
+        shelter.add(standing);
+      });
+    });
+
+    // Spawn a South African container Spaza shop on the side edge of every rank plaza
+    const spaza = createSpazaShop(
+      SPAZA_SHOP_NAMES[rIdx % SPAZA_SHOP_NAMES.length],
+      SPAZA_WALL_COLORS[rIdx % SPAZA_WALL_COLORS.length],
+      spazaAssets,
+      castShadows
+    );
+    const spazaX = rank.plazaX + (plazaHalfW - 4.2);
+    const spazaZ = rank.plazaZ + sz * (plazaHalfD - 2.6);
+    spaza.position.set(spazaX, 0, spazaZ);
+    spaza.rotation.y = sz === 1 ? Math.PI : 0;
+    worldGroup.add(spaza);
+
+    colliders.push({
+      x: spazaX,
+      z: spazaZ,
+      halfW: 3.2,
+      halfD: 1.7,
+      kind: 'building',
+    });
 
     const plazaPad = new THREE.Mesh(
       new THREE.PlaneGeometry(plazaHalfW * 2, plazaHalfD * 2),
@@ -1603,17 +2196,17 @@ const shelterOffsetsX = isLargeTerminus ? [-10, 10] : [ 0 ];
     doorFrame.position.set(0, 1.32, storeZ + storeD / 2 + 0.04);
     g.add(leftWin, rightWin, doorFrame);
 
-    // Roadside Price Pylon
+    // Roadside Price Pylon (set well back from road curb)
     const pylonPole = new THREE.Mesh(
       new THREE.BoxGeometry(1.5, 6.2, 0.45),
       new THREE.MeshStandardMaterial({ color: primaryHex, roughness: 0.36 })
     );
-    pylonPole.position.set(10.5, 3.1, -10.5);
+    pylonPole.position.set(10.5, 3.1, -11.4);
     const pylonFace = new THREE.Mesh(
       new THREE.BoxGeometry(1.25, 2.4, 0.5),
       new THREE.MeshStandardMaterial({ color: 0x0f172a, emissive: 0x22c55e, emissiveIntensity: 0.42 })
     );
-    pylonFace.position.set(10.5, 4.4, -10.5);
+    pylonFace.position.set(10.5, 4.4, -11.4);
     g.add(pylonPole, pylonFace);
 
     // Safety Bollards
@@ -1949,11 +2542,14 @@ const shelterOffsetsX = isLargeTerminus ? [-10, 10] : [ 0 ];
   const tlBulbGeo = new THREE.SphereGeometry(0.15, 8, 8);
   TRAFFIC_LIGHTS.forEach((tl) => {
     ([
-      { ox: 12.2, oz: 12.2, rotY: 0 },
-      { ox: -12.2, oz: -12.2, rotY: Math.PI },
+      { ox: 12.8, oz: 12.8, rotY: 0 },
+      { ox: -12.8, oz: -12.8, rotY: Math.PI },
     ] as const).forEach(({ ox, oz, rotY }) => {
+      const poleX = tl.x + ox;
+      const poleZ = tl.z + oz;
+      if (isPointOnRoad(poleX, poleZ, 1.0)) return;
       const g = new THREE.Group();
-      g.position.set(tl.x + ox, 0, tl.z + oz);
+      g.position.set(poleX, 0, poleZ);
       g.rotation.y = rotY;
 
       const pole = new THREE.Mesh(tlPoleGeo, poleMat);
@@ -1986,50 +2582,52 @@ const shelterOffsetsX = isLargeTerminus ? [-10, 10] : [ 0 ];
     });
   });
 
-  // 8b. Roadside Boulevard Streetlights
+  // 8b. Roadside Boulevard Streetlights (strictly outside road asphalt, corners & driveways)
   const streetLampSpots: { x: number; z: number; rotY: number }[] = [];
   const nearIntersection = (x: number, z: number) =>
-    X_ROADS.some((rx) => Math.abs(x - rx) < 22) && Z_ROADS.some((rz) => Math.abs(z - rz) < 22);
+    X_ROADS.some((rx) => Math.abs(x - rx) < 26) && Z_ROADS.some((rz) => Math.abs(z - rz) < 26);
   const nearReservedZone = (x: number, z: number) =>
     CAPE_TOWN_RANKS.some((r) => {
       const { halfW, halfD } = getRankHalfSize(r);
       return (
-        Math.hypot(x - r.x, z - r.z) < 24 ||
-        (Math.abs(x - r.plazaX) < halfW + 6 && Math.abs(z - r.plazaZ) < halfD + 6)
+        Math.hypot(x - r.x, z - r.z) < 26 ||
+        (Math.abs(x - r.plazaX) < halfW + 8 && Math.abs(z - r.plazaZ) < halfD + 8)
       );
     }) ||
-    PETROL_STATIONS.some((s) => Math.hypot(x - s.x, z - s.z) < 30) ||
-    SHOPS.some((s) => Math.hypot(x - s.x, z - s.z) < 20) ||
-    POLICE_STATIONS.some((ps) => Math.hypot(x - ps.x, z - ps.z) < 24) ||
-    PARKING_LOTS.some((l) => Math.abs(x - l.x) < l.halfW + 6 && Math.abs(z - l.z) < l.halfD + 6);
+    PETROL_STATIONS.some((s) => Math.abs(x - s.x) < 22 && Math.abs(z - (s.z - 16)) < 22) ||
+    SHOPS.some((s) => Math.hypot(x - s.x, z - s.z) < 22) ||
+    POLICE_STATIONS.some((ps) => Math.hypot(x - ps.x, z - ps.z) < 26) ||
+    PARKING_LOTS.some((l) => Math.abs(x - l.x) < l.halfW + 8 && Math.abs(z - l.z) < l.halfD + 8);
+  const tryPushStreetLamp = (px: number, pz: number, rotY: number) => {
+    if (isPointOnRoad(px, pz, 1.8)) return;
+    if (nearIntersection(px, pz)) return;
+    if (nearReservedZone(px, pz)) return;
+    streetLampSpots.push({ x: px, z: pz, rotY });
+  };
 
   X_ROADS.forEach((rx) => {
     for (let z = -515; z <= 535; z += 70) {
-      if (!nearIntersection(rx, z) && !nearReservedZone(rx, z)) {
-        streetLampSpots.push({ x: rx - 10.6, z, rotY: 0 });
-        streetLampSpots.push({ x: rx + 10.6, z: z + 35, rotY: Math.PI });
-      }
+      tryPushStreetLamp(rx - 11.8, z, 0);
+      tryPushStreetLamp(rx + 11.8, z + 35, Math.PI);
     }
   });
   Z_ROADS.forEach((rz) => {
     for (let x = -540; x <= 540; x += 70) {
-      if (!nearIntersection(x, rz) && !nearReservedZone(x, rz)) {
-        streetLampSpots.push({ x, z: rz - 10.6, rotY: -Math.PI / 2 });
-        streetLampSpots.push({ x: x + 35, z: rz + 10.6, rotY: Math.PI / 2 });
-      }
+      tryPushStreetLamp(x, rz - 11.8, -Math.PI / 2);
+      tryPushStreetLamp(x + 35, rz + 11.8, Math.PI / 2);
     }
   });
 
   if (streetLampSpots.length > 0) {
     const slPoleGeo = new THREE.CylinderGeometry(0.08, 0.13, 6.0, 8);
     slPoleGeo.translate(0, 3.0, 0);
-    const slArmGeo = new THREE.BoxGeometry(1.55, 0.1, 0.1);
-    slArmGeo.translate(0.75, 5.95, 0);
+    const slArmGeo = new THREE.BoxGeometry(1.9, 0.1, 0.1);
+    slArmGeo.translate(0.95, 5.95, 0);
     const slBulbGeo = new THREE.BoxGeometry(0.46, 0.1, 0.24);
-    slBulbGeo.translate(1.4, 5.9, 0);
+    slBulbGeo.translate(1.85, 5.9, 0);
     const slPoolGeo = new THREE.CircleGeometry(6.8, 16);
     slPoolGeo.rotateX(-Math.PI / 2);
-    slPoolGeo.translate(1.5, 0.066, 0);
+    slPoolGeo.translate(2.0, 0.066, 0);
 
     const slPoleMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.72, roughness: 0.34 });
     const slBulbMat = new THREE.MeshStandardMaterial({

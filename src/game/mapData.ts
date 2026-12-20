@@ -434,10 +434,10 @@ export interface PetrolStation {
 
 export const PETROL_STATIONS: PetrolStation[] = [
   { id: 'fuel-cbd', name: 'CBD Forecourt', brand: 'Engen', storeName: 'Engen QuickShop CBD', x: -430, z: -520, pricePerLiter: 24.5 },
-  { id: 'fuel-parow', name: 'Parow Motors', brand: 'Astron', storeName: 'FreshStop Parow', x: 120, z: -300, pricePerLiter: 24.2 },
-  { id: 'fuel-bellville', name: 'Bellville Shell', brand: 'Shell', storeName: 'Shell Select Bellville', x: 340, z: -520, pricePerLiter: 24.4 },
-  { id: 'fuel-gugs', name: 'NY1 Express Fuel', brand: 'Engen', storeName: 'QuickShop NY1 Gugulethu', x: -120, z: 140, pricePerLiter: 23.8 },
-  { id: 'fuel-khaya', name: 'Site C Fuel', brand: 'Total', storeName: 'Bonjour Store Site C', x: 340, z: 340, pricePerLiter: 23.9 },
+  { id: 'fuel-parow', name: 'Parow Motors', brand: 'Astron', storeName: 'FreshStop Parow', x: 56, z: -300, pricePerLiter: 24.2 },
+  { id: 'fuel-bellville', name: 'Bellville Shell', brand: 'Shell', storeName: 'Shell Select Bellville', x: 230, z: -520, pricePerLiter: 24.4 },
+  { id: 'fuel-gugs', name: 'NY1 Express Fuel', brand: 'Engen', storeName: 'QuickShop NY1 Gugulethu', x: -60, z: 140, pricePerLiter: 23.8 },
+  { id: 'fuel-khaya', name: 'Site C Fuel', brand: 'Total', storeName: 'Bonjour Store Site C', x: 230, z: 340, pricePerLiter: 23.9 },
 ];
 
 export interface ShopLocation {

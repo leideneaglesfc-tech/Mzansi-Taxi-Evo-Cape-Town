@@ -4151,6 +4151,23 @@ export function createPoliceVehicle(
     }
   );
 
+  // Seated driver in authentic Blue SAPS uniform (right-hand drive)
+  const isSuvOrBakkie = entry.targetLength >= 4.75;
+  const sapsDriver = createPedestrian(0x1d4ed8, 0x0f172a, {
+    role: 'saps',
+    seed: resolvedAgency === 'Metro Police' ? 9 : 4,
+    hairStyle: 'saps-cap',
+  });
+  sapsDriver.group.scale.setScalar(0.84);
+  sapsDriver.group.position.set(0.36, isSuvOrBakkie ? 0.34 : 0.16, 0.24);
+  applySeatedCommuterPose(sapsDriver, 0, false);
+  sapsDriver.leftShoulder.rotation.set(-1.02, 0, 0.08);
+  sapsDriver.leftElbow.rotation.set(-0.42, 0, 0);
+  sapsDriver.rightShoulder.rotation.set(-1.02, 0, -0.08);
+  sapsDriver.rightElbow.rotation.set(-0.42, 0, 0);
+  sapsDriver.group.name = 'SapsUniformDriver';
+  g.add(sapsDriver.group);
+
   return {
     group: g,
     wheels,
@@ -4260,6 +4277,22 @@ export function createSecuritySuv(
 
   const { redLights, blueLights } = attachEmergencyGlowSprites(g, 'security', entry.targetLength);
   addContactShadow(g, 2.35, entry.targetLength + 0.25);
+
+  // Seated driver in authentic Black SRG Security tactical uniform (right-hand drive)
+  const srgDriver = createPedestrian(0x0f172a, 0x09090b, {
+    role: 'security',
+    seed: 12,
+    hairStyle: 'saps-cap',
+  });
+  srgDriver.group.scale.setScalar(0.84);
+  srgDriver.group.position.set(0.38, 0.36, 0.22);
+  applySeatedCommuterPose(srgDriver, 0, false);
+  srgDriver.leftShoulder.rotation.set(-1.02, 0, 0.08);
+  srgDriver.leftElbow.rotation.set(-0.42, 0, 0);
+  srgDriver.rightShoulder.rotation.set(-1.02, 0, -0.08);
+  srgDriver.rightElbow.rotation.set(-0.42, 0, 0);
+  srgDriver.group.name = 'SrgSecurityBlackUniformDriver';
+  g.add(srgDriver.group);
 
   return {
     group: g,
@@ -4594,20 +4627,30 @@ void SAPS_HILUX_GLB_PATH;
 interface SharedHumanGeos {
   pelvis: THREE.BufferGeometry;
   torso: THREE.BufferGeometry;
+  vestCarrier: THREE.BufferGeometry;
   vestStripe: THREE.BufferGeometry;
+  dutyBelt: THREE.BufferGeometry;
+  holster: THREE.BufferGeometry;
+  epaulette: THREE.BufferGeometry;
+  radio: THREE.BufferGeometry;
   neck: THREE.BufferGeometry;
   head: THREE.BufferGeometry;
+  jaw: THREE.BufferGeometry;
+  eyeWhite: THREE.BufferGeometry;
   eye: THREE.BufferGeometry;
   brow: THREE.BufferGeometry;
   nose: THREE.BufferGeometry;
   mouth: THREE.BufferGeometry;
   ear: THREE.BufferGeometry;
+  shoulderCap: THREE.BufferGeometry;
   upperArm: THREE.BufferGeometry;
   forearm: THREE.BufferGeometry;
   hand: THREE.BufferGeometry;
   thigh: THREE.BufferGeometry;
+  kneeCap: THREE.BufferGeometry;
   shin: THREE.BufferGeometry;
   shoe: THREE.BufferGeometry;
+  bootSole: THREE.BufferGeometry;
   afro: THREE.BufferGeometry;
   fade: THREE.BufferGeometry;
   braidCrown: THREE.BufferGeometry;
@@ -4626,31 +4669,61 @@ function tagSharedGeo(geo: THREE.BufferGeometry): THREE.BufferGeometry {
 
 function getSharedHumanGeometries(): SharedHumanGeos {
   if (sharedHumanGeos) return sharedHumanGeos;
+
+  // Sculpted athletic V-taper torso profile via low-poly LatheGeometry (mobile-friendly 10 sides)
+  const torsoPts = [
+    new THREE.Vector2(0.01, -0.21),
+    new THREE.Vector2(0.125, -0.2),
+    new THREE.Vector2(0.135, -0.1),
+    new THREE.Vector2(0.155, 0.05),
+    new THREE.Vector2(0.175, 0.16),
+    new THREE.Vector2(0.13, 0.22),
+    new THREE.Vector2(0.058, 0.24),
+  ];
+  const sculptedTorso = new THREE.LatheGeometry(torsoPts, 10);
+  sculptedTorso.scale(1.12, 1.0, 0.68);
+  sculptedTorso.computeVertexNormals();
+
+  // Sculpted contoured shoe/boot geometry
+  const shoeGeo = new THREE.CapsuleGeometry(0.052, 0.11, 4, 7);
+  shoeGeo.rotateX(Math.PI / 2);
+  shoeGeo.scale(1.06, 0.72, 1.05);
+
   sharedHumanGeos = {
-    pelvis: tagSharedGeo(new THREE.BoxGeometry(0.32, 0.14, 0.19)),
-    torso: tagSharedGeo(new THREE.BoxGeometry(0.36, 0.41, 0.2)),
-    vestStripe: tagSharedGeo(new THREE.BoxGeometry(0.375, 0.08, 0.212)),
-    neck: tagSharedGeo(new THREE.CylinderGeometry(0.052, 0.058, 0.1, 7)),
-    head: tagSharedGeo(new THREE.SphereGeometry(0.125, 10, 9)),
-    eye: tagSharedGeo(new THREE.BoxGeometry(0.022, 0.016, 0.016)),
-    brow: tagSharedGeo(new THREE.BoxGeometry(0.032, 0.01, 0.018)),
-    nose: tagSharedGeo(new THREE.BoxGeometry(0.022, 0.032, 0.028)),
-    mouth: tagSharedGeo(new THREE.BoxGeometry(0.044, 0.012, 0.014)),
-    ear: tagSharedGeo(new THREE.BoxGeometry(0.02, 0.038, 0.026)),
-    upperArm: tagSharedGeo(new THREE.BoxGeometry(0.092, 0.23, 0.092)),
-    forearm: tagSharedGeo(new THREE.BoxGeometry(0.076, 0.22, 0.076)),
-    hand: tagSharedGeo(new THREE.SphereGeometry(0.042, 6, 6)),
-    thigh: tagSharedGeo(new THREE.BoxGeometry(0.128, 0.4, 0.138)),
-    shin: tagSharedGeo(new THREE.BoxGeometry(0.106, 0.39, 0.114)),
-    shoe: tagSharedGeo(new THREE.BoxGeometry(0.12, 0.07, 0.2)),
-    afro: tagSharedGeo(new THREE.SphereGeometry(0.148, 9, 8)),
-    fade: tagSharedGeo(new THREE.CylinderGeometry(0.112, 0.106, 0.085, 9)),
-    braidCrown: tagSharedGeo(new THREE.SphereGeometry(0.132, 8, 7)),
-    braidBun: tagSharedGeo(new THREE.SphereGeometry(0.068, 7, 6)),
-    beanie: tagSharedGeo(new THREE.SphereGeometry(0.134, 9, 7)),
-    capCrown: tagSharedGeo(new THREE.CylinderGeometry(0.122, 0.132, 0.09, 10)),
-    capBrim: tagSharedGeo(new THREE.BoxGeometry(0.22, 0.022, 0.135)),
-    capBadge: tagSharedGeo(new THREE.BoxGeometry(0.034, 0.034, 0.018)),
+    pelvis: tagSharedGeo(new THREE.CylinderGeometry(0.145, 0.158, 0.15, 9)),
+    torso: tagSharedGeo(sculptedTorso),
+    vestCarrier: tagSharedGeo(new THREE.BoxGeometry(0.365, 0.34, 0.228)),
+    vestStripe: tagSharedGeo(new THREE.BoxGeometry(0.376, 0.055, 0.236)),
+    dutyBelt: tagSharedGeo(new THREE.CylinderGeometry(0.162, 0.162, 0.055, 10)),
+    holster: tagSharedGeo(new THREE.BoxGeometry(0.058, 0.14, 0.088)),
+    epaulette: tagSharedGeo(new THREE.BoxGeometry(0.09, 0.02, 0.068)),
+    radio: tagSharedGeo(new THREE.BoxGeometry(0.042, 0.072, 0.032)),
+    neck: tagSharedGeo(new THREE.CylinderGeometry(0.05, 0.06, 0.105, 8)),
+    head: tagSharedGeo(new THREE.SphereGeometry(0.118, 10, 9)),
+    jaw: tagSharedGeo(new THREE.SphereGeometry(0.088, 8, 6)),
+    eyeWhite: tagSharedGeo(new THREE.SphereGeometry(0.017, 6, 5)),
+    eye: tagSharedGeo(new THREE.SphereGeometry(0.011, 6, 5)),
+    brow: tagSharedGeo(new THREE.BoxGeometry(0.036, 0.01, 0.016)),
+    nose: tagSharedGeo(new THREE.ConeGeometry(0.016, 0.042, 5)),
+    mouth: tagSharedGeo(new THREE.BoxGeometry(0.042, 0.012, 0.014)),
+    ear: tagSharedGeo(new THREE.SphereGeometry(0.02, 6, 5)),
+    shoulderCap: tagSharedGeo(new THREE.SphereGeometry(0.066, 7, 6)),
+    upperArm: tagSharedGeo(new THREE.CylinderGeometry(0.054, 0.046, 0.23, 8)),
+    forearm: tagSharedGeo(new THREE.CylinderGeometry(0.044, 0.034, 0.22, 8)),
+    hand: tagSharedGeo(new THREE.SphereGeometry(0.04, 6, 6)),
+    thigh: tagSharedGeo(new THREE.CylinderGeometry(0.074, 0.056, 0.39, 8)),
+    kneeCap: tagSharedGeo(new THREE.SphereGeometry(0.056, 7, 5)),
+    shin: tagSharedGeo(new THREE.CylinderGeometry(0.054, 0.042, 0.38, 8)),
+    shoe: tagSharedGeo(shoeGeo),
+    bootSole: tagSharedGeo(new THREE.BoxGeometry(0.106, 0.022, 0.21)),
+    afro: tagSharedGeo(new THREE.SphereGeometry(0.146, 10, 8)),
+    fade: tagSharedGeo(new THREE.CylinderGeometry(0.108, 0.104, 0.08, 9)),
+    braidCrown: tagSharedGeo(new THREE.SphereGeometry(0.128, 9, 7)),
+    braidBun: tagSharedGeo(new THREE.SphereGeometry(0.066, 7, 6)),
+    beanie: tagSharedGeo(new THREE.SphereGeometry(0.13, 9, 7)),
+    capCrown: tagSharedGeo(new THREE.CylinderGeometry(0.118, 0.128, 0.09, 10)),
+    capBrim: tagSharedGeo(new THREE.CylinderGeometry(0.122, 0.122, 0.018, 10, 1, false, -Math.PI * 0.42, Math.PI * 0.84)),
+    capBadge: tagSharedGeo(new THREE.BoxGeometry(0.038, 0.038, 0.018)),
   };
   return sharedHumanGeos;
 }
@@ -4685,46 +4758,149 @@ const SA_BEANIE_COLORS = [0xeab308, 0xdc2626, 0x15803d, 0x1e293b, 0x0284c7];
 export type HumanRole = 'civilian' | 'saps' | 'security' | 'driver';
 export type HumanHairStyle = 'afro' | 'fade' | 'braids' | 'beanie' | 'cap' | 'saps-cap';
 
-function build3DPistolMesh(): THREE.Group {
+interface SharedWeaponGeos {
+  pistolFrame: THREE.BufferGeometry;
+  pistolSlide: THREE.BufferGeometry;
+  pistolBarrel: THREE.BufferGeometry;
+  pistolGrip: THREE.BufferGeometry;
+  pistolGuard: THREE.BufferGeometry;
+  pistolMagBase: THREE.BufferGeometry;
+  pistolSight: THREE.BufferGeometry;
+  rifleUpper: THREE.BufferGeometry;
+  rifleLower: THREE.BufferGeometry;
+  rifleHandguard: THREE.BufferGeometry;
+  rifleBarrel: THREE.BufferGeometry;
+  rifleMuzzle: THREE.BufferGeometry;
+  rifleGasBlock: THREE.BufferGeometry;
+  rifleStockTube: THREE.BufferGeometry;
+  rifleStockPad: THREE.BufferGeometry;
+  rifleMag: THREE.BufferGeometry;
+  rifleGrip: THREE.BufferGeometry;
+  rifleForegrip: THREE.BufferGeometry;
+  rifleRail: THREE.BufferGeometry;
+  rifleOpticBody: THREE.BufferGeometry;
+  rifleOpticLens: THREE.BufferGeometry;
+}
+
+let sharedWeaponGeos: SharedWeaponGeos | null = null;
+function getSharedWeaponGeos(): SharedWeaponGeos {
+  if (sharedWeaponGeos) return sharedWeaponGeos;
+  sharedWeaponGeos = {
+    // 9mm Service Pistol (Z88 / Glock-style)
+    pistolFrame: tagSharedGeo(new THREE.BoxGeometry(0.032, 0.024, 0.2)),
+    pistolSlide: tagSharedGeo(new THREE.BoxGeometry(0.036, 0.034, 0.215)),
+    pistolBarrel: tagSharedGeo(new THREE.CylinderGeometry(0.009, 0.01, 0.055, 8)),
+    pistolGrip: tagSharedGeo(new THREE.BoxGeometry(0.03, 0.115, 0.05)),
+    pistolGuard: tagSharedGeo(new THREE.BoxGeometry(0.018, 0.032, 0.056)),
+    pistolMagBase: tagSharedGeo(new THREE.BoxGeometry(0.033, 0.016, 0.054)),
+    pistolSight: tagSharedGeo(new THREE.BoxGeometry(0.009, 0.012, 0.014)),
+    // R5 / M4 Tactical Assault Rifle
+    rifleUpper: tagSharedGeo(new THREE.BoxGeometry(0.048, 0.046, 0.3)),
+    rifleLower: tagSharedGeo(new THREE.BoxGeometry(0.044, 0.038, 0.24)),
+    rifleHandguard: tagSharedGeo(new THREE.BoxGeometry(0.044, 0.052, 0.25)),
+    rifleBarrel: tagSharedGeo(new THREE.CylinderGeometry(0.011, 0.012, 0.26, 8)),
+    rifleMuzzle: tagSharedGeo(new THREE.CylinderGeometry(0.016, 0.015, 0.055, 8)),
+    rifleGasBlock: tagSharedGeo(new THREE.BoxGeometry(0.022, 0.068, 0.028)),
+    rifleStockTube: tagSharedGeo(new THREE.CylinderGeometry(0.018, 0.018, 0.18, 8)),
+    rifleStockPad: tagSharedGeo(new THREE.BoxGeometry(0.04, 0.118, 0.065)),
+    rifleMag: tagSharedGeo(new THREE.BoxGeometry(0.03, 0.165, 0.058)),
+    rifleGrip: tagSharedGeo(new THREE.BoxGeometry(0.03, 0.11, 0.046)),
+    rifleForegrip: tagSharedGeo(new THREE.CylinderGeometry(0.014, 0.013, 0.095, 7)),
+    rifleRail: tagSharedGeo(new THREE.BoxGeometry(0.026, 0.012, 0.44)),
+    rifleOpticBody: tagSharedGeo(new THREE.BoxGeometry(0.034, 0.036, 0.088)),
+    rifleOpticLens: tagSharedGeo(new THREE.BoxGeometry(0.026, 0.022, 0.012)),
+  };
+  return sharedWeaponGeos;
+}
+
+export function build3DPistolMesh(): THREE.Group {
   const g = new THREE.Group();
-  const gunSteel = getCachedHumanMat(0x1e293b, 0.35, 0.8);
-  const gunDark = getCachedHumanMat(0x09090b, 0.55, 0.45);
-  const slide = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.044, 0.22), gunSteel);
-  slide.position.set(0, 0.02, 0.09);
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.04, 8), gunDark);
+  const wg = getSharedWeaponGeos();
+  const gunSteel = getCachedHumanMat(0x334155, 0.28, 0.85);
+  const gunPolymer = getCachedHumanMat(0x0f172a, 0.62, 0.25);
+  const gunDark = getCachedHumanMat(0x09090b, 0.45, 0.6);
+  const sightDot = getCachedHumanMat(0xe2e8f0, 0.25, 0.2, 0xf8fafc, 0.45);
+
+  const frame = new THREE.Mesh(wg.pistolFrame, gunPolymer);
+  frame.position.set(0, 0.008, 0.095);
+  const slide = new THREE.Mesh(wg.pistolSlide, gunSteel);
+  slide.position.set(0, 0.032, 0.088);
+  const barrel = new THREE.Mesh(wg.pistolBarrel, gunDark);
   barrel.rotation.x = Math.PI / 2;
-  barrel.position.set(0, 0.022, 0.21);
-  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.11, 0.052), gunDark);
-  grip.position.set(0, -0.048, 0.015);
-  grip.rotation.x = 0.22;
-  g.add(slide, barrel, grip);
+  barrel.position.set(0, 0.032, 0.205);
+  const grip = new THREE.Mesh(wg.pistolGrip, gunPolymer);
+  grip.position.set(0, -0.052, 0.015);
+  grip.rotation.x = 0.24;
+  const magBase = new THREE.Mesh(wg.pistolMagBase, gunDark);
+  magBase.position.set(0, -0.11, 0.0);
+  magBase.rotation.x = 0.24;
+  const guard = new THREE.Mesh(wg.pistolGuard, gunPolymer);
+  guard.position.set(0, -0.018, 0.068);
+  const fSight = new THREE.Mesh(wg.pistolSight, sightDot);
+  fSight.position.set(0, 0.053, 0.184);
+  const rSight = new THREE.Mesh(wg.pistolSight, gunDark);
+  rSight.position.set(0, 0.053, 0.0);
+  g.add(frame, slide, barrel, grip, magBase, guard, fSight, rSight);
   return g;
 }
 
-function build3DRifleMesh(): THREE.Group {
+export function build3DRifleMesh(): THREE.Group {
   const g = new THREE.Group();
-  const gunSteel = getCachedHumanMat(0x1e293b, 0.38, 0.78);
-  const gunBlack = getCachedHumanMat(0x09090b, 0.65, 0.35);
-  const sightGlow = getCachedHumanMat(0x38bdf8, 0.2, 0.2, 0x38bdf8, 0.6);
+  const wg = getSharedWeaponGeos();
+  const gunSteel = getCachedHumanMat(0x273449, 0.32, 0.82);
+  const gunMatte = getCachedHumanMat(0x0f172a, 0.62, 0.32);
+  const gunDark = getCachedHumanMat(0x09090b, 0.42, 0.68);
+  const sightGlow = getCachedHumanMat(0x38bdf8, 0.15, 0.2, 0x38bdf8, 0.75);
 
-  const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.075, 0.32), gunSteel);
-  receiver.position.set(0, 0.02, 0.11);
-  const handguard = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.056, 0.24), gunBlack);
-  handguard.position.set(0, 0.022, 0.37);
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.24, 8), gunSteel);
+  const upper = new THREE.Mesh(wg.rifleUpper, gunSteel);
+  upper.position.set(0, 0.032, 0.1);
+  const lower = new THREE.Mesh(wg.rifleLower, gunMatte);
+  lower.position.set(0, -0.004, 0.08);
+  const handguard = new THREE.Mesh(wg.rifleHandguard, gunMatte);
+  handguard.position.set(0, 0.024, 0.365);
+  const barrel = new THREE.Mesh(wg.rifleBarrel, gunDark);
   barrel.rotation.x = Math.PI / 2;
-  barrel.position.set(0, 0.026, 0.56);
-  const stock = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.072, 0.22), gunBlack);
-  stock.position.set(0, 0.012, -0.14);
-  const mag = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.16, 0.056), gunBlack);
-  mag.position.set(0, -0.085, 0.17);
-  mag.rotation.x = -0.18;
-  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.1, 0.048), gunBlack);
-  grip.position.set(0, -0.05, 0.02);
-  grip.rotation.x = 0.24;
-  const optic = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.032, 0.08), sightGlow);
-  optic.position.set(0, 0.072, 0.12);
-  g.add(receiver, handguard, barrel, stock, mag, grip, optic);
+  barrel.position.set(0, 0.03, 0.56);
+  const muzzle = new THREE.Mesh(wg.rifleMuzzle, gunSteel);
+  muzzle.rotation.x = Math.PI / 2;
+  muzzle.position.set(0, 0.03, 0.705);
+  const gasBlock = new THREE.Mesh(wg.rifleGasBlock, gunDark);
+  gasBlock.position.set(0, 0.052, 0.51);
+  const stockTube = new THREE.Mesh(wg.rifleStockTube, gunSteel);
+  stockTube.rotation.x = Math.PI / 2;
+  stockTube.position.set(0, 0.022, -0.14);
+  const stockPad = new THREE.Mesh(wg.rifleStockPad, gunMatte);
+  stockPad.position.set(0, 0.006, -0.23);
+  const mag = new THREE.Mesh(wg.rifleMag, gunDark);
+  mag.position.set(0, -0.095, 0.17);
+  mag.rotation.x = -0.2;
+  const grip = new THREE.Mesh(wg.rifleGrip, gunMatte);
+  grip.position.set(0, -0.06, 0.008);
+  grip.rotation.x = 0.26;
+  const foregrip = new THREE.Mesh(wg.rifleForegrip, gunMatte);
+  foregrip.position.set(0, -0.048, 0.35);
+  const rail = new THREE.Mesh(wg.rifleRail, gunDark);
+  rail.position.set(0, 0.058, 0.2);
+  const opticBody = new THREE.Mesh(wg.rifleOpticBody, gunDark);
+  opticBody.position.set(0, 0.08, 0.11);
+  const opticLens = new THREE.Mesh(wg.rifleOpticLens, sightGlow);
+  opticLens.position.set(0, 0.082, 0.152);
+  g.add(
+    upper,
+    lower,
+    handguard,
+    barrel,
+    muzzle,
+    gasBlock,
+    stockTube,
+    stockPad,
+    mag,
+    grip,
+    foregrip,
+    rail,
+    opticBody,
+    opticLens
+  );
   return g;
 }
 
@@ -4739,18 +4915,24 @@ export function createPedestrian(
 
   const skinHex = SA_SKIN_TONES[seed % SA_SKIN_TONES.length];
   const hairHex = SA_HAIR_COLORS[seed % SA_HAIR_COLORS.length];
-  const resolvedShirtHex = role === 'saps' ? 0x1e3a8a : role === 'security' ? 0x18181b : shirtColor;
-  const resolvedPantsHex = role === 'saps' || role === 'security' ? 0x0f172a : pantsColor;
+  // Authentic Blue SAPS uniform & Black SRG Security tactical uniform
+  const resolvedShirtHex =
+    role === 'saps' ? 0x1d4ed8 : role === 'security' ? 0x0f172a : shirtColor;
+  const resolvedPantsHex =
+    role === 'saps' ? 0x0f172a : role === 'security' ? 0x09090b : pantsColor;
 
   const skinMat = getCachedHumanMat(skinHex, 0.72);
   const hairMat = getCachedHumanMat(hairHex, 0.9);
-  const eyeMat = getCachedHumanMat(0x09090b, 0.35);
-  const shirtMat = getCachedHumanMat(resolvedShirtHex, 0.82);
-  const pantsMat = getCachedHumanMat(resolvedPantsHex, 0.85);
+  const eyeWhiteMat = getCachedHumanMat(0xf1f5f9, 0.35);
+  const eyeMat = getCachedHumanMat(0x09090b, 0.25);
+  const shirtMat = getCachedHumanMat(resolvedShirtHex, role === 'security' ? 0.72 : 0.8);
+  const pantsMat = getCachedHumanMat(resolvedPantsHex, 0.82);
   const shoeMat = getCachedHumanMat(
-    role === 'saps' || role === 'security' ? 0x020617 : seed % 2 === 0 ? 0x18181b : 0xf1f5f9,
-    0.72
+    role === 'saps' || role === 'security' ? 0x09090b : seed % 2 === 0 ? 0x18181b : 0xf1f5f9,
+    0.58,
+    0.15
   );
+  const soleMat = getCachedHumanMat(0x1e293b, 0.85);
 
   const styles: HumanHairStyle[] = ['afro', 'fade', 'braids', 'beanie', 'cap'];
   const hairStyle: HumanHairStyle =
@@ -4766,55 +4948,93 @@ export function createPedestrian(
   bodyRoot.add(torso);
 
   const pelvis = new THREE.Mesh(geos.pelvis, pantsMat);
-  pelvis.position.y = 0.06;
+  pelvis.scale.set(1.06, 1.0, 0.66);
+  pelvis.position.y = 0.05;
   const chest = new THREE.Mesh(geos.torso, shirtMat);
   chest.position.y = 0.31;
   chest.castShadow = true;
   const neck = new THREE.Mesh(geos.neck, skinMat);
-  neck.position.y = 0.55;
+  neck.position.y = 0.555;
   torso.add(pelvis, chest, neck);
 
+  // Uniform tactical gear for Blue SAPS & Black SRG Security
   if (role === 'saps' || role === 'security') {
-    const vestMat =
-      role === 'security'
-        ? getCachedHumanMat(0xf97316, 0.45, 0.05, 0xea580c, 0.28)
-        : getCachedHumanMat(0xa3e635, 0.45, 0.05, 0x84cc16, 0.25);
-    const vestStripe = new THREE.Mesh(geos.vestStripe, vestMat);
-    vestStripe.position.y = 0.26;
-    const badge = new THREE.Mesh(
-      geos.capBadge,
-      getCachedHumanMat(role === 'security' ? 0xfbbf24 : 0xfacc15, 0.25, 0.75)
+    const blackGear = getCachedHumanMat(0x09090b, 0.58, 0.25);
+    const carrierMat =
+      role === 'saps'
+        ? getCachedHumanMat(0x1e3a8a, 0.68, 0.12)
+        : getCachedHumanMat(0x1f2937, 0.72, 0.15);
+    const accentStripeMat =
+      role === 'saps'
+        ? getCachedHumanMat(0xfacc15, 0.45, 0.12, 0xeab308, 0.2)
+        : getCachedHumanMat(0xf97316, 0.48, 0.15, 0xea580c, 0.22);
+    const badgeMat = getCachedHumanMat(
+      role === 'saps' ? 0xfacc15 : 0xf97316,
+      0.22,
+      0.82
     );
-    badge.position.set(0.09, 0.39, 0.105);
-    torso.add(vestStripe, badge);
+
+    const carrier = new THREE.Mesh(geos.vestCarrier, carrierMat);
+    carrier.position.y = 0.295;
+    const stripe = new THREE.Mesh(geos.vestStripe, accentStripeMat);
+    stripe.position.y = 0.22;
+    const badge = new THREE.Mesh(geos.capBadge, badgeMat);
+    badge.position.set(0.095, 0.39, 0.118);
+
+    // Duty belt + right-hip holster
+    const belt = new THREE.Mesh(geos.dutyBelt, blackGear);
+    belt.scale.set(1.06, 1.0, 0.68);
+    belt.position.y = 0.11;
+    const holster = new THREE.Mesh(geos.holster, blackGear);
+    holster.position.set(0.175, 0.04, 0.02);
+
+    // Shoulder epaulettes + collar radio mic
+    const epL = new THREE.Mesh(geos.epaulette, role === 'saps' ? badgeMat : blackGear);
+    epL.position.set(-0.155, 0.495, 0);
+    const epR = new THREE.Mesh(geos.epaulette, role === 'saps' ? badgeMat : blackGear);
+    epR.position.set(0.155, 0.495, 0);
+    const radio = new THREE.Mesh(geos.radio, blackGear);
+    radio.position.set(-0.12, 0.44, 0.118);
+
+    torso.add(carrier, stripe, badge, belt, holster, epL, epR, radio);
   }
 
-  // Head + Facial Features + Hairstyles
+  // Head + Sculpted Facial Features + Hairstyles
   const head = new THREE.Group();
-  head.position.set(0, 0.66, 0);
+  head.position.set(0, 0.665, 0);
   torso.add(head);
 
   const cranium = new THREE.Mesh(geos.head, skinMat);
   cranium.scale.set(0.92, 1.08, 0.96);
   cranium.castShadow = true;
+  const jaw = new THREE.Mesh(geos.jaw, skinMat);
+  jaw.scale.set(0.88, 0.72, 0.86);
+  jaw.position.set(0, -0.056, 0.018);
 
+  const eyeWL = new THREE.Mesh(geos.eyeWhite, eyeWhiteMat);
+  eyeWL.position.set(-0.041, 0.018, 0.098);
+  const eyeWR = new THREE.Mesh(geos.eyeWhite, eyeWhiteMat);
+  eyeWR.position.set(0.041, 0.018, 0.098);
   const eyeL = new THREE.Mesh(geos.eye, eyeMat);
-  eyeL.position.set(-0.042, 0.02, 0.112);
+  eyeL.position.set(-0.041, 0.018, 0.109);
   const eyeR = new THREE.Mesh(geos.eye, eyeMat);
-  eyeR.position.set(0.042, 0.02, 0.112);
+  eyeR.position.set(0.041, 0.018, 0.109);
   const browL = new THREE.Mesh(geos.brow, hairMat);
-  browL.position.set(-0.042, 0.042, 0.112);
+  browL.position.set(-0.041, 0.044, 0.108);
   const browR = new THREE.Mesh(geos.brow, hairMat);
-  browR.position.set(0.042, 0.042, 0.112);
+  browR.position.set(0.041, 0.044, 0.108);
   const nose = new THREE.Mesh(geos.nose, skinMat);
-  nose.position.set(0, -0.008, 0.125);
+  nose.rotation.x = Math.PI * 0.42;
+  nose.position.set(0, -0.01, 0.118);
   const mouth = new THREE.Mesh(geos.mouth, hairMat);
-  mouth.position.set(0, -0.052, 0.114);
+  mouth.position.set(0, -0.054, 0.106);
   const earL = new THREE.Mesh(geos.ear, skinMat);
-  earL.position.set(-0.116, 0.0, -0.005);
+  earL.scale.set(0.55, 1.15, 0.82);
+  earL.position.set(-0.108, 0.002, -0.005);
   const earR = new THREE.Mesh(geos.ear, skinMat);
-  earR.position.set(0.116, 0.0, -0.005);
-  head.add(cranium, eyeL, eyeR, browL, browR, nose, mouth, earL, earR);
+  earR.scale.set(0.55, 1.15, 0.82);
+  earR.position.set(0.108, 0.002, -0.005);
+  head.add(cranium, jaw, eyeWL, eyeWR, eyeL, eyeR, browL, browR, nose, mouth, earL, earR);
 
   if (hairStyle === 'afro') {
     const afro = new THREE.Mesh(geos.afro, hairMat);
@@ -4822,74 +5042,78 @@ export function createPedestrian(
     head.add(afro);
   } else if (hairStyle === 'fade') {
     const fade = new THREE.Mesh(geos.fade, hairMat);
-    fade.position.set(0, 0.095, -0.008);
+    fade.position.set(0, 0.092, -0.008);
     head.add(fade);
   } else if (hairStyle === 'braids') {
     const crown = new THREE.Mesh(geos.braidCrown, hairMat);
     crown.position.set(0, 0.036, -0.015);
     const bun = new THREE.Mesh(geos.braidBun, hairMat);
-    bun.position.set(0, 0.03, -0.145);
+    bun.position.set(0, 0.028, -0.14);
     head.add(crown, bun);
   } else if (hairStyle === 'beanie') {
     const beanie = new THREE.Mesh(geos.beanie, getCachedHumanMat(SA_BEANIE_COLORS[seed % SA_BEANIE_COLORS.length], 0.85));
-    beanie.scale.set(0.95, 0.85, 0.98);
-    beanie.position.set(0, 0.065, -0.008);
+    beanie.scale.set(0.94, 0.86, 0.96);
+    beanie.position.set(0, 0.064, -0.008);
     head.add(beanie);
   } else if (hairStyle === 'cap') {
     const capCol = SA_BEANIE_COLORS[(seed + 2) % SA_BEANIE_COLORS.length];
     const capMat = getCachedHumanMat(capCol, 0.78);
     const capCrown = new THREE.Mesh(geos.capCrown, capMat);
-    capCrown.position.y = 0.08;
+    capCrown.position.y = 0.078;
     const capBrim = new THREE.Mesh(geos.capBrim, capMat);
-    capBrim.position.set(0, 0.056, 0.118);
+    capBrim.position.set(0, 0.052, 0.055);
     head.add(capCrown, capBrim);
   } else if (hairStyle === 'saps-cap') {
-    const capNavy = getCachedHumanMat(0x1e3a8a, 0.65);
-    const visorBlack = getCachedHumanMat(0x020617, 0.35);
-    const goldMat = getCachedHumanMat(0xfacc15, 0.25, 0.75);
-    const capCrown = new THREE.Mesh(geos.capCrown, capNavy);
-    capCrown.position.y = 0.082;
+    const capMat = getCachedHumanMat(role === 'security' ? 0x0f172a : 0x1e3a8a, 0.62);
+    const visorBlack = getCachedHumanMat(0x020617, 0.28, 0.35);
+    const emblemMat = getCachedHumanMat(role === 'security' ? 0xf97316 : 0xfacc15, 0.22, 0.82);
+    const capCrown = new THREE.Mesh(geos.capCrown, capMat);
+    capCrown.position.y = 0.08;
     const capBrim = new THREE.Mesh(geos.capBrim, visorBlack);
-    capBrim.position.set(0, 0.055, 0.12);
-    const badge = new THREE.Mesh(geos.capBadge, goldMat);
-    badge.position.set(0, 0.09, 0.13);
+    capBrim.position.set(0, 0.052, 0.058);
+    const badge = new THREE.Mesh(geos.capBadge, emblemMat);
+    badge.position.set(0, 0.088, 0.128);
     head.add(capCrown, capBrim, badge);
   }
 
-  // Hierarchical Articulated Arms (Shoulder -> Elbow)
+  // Hierarchical Articulated Arms (Shoulder Cap -> Upper Arm -> Elbow -> Forearm -> Hand)
   const buildArm = (side: -1 | 1) => {
     const shoulder = new THREE.Group();
-    shoulder.position.set(side * 0.23, 0.49, 0);
+    shoulder.position.set(side * 0.225, 0.465, 0);
+    const cap = new THREE.Mesh(geos.shoulderCap, shirtMat);
     const upper = new THREE.Mesh(geos.upperArm, shirtMat);
-    upper.position.y = -0.11;
+    upper.position.y = -0.115;
     const elbow = new THREE.Group();
-    elbow.position.set(0, -0.22, 0);
-    const forearm = new THREE.Mesh(geos.forearm, skinMat);
+    elbow.position.set(0, -0.225, 0);
+    const forearm = new THREE.Mesh(geos.forearm, role === 'security' ? shirtMat : skinMat);
     forearm.position.y = -0.11;
     const hand = new THREE.Mesh(geos.hand, skinMat);
     hand.position.y = -0.22;
     elbow.add(forearm, hand);
-    shoulder.add(upper, elbow);
+    shoulder.add(cap, upper, elbow);
     torso.add(shoulder);
     return { shoulder, elbow };
   };
   const leftArmRig = buildArm(-1);
   const rightArmRig = buildArm(1);
 
-  // Hierarchical Articulated Legs (Hip -> Knee -> Shoe)
+  // Hierarchical Articulated Legs (Hip -> Thigh -> Knee Cap -> Shin -> Contoured Shoe/Boot)
   const buildLeg = (side: -1 | 1) => {
     const hip = new THREE.Group();
-    hip.position.set(side * 0.095, 0.84, 0);
+    hip.position.set(side * 0.092, 0.84, 0);
     const thigh = new THREE.Mesh(geos.thigh, pantsMat);
-    thigh.position.y = -0.19;
+    thigh.position.y = -0.195;
     thigh.castShadow = true;
     const knee = new THREE.Group();
     knee.position.set(0, -0.39, 0);
+    const kneeCap = new THREE.Mesh(geos.kneeCap, pantsMat);
     const shin = new THREE.Mesh(geos.shin, pantsMat);
     shin.position.y = -0.19;
     const shoe = new THREE.Mesh(geos.shoe, shoeMat);
-    shoe.position.set(0, -0.415, 0.035);
-    knee.add(shin, shoe);
+    shoe.position.set(0, -0.405, 0.042);
+    const sole = new THREE.Mesh(geos.bootSole, soleMat);
+    sole.position.set(0, -0.438, 0.036);
+    knee.add(kneeCap, shin, shoe, sole);
     hip.add(thigh, knee);
     bodyRoot.add(hip);
     return { hip, knee };
@@ -4897,15 +5121,15 @@ export function createPedestrian(
   const leftLegRig = buildLeg(-1);
   const rightLegRig = buildLeg(1);
 
-  // Attach 3D Service Pistol & R5 Rifle to the right hand socket (oriented forward when arm aims forward)
+  // Attach real 3D Service Pistol & R5 Rifle to the right hand socket
   const weaponPistol = build3DPistolMesh();
-  weaponPistol.position.set(0, -0.22, 0.02);
+  weaponPistol.position.set(0, -0.22, 0.025);
   weaponPistol.rotation.x = Math.PI / 2;
   weaponPistol.visible = false;
   rightArmRig.elbow.add(weaponPistol);
 
   const weaponRifle = build3DRifleMesh();
-  weaponRifle.position.set(-0.02, -0.22, 0.02);
+  weaponRifle.position.set(-0.02, -0.22, 0.03);
   weaponRifle.rotation.x = Math.PI / 2;
   weaponRifle.visible = false;
   rightArmRig.elbow.add(weaponRifle);
