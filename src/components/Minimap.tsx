@@ -18,7 +18,7 @@ interface MinimapProps {
 
 const MAP_SCALE = 152 / 1280; // maps -640..640 to 0..152
 function toMap(v: number) {
-  return 76 + v * MAP_SCALE;
+  return Number.isFinite(v) ? 76 + v * MAP_SCALE : 76;
 }
 
 export const Minimap: React.FC<MinimapProps> = React.memo(({
@@ -36,20 +36,26 @@ export const Minimap: React.FC<MinimapProps> = React.memo(({
 }) => {
   return (
     <div
-      className={`bg-slate-950/88 border border-white/15 rounded-xl p-1.5 sm:p-2 pointer-events-auto shadow-xl ${
-        isCompact ? 'w-[105px]' : 'w-[124px] sm:w-[172px]'
+      className={`shrink-0 bg-slate-950/90 border border-white/20 rounded-xl p-1.5 sm:p-2 pointer-events-auto shadow-xl ${
+        isCompact ? 'w-[106px]' : 'w-[122px] sm:w-[144px] xl:w-[172px]'
       }`}
     >
-      <div className="flex items-center justify-between text-[10px] sm:text-[11px] text-slate-300 font-medium mb-1 px-0.5">
+      <div className="flex items-center justify-between text-[10px] sm:text-[11px] text-slate-200 font-medium mb-1 px-0.5 whitespace-nowrap">
         <span>Cape Town</span>
-        <span className="text-amber-400">Map</span>
+        <span className="text-amber-400 font-semibold">Map ↗</span>
       </div>
       <div
-        className={`relative bg-slate-900 rounded-lg overflow-hidden border border-slate-800 ${
-          isCompact ? 'w-[93px] h-[93px]' : 'w-[110px] h-[110px] sm:w-[152px] sm:h-[152px]'
+        className={`relative bg-slate-900 rounded-lg overflow-hidden border border-slate-700/80 ${
+          isCompact
+            ? 'w-[92px] h-[92px]'
+            : 'w-[108px] h-[108px] sm:w-[126px] sm:h-[126px] xl:w-[154px] xl:h-[154px]'
         }`}
       >
-        <svg className="w-full h-full" viewBox="0 0 152 152">
+        <svg
+          className="block w-full h-full"
+          viewBox="0 0 152 152"
+          preserveAspectRatio="xMidYMid meet"
+        >
           {/* Roads */}
           {X_ROADS.map((rx) => (
             <line
@@ -175,7 +181,10 @@ export const Minimap: React.FC<MinimapProps> = React.memo(({
               <g
                 key={r.id}
                 className="cursor-pointer"
-                onClick={() => onSelectRank(r.x, r.z, r.name)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelectRank(r.x, r.z, r.name);
+                }}
               >
                 <rect
                   x={toMap(r.plazaX) - rectW / 2}

@@ -1,11 +1,12 @@
 import React from 'react';
-import { Ambulance, Car, Shield, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { Ambulance, Car, Map as MapIcon, Shield, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { GameRole } from '../types/game';
 
 interface HomeMenuProps {
   selectedRole: GameRole;
   onSelectRole: (role: GameRole) => void;
   onStart: (role: GameRole) => void;
+  onOpenMap?: () => void;
   driverName: string;
   money: number;
 }
@@ -82,6 +83,7 @@ export const HomeMenu: React.FC<HomeMenuProps> = ({
   selectedRole,
   onSelectRole,
   onStart,
+  onOpenMap,
   driverName,
   money,
 }) => {
@@ -102,7 +104,17 @@ export const HomeMenu: React.FC<HomeMenuProps> = ({
               Choose your shift across Cape Town roads, shops, fuel stations, and emergency dispatch scenes.
             </p>
           </div>
-          <div className="text-xs text-slate-400 font-mono-tabular shrink-0 flex items-center gap-2">
+          <div className="text-xs text-slate-400 font-mono-tabular shrink-0 flex items-center gap-2.5">
+            {onOpenMap && (
+              <button
+                type="button"
+                onClick={onOpenMap}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-amber-400/50 text-amber-300 font-sans font-semibold text-xs cursor-pointer"
+              >
+                <MapIcon className="w-3.5 h-3.5" />
+                View Map
+              </button>
+            )}
             <span className="text-slate-200">{driverName}</span>
             <span aria-hidden="true">·</span>
             <span className="text-emerald-400 font-semibold">R {money.toLocaleString()}</span>

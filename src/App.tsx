@@ -14,6 +14,7 @@ import {
   Footprints,
   Fuel,
   Lightbulb,
+  Map as MapIcon,
   Maximize2,
   Menu,
   Minimize2,
@@ -651,9 +652,9 @@ export default function App() {
         onContextMenu={(e) => e.preventDefault()}
       >
         {/* TOP BAR */}
-        <div className="flex items-start justify-between gap-2 sm:gap-3">
+        <div className="flex items-start justify-between gap-2 sm:gap-3 w-full min-w-0">
           {/* Top-Left District & Route Strip */}
-          <div className="flex flex-col gap-1.5 items-start max-w-[218px] sm:max-w-md">
+          <div className="flex flex-col gap-1.5 items-start min-w-0 shrink max-w-[205px] sm:max-w-[260px] lg:max-w-[270px] xl:max-w-[330px]">
             {isShortLandscape ? (
               <div
                 onClick={() => setFullscreenMapOpen(true)}
@@ -711,7 +712,7 @@ export default function App() {
             )}
 
             {/* Android Quick Drawer + Fullscreen Strip */}
-            <div className="flex lg:hidden items-center gap-1 pointer-events-auto">
+            <div className="flex lg:hidden flex-wrap items-center gap-1 pointer-events-auto">
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen((v) => !v)}
@@ -737,6 +738,18 @@ export default function App() {
               >
                 <Camera className={isShortLandscape ? 'w-3 h-3' : 'w-3.5 h-3.5'} />
                 <span>{CAMERA_LABELS[cameraMode].split(' ')[0]}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setFullscreenMapOpen(true)}
+                className={`evo-glass-btn rounded-lg font-semibold text-amber-300 border-amber-400/60 flex items-center gap-1 active:scale-95 ${
+                  isShortLandscape ? 'min-h-[30px] px-2 py-0.5 text-[10px]' : 'min-h-[40px] px-2.5 py-1.5 text-xs'
+                }`}
+                title="Open Full Cape Town Map"
+                aria-label="Open Full Cape Town Map"
+              >
+                <MapIcon className={isShortLandscape ? 'w-3 h-3' : 'w-3.5 h-3.5'} />
+                <span>Map</span>
               </button>
               <button
                 type="button"
@@ -767,103 +780,123 @@ export default function App() {
             <GlbDiagnosticBadge isCompact={isShortLandscape} />
           </div>
 
-          {/* Top-Center Action Buttons */}
-          <div className="hidden lg:flex items-center gap-1.5 evo-glass-panel rounded-xl p-1.5 pointer-events-auto">
+          {/* Top-Center Action Buttons (wraps cleanly so Minimap never overflows off-screen) */}
+          <div className="hidden lg:flex flex-1 min-w-0 max-w-[760px] flex-wrap items-center justify-center gap-1 evo-glass-panel rounded-xl p-1 pointer-events-auto">
             <button
               type="button"
               onClick={() => setHomeMenuOpen(true)}
-              className="evo-glass-btn px-3 py-1.5 rounded-lg text-white text-xs font-display font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border-emerald-300/75"
+              className="evo-glass-btn px-2 py-1 rounded-lg text-white text-[11px] font-display font-bold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer border-emerald-300/75"
               title="Return to Role Selection Home Menu"
             >
-              <RotateCcw className="w-3.5 h-3.5 text-emerald-300" /> Roles
+              <RotateCcw className="w-3 h-3 text-emerald-300" /> Roles
+            </button>
+            <button
+              type="button"
+              onClick={() => setFullscreenMapOpen(true)}
+              className="evo-glass-btn px-2 py-1 rounded-lg text-amber-300 border-amber-400/60 text-[11px] font-display font-bold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+              title="Open Full Cape Town GPS Map"
+            >
+              <MapIcon className="w-3 h-3 text-amber-400" /> Map
             </button>
             <button
               type="button"
               onClick={() => setGarageOpen(true)}
-              className="evo-glass-btn px-3 py-1.5 rounded-lg text-xs font-medium text-white flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              className="evo-glass-btn px-2 py-1 rounded-lg text-[11px] font-medium text-white flex items-center gap-1 whitespace-nowrap shrink-0"
             >
-              <Wrench className="w-3.5 h-3.5 text-white" /> Garage
+              <Wrench className="w-3 h-3 text-white" /> Garage
             </button>
             <button
               type="button"
               onClick={() => setRadioOpen(true)}
-              className="evo-glass-btn px-3 py-1.5 rounded-lg text-xs font-medium text-white flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              className="evo-glass-btn px-2 py-1 rounded-lg text-[11px] font-medium text-white flex items-center gap-1 whitespace-nowrap shrink-0"
             >
-              <Radio className="w-3.5 h-3.5 text-white" /> {currentStation?.name.split(' ')[0]}
+              <Radio className="w-3 h-3 text-white" /> {currentStation?.name.split(' ')[0]}
             </button>
             <button
               type="button"
               onClick={() => setMultiplayerOpen(true)}
-              className="evo-glass-btn px-3 py-1.5 rounded-lg text-xs font-medium text-white flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              className="evo-glass-btn px-2 py-1 rounded-lg text-[11px] font-medium text-white flex items-center gap-1 whitespace-nowrap shrink-0"
             >
-              <Users className="w-3.5 h-3.5 text-white" /> Online ({remotePlayersList.length + 1})
+              <Users className="w-3 h-3 text-white" /> Online ({remotePlayersList.length + 1})
             </button>
             <button
               type="button"
               onClick={() => setObjectsOpen(true)}
-              className="evo-glass-btn px-3 py-1.5 rounded-lg text-xs font-medium text-white flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              className="evo-glass-btn px-2 py-1 rounded-lg text-[11px] font-medium text-white flex items-center gap-1 whitespace-nowrap shrink-0"
             >
-              <Box className="w-3.5 h-3.5 text-white" /> 3D Objects
+              <Box className="w-3 h-3 text-white" /> 3D
             </button>
             <button
               type="button"
               onClick={() => setPeakHour((p) => !p)}
-              className={`evo-glass-btn px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 ${
+              className={`evo-glass-btn px-2 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 ${
                 peakHour ? 'border-emerald-300/80 text-white' : 'text-white/85'
               }`}
             >
-              {peakHour ? 'Peak Hour' : 'Off-Peak'}
+              {peakHour ? 'Peak' : 'Off-Peak'}
             </button>
             <button
               type="button"
               onClick={() => setWeatherSetting((prev) => WEATHER_ORDER[(WEATHER_ORDER.indexOf(prev) + 1) % WEATHER_ORDER.length])}
               title="Cycle Cape Town Weather (B)"
-              className="evo-glass-btn px-3 py-1.5 rounded-lg text-xs font-medium text-white flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              className="evo-glass-btn px-2 py-1 rounded-lg text-[11px] font-medium text-white flex items-center gap-1 whitespace-nowrap shrink-0"
             >
               {telemetry.activeWeather === 'storm' ? (
-                <CloudLightning className="w-3.5 h-3.5 text-white" />
+                <CloudLightning className="w-3 h-3 text-white" />
               ) : telemetry.activeWeather === 'drizzle' ? (
-                <CloudRain className="w-3.5 h-3.5 text-white" />
+                <CloudRain className="w-3 h-3 text-white" />
               ) : (
-                <Sun className="w-3.5 h-3.5 text-white" />
+                <Sun className="w-3 h-3 text-white" />
               )}
               {weatherSetting === 'auto'
-                ? `Auto · ${telemetry.activeWeather === 'storm' ? 'Storm' : telemetry.activeWeather === 'drizzle' ? 'Rain' : 'Clear'}`
+                ? `${telemetry.activeWeather === 'storm' ? 'Storm' : telemetry.activeWeather === 'drizzle' ? 'Rain' : 'Clear'}`
                 : weatherSetting === 'storm'
-                  ? 'Cape Storm'
+                  ? 'Storm'
                   : weatherSetting === 'drizzle'
-                    ? 'Winter Rain'
+                    ? 'Rain'
                     : 'Sunny'}
             </button>
             <button
               type="button"
               onClick={() => setTimeOfDay((t) => (t === 'dusk' ? 'day' : 'dusk'))}
               title="Toggle Cape Town Sunset Dusk / Daylight"
-              className="evo-glass-btn px-3 py-1.5 rounded-lg text-xs font-medium text-white flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              className="evo-glass-btn px-2 py-1 rounded-lg text-[11px] font-medium text-white flex items-center gap-1 whitespace-nowrap shrink-0"
             >
-              {timeOfDay === 'dusk' ? <Moon className="w-3.5 h-3.5 text-white" /> : <Sun className="w-3.5 h-3.5 text-white" />}
+              {timeOfDay === 'dusk' ? <Moon className="w-3 h-3 text-white" /> : <Sun className="w-3 h-3 text-white" />}
               {timeOfDay === 'dusk' ? 'Dusk' : 'Day'}
             </button>
             <button
               type="button"
               onClick={cycleGraphicsQuality}
               title="Cycle 3D Graphics Quality (Low preset recommended for Samsung A05s / budget phones)"
-              className="evo-glass-btn px-2.5 py-1.5 rounded-lg text-xs font-medium text-white flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              className="evo-glass-btn px-2 py-1 rounded-lg text-[11px] font-medium text-white flex items-center gap-1 whitespace-nowrap shrink-0"
             >
-              <SlidersHorizontal className="w-3.5 h-3.5 text-white" /> Gfx: {gfxBadgeText}
+              <SlidersHorizontal className="w-3 h-3 text-white" /> {gfxBadgeText}
             </button>
             <button
               type="button"
               onClick={() => (isInstallable ? void install() : setInstallOpen(true))}
-              className="evo-glass-btn px-3 py-1.5 rounded-lg text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              className="evo-glass-btn px-2 py-1 rounded-lg text-white text-[11px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0"
             >
-              <Download className="w-3.5 h-3.5" /> APK / PC
+              <Download className="w-3 h-3" /> APK
             </button>
           </div>
 
-          {/* Top-Right Minimap + Tachometer Gauge */}
-          <div className="flex flex-col items-end gap-2">
-            <div onClick={() => setFullscreenMapOpen(true)} className="cursor-pointer" title="Tap to open Full-Screen Cape Town Map">
+          {/* Top-Right Minimap + Tachometer Gauge (pinned shrink-0 so always visible) */}
+          <div className="flex flex-col items-end gap-2 shrink-0 z-20">
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => setFullscreenMapOpen(true)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setFullscreenMapOpen(true);
+                }
+              }}
+              className="cursor-pointer pointer-events-auto shrink-0"
+              title="Tap to open Full-Screen Cape Town Map"
+            >
               <Minimap
                 px={minimapData.px}
                 pz={minimapData.pz}
@@ -927,6 +960,16 @@ export default function App() {
                 className="min-h-[44px] px-2 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-300 font-bold flex items-center justify-center gap-1.5"
               >
                 <RotateCcw className="w-3.5 h-3.5 text-amber-400" /> Roles
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setFullscreenMapOpen(true);
+                }}
+                className="min-h-[44px] px-2 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-200 font-bold flex items-center justify-center gap-1.5"
+              >
+                <MapIcon className="w-3.5 h-3.5 text-amber-400" /> Full Map
               </button>
               <button
                 type="button"
@@ -2053,6 +2096,7 @@ export default function App() {
         <HomeMenu
           selectedRole={selectedRole}
           onSelectRole={setSelectedRole}
+          onOpenMap={() => setFullscreenMapOpen(true)}
           onStart={(role) => {
             audioEngine.init();
             setSelectedRole(role);
