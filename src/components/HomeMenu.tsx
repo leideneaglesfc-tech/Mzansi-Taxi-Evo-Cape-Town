@@ -93,16 +93,23 @@ export const HomeMenu: React.FC<HomeMenuProps> = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/76 p-4 sm:p-6 overflow-y-auto">
       <div className="w-full max-w-4xl bg-slate-950/92 border border-white/15 rounded-2xl p-5 sm:p-8 shadow-2xl">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-5 border-b border-white/10">
-          <div>
-            <p className="text-xs font-medium text-amber-400 tracking-wide">
-              Cape Town · Open-World Roleplay
-            </p>
-            <h1 className="text-xl sm:text-3xl font-display font-bold text-white tracking-tight mt-1">
-              Mzansi Law and Taxi Simulator: Cape Town
-            </h1>
-            <p className="text-sm text-slate-300 mt-1 max-w-xl">
-              Choose your shift across Cape Town roads, shops, fuel stations, and emergency dispatch scenes.
-            </p>
+          <div className="flex items-start sm:items-center gap-3.5 sm:gap-4 min-w-0">
+            <img
+              src="/assets/aistudio/WhatsApp_Image_2026-12-22_at_05.37.54_021057e0.jpeg"
+              alt="Mzansi Law and Taxi Simulator"
+              className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl border border-amber-400/40 shadow-lg shrink-0 object-cover bg-black"
+            />
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-amber-400 tracking-wide">
+                Cape Town · Open-World Roleplay
+              </p>
+              <h1 className="text-xl sm:text-3xl font-display font-bold text-white tracking-tight mt-0.5 leading-tight">
+                Mzansi Law and Taxi Simulator: Cape Town
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-xl">
+                Choose your shift across Cape Town roads, shops, fuel stations, and emergency dispatch scenes.
+              </p>
+            </div>
           </div>
           <div className="text-xs text-slate-400 font-mono-tabular shrink-0 flex items-center gap-2.5">
             {onOpenMap && (
