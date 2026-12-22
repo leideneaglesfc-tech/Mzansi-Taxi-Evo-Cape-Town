@@ -35,8 +35,12 @@ export interface TaxiRig {
   doorwayStepwell?: THREE.Mesh;
   doorTargetLocal: THREE.Vector3;
   gaardjieGroup?: THREE.Group;
+  gaardjieTorso?: THREE.Group;
+  gaardjieHead?: THREE.Group;
   gaardjieArm?: THREE.Group;
   gaardjieElbow?: THREE.Group;
+  gaardjieLeftArm?: THREE.Group;
+  gaardjieLeftElbow?: THREE.Group;
   steeringWheel: THREE.Group;
   speedNeedle: THREE.Mesh;
   rpmNeedle: THREE.Mesh;
@@ -2583,7 +2587,15 @@ function attachSharedRigInternals(
   };
 }
 
-function createGaardjieOperator(): { group: THREE.Group; arm: THREE.Group; elbow: THREE.Group } {
+function createGaardjieOperator(): {
+  group: THREE.Group;
+  torso: THREE.Group;
+  head: THREE.Group;
+  arm: THREE.Group;
+  elbow: THREE.Group;
+  leftArm: THREE.Group;
+  leftElbow: THREE.Group;
+} {
   const g = new THREE.Group();
   const geos = getSharedHumanGeometries();
   const skinMat = getCachedHumanMat(0x7c4a2d, 0.72);
@@ -2671,7 +2683,15 @@ function createGaardjieOperator(): { group: THREE.Group; arm: THREE.Group; elbow
   torso.add(rightShoulder);
 
   g.add(torso);
-  return { group: g, arm: rightShoulder, elbow: rightElbow };
+  return {
+    group: g,
+    torso,
+    head,
+    arm: rightShoulder,
+    elbow: rightElbow,
+    leftArm: leftShoulder,
+    leftElbow,
+  };
 }
 
 function attachGlbModelIntoRoot(
@@ -3032,30 +3052,73 @@ function createQuantumCabinInterior(stripeColorHex = '#f59e0b'): {
   tintBandL.rotation.y = Math.PI / 2;
   g.add(rightHeader, leftHeader, rearHeader, frontHeader, tintBandR, tintBandL);
 
-  // 4. Sliding Door Interior Panel (slides back smoothly on -X when open, with open window cutout)
+  // 4. Sliding Door Interior Panel (rides flush against steel guide rails via 3 roller brackets)
   const cabinSlidingDoor = new THREE.Group();
-  cabinSlidingDoor.position.set(-0.89, 0.44, 0.165);
-  const doorLower = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.60, 0.89), trimSlateMat);
+  cabinSlidingDoor.position.set(-0.905, 0.44, 0.165);
+  const doorLower = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.60, 0.89), trimSlateMat);
   doorLower.position.set(0, 0.30, 0);
-  const doorArmrest = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.56), trimDarkMat);
-  doorArmrest.position.set(0.04, 0.48, 0);
-  const doorFrameF = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.92, 0.07), pillarMat);
+  const doorArmrest = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.055, 0.56), trimDarkMat);
+  doorArmrest.position.set(0.038, 0.48, 0);
+  const doorFrameF = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.92, 0.07), pillarMat);
   doorFrameF.position.set(0, 1.06, 0.41);
-  const doorFrameB = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.92, 0.07), pillarMat);
+  const doorFrameB = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.92, 0.07), pillarMat);
   doorFrameB.position.set(0, 1.06, -0.41);
-  const doorTopBar = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.08, 0.89), pillarMat);
+  const doorTopBar = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.08, 0.89), pillarMat);
   doorTopBar.position.set(0, 1.48, 0);
   const doorHandle = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.045, 0.16), steelRailMat);
-  doorHandle.position.set(0.045, 0.62, 0.28);
-  cabinSlidingDoor.add(doorLower, doorArmrest, doorFrameF, doorFrameB, doorTopBar, doorHandle);
+  doorHandle.position.set(0.044, 0.62, 0.28);
+
+  // Roller carriage brackets linking door cleanly to upper, mid, and lower rails
+  const rollerGeo = new THREE.CylinderGeometry(0.018, 0.018, 0.022, 8);
+  const upperRollerArm = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.026, 0.08), trimDarkMat);
+  upperRollerArm.position.set(-0.02, 1.49, 0.31);
+  const upperRollerWheel = new THREE.Mesh(rollerGeo, steelRailMat);
+  upperRollerWheel.rotation.z = Math.PI / 2;
+  upperRollerWheel.position.set(-0.035, 1.49, 0.31);
+  const lowerRollerArm = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.024, 0.08), trimDarkMat);
+  lowerRollerArm.position.set(-0.02, 0.025, 0.31);
+  const lowerRollerWheel = new THREE.Mesh(rollerGeo, steelRailMat);
+  lowerRollerWheel.rotation.z = Math.PI / 2;
+  lowerRollerWheel.position.set(-0.035, 0.025, 0.31);
+  const midRollerArm = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.028, 0.09), trimDarkMat);
+  midRollerArm.position.set(-0.028, 0.60, -0.39);
+  const midRollerWheel = new THREE.Mesh(rollerGeo, steelRailMat);
+  midRollerWheel.rotation.z = Math.PI / 2;
+  midRollerWheel.position.set(-0.05, 0.60, -0.39);
+  cabinSlidingDoor.add(
+    doorLower,
+    doorArmrest,
+    doorFrameF,
+    doorFrameB,
+    doorTopBar,
+    doorHandle,
+    upperRollerArm,
+    upperRollerWheel,
+    lowerRollerArm,
+    lowerRollerWheel,
+    midRollerArm,
+    midRollerWheel
+  );
   g.add(cabinSlidingDoor);
 
-  // Upper & lower interior sliding door guide tracks along the left doorway
-  const upperRail = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.035, 2.05), steelRailMat);
-  upperRail.position.set(-0.92, 1.94, -0.34);
-  const lowerRail = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.028, 2.05), steelRailMat);
-  lowerRail.position.set(-0.92, 0.45, -0.34);
-  g.add(upperRail, lowerRail);
+  // Upper, lower, and center-waist steel sliding door guide tracks along the left doorway
+  const upperRail = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.036, 2.22), steelRailMat);
+  upperRail.position.set(-0.94, 1.93, -0.44);
+  const lowerRail = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.03, 2.22), steelRailMat);
+  lowerRail.position.set(-0.94, 0.455, -0.44);
+  const midRail = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.032, 1.88), steelRailMat);
+  midRail.position.set(-0.975, 1.04, -0.58);
+  const railStopRear = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.048, 0.05), trimDarkMat);
+  railStopRear.position.set(-0.94, 1.93, -1.54);
+  const railStopMidRear = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.046, 0.05), trimDarkMat);
+  railStopMidRear.position.set(-0.975, 1.04, -1.51);
+  // Subtle illuminated doorway grab rail on the front B-pillar so commuters & Gaardjie stand out clearly
+  const entryGrabHandle = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.015, 0.015, 0.56, 8),
+    steelRailMat
+  );
+  entryGrabHandle.position.set(-0.84, 1.24, 0.60);
+  g.add(upperRail, lowerRail, midRail, railStopRear, railStopMidRear, entryGrabHandle);
 
   // 5. High-Roof L2H3 Ceiling Liner, AC Console, Dome Lights & Overhead Grab Rails
   const roof = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.07, 4.18), headlinerMat);
@@ -3286,8 +3349,12 @@ export function createSesfikileTaxi(
     slidingDoor: shared.slidingDoor,
     doorTargetLocal: new THREE.Vector3(-1.16, 0, 0.08),
     gaardjieGroup: gaardjie.group,
+    gaardjieTorso: gaardjie.torso,
+    gaardjieHead: gaardjie.head,
     gaardjieArm: gaardjie.arm,
     gaardjieElbow: gaardjie.elbow,
+    gaardjieLeftArm: gaardjie.leftArm,
+    gaardjieLeftElbow: gaardjie.leftElbow,
     steeringWheel: shared.steeringWheel,
     speedNeedle: shared.speedNeedle,
     rpmNeedle: shared.rpmNeedle,

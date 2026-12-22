@@ -3572,9 +3572,9 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           playerRig.cabinDriverRig.group.visible = camMode === 'cabin';
         }
 
-        // 2-stage silky mechanical minibus sliding door animation:
-        // Stage 1 (0.00 -> 0.24): unlatch & kick outward onto exterior rail with subtle yaw lead
-        // Stage 2 (0.24 -> 1.00): smooth cubic ease-in-out glide backward along the side rail
+        // 2-stage mechanical minibus sliding door animation:
+        // Stage 1 (0.00 -> 0.16): clean unlatch straight out onto the steel guide rails
+        // Stage 2 (0.14 -> 1.00): dead-straight smooth glide backward flush against the rails
         if (phys.doorTimer > 0) {
           phys.doorTimer -= dt;
           if (phys.doorTimer <= 0 && phys.doorOpen) {
@@ -3583,33 +3583,34 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           }
         }
         const doorTarget = phys.doorOpen ? 1 : 0;
-        const doorSpeed = phys.doorOpen ? 1.55 : 1.28; // ~0.65s open, ~0.78s soft close
+        const doorSpeed = phys.doorOpen ? 1.65 : 1.32; // crisp ~0.60s open, ~0.76s soft close
         if (phys.doorProgress < doorTarget) {
           phys.doorProgress = Math.min(doorTarget, phys.doorProgress + doorSpeed * dt);
         } else if (phys.doorProgress > doorTarget) {
           phys.doorProgress = Math.max(doorTarget, phys.doorProgress - doorSpeed * dt);
         }
         const smooth01 = (v: number) => v * v * (3 - 2 * v);
-        const kickT = smooth01(THREE.MathUtils.clamp(phys.doorProgress / 0.24, 0, 1));
-        const slideT = smooth01(THREE.MathUtils.clamp((phys.doorProgress - 0.22) / 0.78, 0, 1));
-        const settleDrop = (1 - kickT) * -0.006;
-        // Subtle rear-edge yaw lead while unlatching out onto the track
-        const trackYaw = Math.sin(kickT * Math.PI) * -0.022 * (1 - slideT * 0.65);
+        const kickT = smooth01(THREE.MathUtils.clamp(phys.doorProgress / 0.16, 0, 1));
+        const slideT = smooth01(THREE.MathUtils.clamp((phys.doorProgress - 0.14) / 0.86, 0, 1));
+        const latchLift = (1 - kickT) * -0.003;
+        // Tiny latch release tick during Stage 1 only — strictly parallel (0 rad) while riding the rails
+        const trackYaw = Math.sin(kickT * Math.PI) * -0.006 * (1 - slideT);
 
         const closedDoorX = -0.964;
         const closedDoorZ = 0.08;
         playerRig.slidingDoor.position.set(
-          closedDoorX - kickT * 0.115,
-          1.04 + settleDrop,
-          closedDoorZ - slideT * 1.14
+          closedDoorX - kickT * 0.022,
+          1.04 + latchLift,
+          closedDoorZ - slideT * 1.12
         );
         playerRig.slidingDoor.rotation.y = trackYaw;
 
         if (playerRig.cabinSlidingDoor) {
+          // Seats door roller wheels dead-center onto upper/mid/lower rails at x = -0.922
           playerRig.cabinSlidingDoor.position.set(
-            -0.89 - kickT * 0.085,
-            0.44 + settleDrop,
-            0.165 - slideT * 0.985
+            -0.905 - kickT * 0.017,
+            0.44 + latchLift,
+            0.165 - slideT * 1.105
           );
           playerRig.cabinSlidingDoor.rotation.y = trackYaw;
         }
@@ -3641,28 +3642,124 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
 
         if (playerRig.gaardjieGroup && playerRig.gaardjieArm) {
           playerRig.gaardjieGroup.visible = camMode !== 'cockpit' && phys.vehicleKind === 'taxi';
-          const gaardjieWaving = phys.doorOpen || phys.nearWaving;
-          const targetGX = -0.78 - slideT * 0.08;
-          const targetGY = -Math.PI / 4 + slideT * (-Math.PI / 2.3 + Math.PI / 4);
+          let boardingNow = false;
+          if (phys.doorOpen) {
+            for (let i = 0; i < peds.length; i++) {
+              if (peds[i].state !== 'idle') {
+                boardingNow = true;
+                break;
+              }
+            }
+          }
+          // Step cleanly onto the curb beside the front edge of the open doorway (z = 0.58)
+          // so passengers walk straight past his beckoning arm into the cabin at z = 0.08
+          const stepOutT = smooth01(THREE.MathUtils.clamp((phys.doorProgress - 0.18) / 0.82, 0, 1));
+          const targetGX = THREE.MathUtils.lerp(-0.76, -1.18, stepOutT);
+          const targetGYPos = THREE.MathUtils.lerp(0.42, 0.02, stepOutT);
+          const targetGZ = THREE.MathUtils.lerp(0.40, 0.58, stepOutT);
+          const targetYaw = boardingNow
+            ? -Math.PI * 0.78 // turn warmly toward approaching commuters
+            : THREE.MathUtils.lerp(-Math.PI / 5, -Math.PI * 0.62, stepOutT);
+
           playerRig.gaardjieGroup.position.x = THREE.MathUtils.damp(playerRig.gaardjieGroup.position.x, targetGX, 7, dt);
+          playerRig.gaardjieGroup.position.y = THREE.MathUtils.damp(playerRig.gaardjieGroup.position.y, targetGYPos, 7, dt);
+          playerRig.gaardjieGroup.position.z = THREE.MathUtils.damp(playerRig.gaardjieGroup.position.z, targetGZ, 7, dt);
           playerRig.gaardjieGroup.rotation.y = THREE.MathUtils.damp(
             playerRig.gaardjieGroup.rotation.y,
-            targetGY,
-            6,
+            targetYaw,
+            6.5,
             dt
           );
-          if (gaardjieWaving) {
-            const w = Math.sin(elapsed * 8.5);
-            playerRig.gaardjieArm.rotation.z = -1.95 + w * 0.35;
-            playerRig.gaardjieArm.rotation.x = phys.doorOpen ? -0.35 : -0.15;
+
+          const gaardjieGuiding = phys.doorOpen || stepOutT > 0.15;
+          const gaardjieCalling = phys.nearWaving;
+
+          if (gaardjieGuiding) {
+            // Sweeping two-arm "step inside!" guiding gesture
+            const sweep = Math.sin(elapsed * (boardingNow ? 6.2 : 5.0));
+            const beckon = Math.sin(elapsed * (boardingNow ? 7.6 : 5.8));
+            // Right arm sweeps smoothly from the curb inward toward the open sliding doorway
+            playerRig.gaardjieArm.rotation.z = THREE.MathUtils.damp(
+              playerRig.gaardjieArm.rotation.z,
+              boardingNow ? -0.95 - sweep * 0.36 : -1.55 + sweep * 0.32,
+              9,
+              dt
+            );
+            playerRig.gaardjieArm.rotation.x = THREE.MathUtils.damp(
+              playerRig.gaardjieArm.rotation.x,
+              boardingNow ? -0.92 + beckon * 0.22 : -0.42 + beckon * 0.14,
+              9,
+              dt
+            );
             if (playerRig.gaardjieElbow) {
-              playerRig.gaardjieElbow.rotation.x = -0.55 - w * 0.38;
+              playerRig.gaardjieElbow.rotation.x = THREE.MathUtils.damp(
+                playerRig.gaardjieElbow.rotation.x,
+                boardingNow ? -0.95 - Math.max(0, beckon) * 0.48 : -0.68 - sweep * 0.32,
+                10,
+                dt
+              );
+            }
+            // Left arm reaches slightly back toward the doorway grab rail guiding passengers up the stepwell
+            if (playerRig.gaardjieLeftArm) {
+              playerRig.gaardjieLeftArm.rotation.z = THREE.MathUtils.damp(
+                playerRig.gaardjieLeftArm.rotation.z,
+                0.55 + sweep * 0.10,
+                8,
+                dt
+              );
+              playerRig.gaardjieLeftArm.rotation.x = THREE.MathUtils.damp(
+                playerRig.gaardjieLeftArm.rotation.x,
+                boardingNow ? -0.62 : -0.45,
+                8,
+                dt
+              );
+            }
+            if (playerRig.gaardjieLeftElbow) {
+              playerRig.gaardjieLeftElbow.rotation.x = THREE.MathUtils.damp(
+                playerRig.gaardjieLeftElbow.rotation.x,
+                -0.82,
+                8,
+                dt
+              );
+            }
+            if (playerRig.gaardjieTorso) {
+              playerRig.gaardjieTorso.rotation.x = THREE.MathUtils.damp(
+                playerRig.gaardjieTorso.rotation.x,
+                boardingNow ? 0.14 : 0.06,
+                7,
+                dt
+              );
+            }
+            if (playerRig.gaardjieHead) {
+              playerRig.gaardjieHead.rotation.x = boardingNow ? 0.12 + Math.sin(elapsed * 5.2) * 0.08 : 0.04;
+              playerRig.gaardjieHead.rotation.y = Math.sin(elapsed * 2.4) * (boardingNow ? 0.22 : 0.30);
+            }
+          } else if (gaardjieCalling) {
+            const w = Math.sin(elapsed * 8.0);
+            playerRig.gaardjieArm.rotation.z = -1.9 + w * 0.32;
+            playerRig.gaardjieArm.rotation.x = -0.18;
+            if (playerRig.gaardjieElbow) {
+              playerRig.gaardjieElbow.rotation.x = -0.52 - w * 0.34;
             }
           } else {
             playerRig.gaardjieArm.rotation.z = THREE.MathUtils.damp(playerRig.gaardjieArm.rotation.z, -0.18, 8, dt);
             playerRig.gaardjieArm.rotation.x = THREE.MathUtils.damp(playerRig.gaardjieArm.rotation.x, 0, 8, dt);
             if (playerRig.gaardjieElbow) {
               playerRig.gaardjieElbow.rotation.x = THREE.MathUtils.damp(playerRig.gaardjieElbow.rotation.x, -0.15, 8, dt);
+            }
+            if (playerRig.gaardjieLeftArm) {
+              playerRig.gaardjieLeftArm.rotation.z = THREE.MathUtils.damp(playerRig.gaardjieLeftArm.rotation.z, 0.12, 8, dt);
+              playerRig.gaardjieLeftArm.rotation.x = THREE.MathUtils.damp(playerRig.gaardjieLeftArm.rotation.x, -0.35, 8, dt);
+            }
+            if (playerRig.gaardjieLeftElbow) {
+              playerRig.gaardjieLeftElbow.rotation.x = THREE.MathUtils.damp(playerRig.gaardjieLeftElbow.rotation.x, -0.45, 8, dt);
+            }
+            if (playerRig.gaardjieTorso) {
+              playerRig.gaardjieTorso.rotation.x = THREE.MathUtils.damp(playerRig.gaardjieTorso.rotation.x, 0, 8, dt);
+            }
+            if (playerRig.gaardjieHead) {
+              playerRig.gaardjieHead.rotation.x = THREE.MathUtils.damp(playerRig.gaardjieHead.rotation.x, 0, 8, dt);
+              playerRig.gaardjieHead.rotation.y = THREE.MathUtils.damp(playerRig.gaardjieHead.rotation.y, 0, 8, dt);
             }
           }
         }
@@ -4154,7 +4251,9 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
             if (distDoor < 0.55) {
               ped.state = 'climbing_in';
               ped.stateTimer = 0;
-              audioEngine.playDoorSlide();
+              if (phys.vehicleKind === 'taxi' && !phys.doorOpen) {
+                audioEngine.playDoorSlide(true);
+              }
             } else {
               const stepDist = Math.min(distDoor, 3.5 * dt);
               ped.x += (dxDoor / distDoor) * stepDist;
@@ -4240,7 +4339,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
             ped.rig.group.visible = false;
             activeBoarders = Math.max(0, activeBoarders - 1);
             if (activeBoarders === 0) {
-              phys.doorTimer = Math.min(phys.doorTimer, 0.9);
+              phys.doorTimer = Math.max(phys.doorTimer, 1.1);
             }
           }
           continue;
