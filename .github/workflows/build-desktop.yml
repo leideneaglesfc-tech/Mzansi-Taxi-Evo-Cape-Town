@@ -1,0 +1,31 @@
+name: Build Desktop Game (Windows EXE)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Build web assets for Desktop
+        env:
+          VITE_BASE_PATH: ./
+        run: npm run build
+
+      - name: Package Windows EXE
+        run: npx electron-builder --win
+
+      - name: Upload Windows EXE artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mzansi-Taxi-Evo-Windows
+          path: release/*.exe
