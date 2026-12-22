@@ -1,5 +1,8 @@
 import { RadioStationId } from '../types/game';
 
+export type HornProfile = 'minibus' | 'gti' | 'standard';
+export type SirenStyle = 'saps' | 'ambulance' | 'security';
+
 class TaxiAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -12,6 +15,8 @@ class TaxiAudioEngine {
   private engineSubOsc: OscillatorNode | null = null;
   private engineGain: GainNode | null = null;
   private sirenOsc: OscillatorNode | null = null;
+  private sirenSubOsc: OscillatorNode | null = null;
+  private sirenAirFilter: BiquadFilterNode | null = null;
   private sirenGain: GainNode | null = null;
   private radioGain: GainNode | null = null;
   private voiceGain: GainNode | null = null;
@@ -33,6 +38,7 @@ class TaxiAudioEngine {
   private voiceErrorHandler: ((message: string) => void) | null = null;
   private reportedVoiceError = false;
   private ttsCooldownUntil = 0;
+  private activeHornStop: (() => void) | null = null;
 
   // Real music track cache & player (populated by /api/radio-track when available)
   private realTracksEnabled = true;
@@ -130,19 +136,70 @@ class TaxiAudioEngine {
     this.engineOsc.start();
     this.engineSubOsc.start();
 
-    // Siren oscillator (modulated by proximity)
+    // Authentic South African 100W Emergency Compression-Driver Horn Siren bus
     this.sirenGain = this.ctx.createGain();
     this.sirenGain.gain.value = 0;
+
+    // Warm fundamental + compression-driver sawtooth edge (avoids harsh 8-bit square buzz)
     this.sirenOsc = this.ctx.createOscillator();
-    this.sirenOsc.type = 'square';
-    this.sirenOsc.frequency.value = 680;
-    const sirenFilter = this.ctx.createBiquadFilter();
-    sirenFilter.type = 'bandpass';
-    sirenFilter.frequency.value = 900;
-    this.sirenOsc.connect(sirenFilter);
-    sirenFilter.connect(this.sirenGain);
+    this.sirenOsc.type = 'sawtooth';
+    this.sirenOsc.frequency.value = 620;
+
+    this.sirenSubOsc = this.ctx.createOscillator();
+    this.sirenSubOsc.type = 'triangle';
+    this.sirenSubOsc.frequency.value = 620;
+
+    const sirenMixMain = this.ctx.createGain();
+    sirenMixMain.gain.value = 0.44;
+    const sirenMixSub = this.ctx.createGain();
+    sirenMixSub.gain.value = 0.62;
+
+    const sirenHp = this.ctx.createBiquadFilter();
+    sirenHp.type = 'highpass';
+    sirenHp.frequency.value = 410;
+
+    const sirenHornBell = this.ctx.createBiquadFilter();
+    sirenHornBell.type = 'peaking';
+    sirenHornBell.frequency.value = 1120;
+    sirenHornBell.Q.value = 1.8;
+    sirenHornBell.gain.value = 6.5;
+
+    const sirenHornCut = this.ctx.createBiquadFilter();
+    sirenHornCut.type = 'peaking';
+    sirenHornCut.frequency.value = 2050;
+    sirenHornCut.Q.value = 1.6;
+    sirenHornCut.gain.value = 3.5;
+
+    // Proximity-modulated air absorption lowpass (distant sirens sound genuinely muted & warm)
+    this.sirenAirFilter = this.ctx.createBiquadFilter();
+    this.sirenAirFilter.type = 'lowpass';
+    this.sirenAirFilter.frequency.value = 2400;
+    this.sirenAirFilter.Q.value = 0.78;
+
+    const sirenShaper = this.ctx.createWaveShaper();
+    sirenShaper.curve = this.createSoftClipperCurve(12);
+    sirenShaper.oversample = '2x';
+
+    this.sirenOsc.connect(sirenMixMain);
+    this.sirenSubOsc.connect(sirenMixSub);
+    sirenMixMain.connect(sirenHp);
+    sirenMixSub.connect(sirenHp);
+    sirenHp.connect(sirenHornBell);
+    sirenHornBell.connect(sirenHornCut);
+    sirenHornCut.connect(this.sirenAirFilter);
+    this.sirenAirFilter.connect(sirenShaper);
+    sirenShaper.connect(this.sirenGain);
     this.sirenGain.connect(this.masterGain);
+
+    if (this.reverbNode) {
+      const sirenWet = this.ctx.createGain();
+      sirenWet.gain.value = 0.28;
+      this.sirenGain.connect(sirenWet);
+      sirenWet.connect(this.reverbNode);
+    }
+
     this.sirenOsc.start();
+    this.sirenSubOsc.start();
 
     // Radio bus
     this.radioGain = this.ctx.createGain();
@@ -254,41 +311,270 @@ class TaxiAudioEngine {
     this.screechGain.gain.setTargetAtTime(this.muted ? 0 : clamped * 0.14, this.ctx.currentTime, 0.05);
   }
 
-  public updateSiren(proximity01: number, elapsedSec: number) {
+  public updateSiren(
+    proximity01: number,
+    elapsedSec: number,
+    style: SirenStyle = 'saps',
+    dopplerFactor = 1.0
+  ) {
     if (!this.ctx || !this.sirenOsc || !this.sirenGain) return;
     const now = this.ctx.currentTime;
-    const clamped = Math.max(0, Math.min(1, proximity01));
-    this.sirenGain.gain.setTargetAtTime(clamped * 0.075, now, 0.08);
-    // Authentic South African two-tone / wail siren
-    const tone = Math.sin(elapsedSec * 7.5) > 0 ? 840 : 620;
-    this.sirenOsc.frequency.setTargetAtTime(tone, now, 0.03);
+    const clamped = this.muted ? 0 : Math.max(0, Math.min(1, proximity01));
+    const maxGain = style === 'saps' ? 0.125 : style === 'ambulance' ? 0.105 : 0.095;
+    this.sirenGain.gain.setTargetAtTime(clamped * maxGain, now, 0.065);
+
+    if (this.sirenAirFilter) {
+      // Distant sirens roll off high frequencies through Cape Town air & concrete
+      const airCutoff = 1050 + clamped * 1650;
+      this.sirenAirFilter.frequency.setTargetAtTime(airCutoff, now, 0.08);
+    }
+
+    if (clamped <= 0.002) return;
+
+    const doppler = Math.max(0.88, Math.min(1.12, dopplerFactor));
+    let targetHz = 640;
+    let glideSec = 0.022;
+
+    if (style === 'ambulance') {
+      // Western Cape EMS 10177: alternating classic Hi-Lo & medical wail
+      const phase = elapsedSec % 8.4;
+      if (phase < 4.4) {
+        const hi = Math.floor(phase / 0.44) % 2 === 0;
+        targetHz = hi ? 775 : 565;
+        glideSec = 0.028;
+      } else {
+        const sweep = (Math.sin((phase - 4.4) * Math.PI * 0.72) + 1) * 0.5;
+        targetHz = 530 + Math.pow(sweep, 0.88) * 720;
+        glideSec = 0.016;
+      }
+    } else if (style === 'security') {
+      // Armed Response rapid phaser / intersection yelp
+      const sweep = (Math.sin(elapsedSec * Math.PI * 6.4) + 1) * 0.5;
+      targetHz = 690 + sweep * 640;
+      glideSec = 0.012;
+    } else {
+      // Authentic South African Police (SAPS / Cape Town Metro):
+      // Smooth weighty Wail -> Urgent Intersection Yelp -> Crisp SAPS Hi-Lo ("Nee-Naw")
+      const cycle = elapsedSec % 10.8;
+      if (cycle < 4.0) {
+        // 1) Classic SAPS Wail: realistic asymmetric rise & fall (530 Hz <-> 1290 Hz)
+        const w = (cycle % 2.0) / 2.0;
+        const shaped = w < 0.42 ? Math.pow(w / 0.42, 0.85) : Math.pow(1 - (w - 0.42) / 0.58, 1.2);
+        targetHz = 530 + shaped * 760;
+        glideSec = 0.016;
+      } else if (cycle < 7.2) {
+        // 2) SAPS Pursuit Yelp: fast urgent 620 Hz <-> 1340 Hz sweep
+        const t = cycle - 4.0;
+        const yelp = (Math.sin(t * Math.PI * 5.8) + 1) * 0.5;
+        targetHz = 620 + Math.pow(yelp, 0.9) * 720;
+        glideSec = 0.011;
+      } else {
+        // 3) Iconic SA Metro / SAPS Hi-Lo Two-Tone (618 Hz <-> 825 Hz with realistic diaphragm glide)
+        const t = cycle - 7.2;
+        const hi = Math.floor(t / 0.42) % 2 === 0;
+        targetHz = hi ? 825 : 618;
+        glideSec = 0.026;
+      }
+    }
+
+    const shiftedHz = targetHz * doppler;
+    this.sirenOsc.frequency.setTargetAtTime(shiftedHz, now, glideSec);
+    if (this.sirenSubOsc) {
+      // Subtle dual-driver phase thickness
+      this.sirenSubOsc.frequency.setTargetAtTime(shiftedHz * 1.0025, now, glideSec);
+    }
   }
 
-  public playHorn() {
+  public playHorn(profile: HornProfile = 'minibus') {
     this.init();
     if (!this.ctx || !this.masterGain || this.muted) return;
-    const now = this.ctx.currentTime;
-    // Double-tap Ses'fikile taxi hooter
-    [0, 0.14].forEach((offset) => {
-      if (!this.ctx || !this.masterGain) return;
-      const osc1 = this.ctx.createOscillator();
-      const osc2 = this.ctx.createOscillator();
-      const g = this.ctx.createGain();
-      osc1.type = 'sawtooth';
-      osc2.type = 'sawtooth';
-      osc1.frequency.value = 349.23; // F4
-      osc2.frequency.value = 440.0; // A4
-      g.gain.setValueAtTime(0.001, now + offset);
-      g.gain.exponentialRampToValueAtTime(0.18, now + offset + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.11);
-      osc1.connect(g);
-      osc2.connect(g);
-      g.connect(this.masterGain);
-      osc1.start(now + offset);
-      osc2.start(now + offset);
-      osc1.stop(now + offset + 0.12);
-      osc2.stop(now + offset + 0.12);
-    });
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+
+    // If tapped again quickly while a previous blast is ending, clamp the old blast cleanly
+    // so rapid double-taps produce two distinct, tight hoots ("honk! honk!").
+    let startAt = now;
+    if (this.activeHornStop) {
+      this.activeHornStop();
+      this.activeHornStop = null;
+      startAt = now + 0.012;
+    }
+
+    const duration = profile === 'gti' ? 0.165 : profile === 'minibus' ? 0.15 : 0.155;
+    const stopAt = startAt + duration + 0.045;
+
+    // Vehicle-specific dual-tone horn acoustics
+    const cfg =
+      profile === 'gti'
+        ? {
+            // VW Golf GTI Mk7 OEM Bosch/Fiamm windtone fanfare (405 Hz + 506 Hz)
+            f1: 405,
+            f2: 506,
+            harmonicMix: 0.24,
+            formantHz: 1680,
+            formantQ: 2.1,
+            biteHz: 2650,
+            biteDb: 3.5,
+            lpHz: 3500,
+            gain: 0.21,
+          }
+        : profile === 'minibus'
+          ? {
+              // Toyota Quantum / Hiace Ses'fikile dual-disc taxi hooter (344 Hz + 434 Hz)
+              f1: 344,
+              f2: 434,
+              harmonicMix: 0.3,
+              formantHz: 1380,
+              formantQ: 2.7,
+              biteHz: 2420,
+              biteDb: 4.5,
+              lpHz: 3150,
+              gain: 0.22,
+            }
+          : {
+              // Standard commuter sedan / bakkie dual-tone horn
+              f1: 372,
+              f2: 468,
+              harmonicMix: 0.22,
+              formantHz: 1500,
+              formantQ: 2.2,
+              biteHz: 2300,
+              biteDb: 3.0,
+              lpHz: 2950,
+              gain: 0.19,
+            };
+
+    // Subtle analog detune shimmer per real horn pair
+    const jitter = 0.996 + Math.random() * 0.008;
+
+    const osc1 = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const oscSubHarm = ctx.createOscillator();
+    const osc2Square = ctx.createOscillator();
+
+    osc1.type = 'sawtooth';
+    osc2.type = 'sawtooth';
+    oscSubHarm.type = 'triangle';
+    osc2Square.type = 'square';
+
+    osc1.frequency.setValueAtTime(cfg.f1 * jitter, startAt);
+    osc2.frequency.setValueAtTime(cfg.f2 * jitter, startAt);
+    oscSubHarm.frequency.setValueAtTime(cfg.f1 * 2 * jitter, startAt);
+    osc2Square.frequency.setValueAtTime(cfg.f2 * jitter, startAt);
+
+    // Slight voltage-dip frequency droop on initial electromagnetic strike (realistic diaphragm load)
+    osc1.frequency.setValueAtTime(cfg.f1 * jitter * 0.982, startAt);
+    osc1.frequency.linearRampToValueAtTime(cfg.f1 * jitter, startAt + 0.018);
+    osc2.frequency.setValueAtTime(cfg.f2 * jitter * 0.985, startAt);
+    osc2.frequency.linearRampToValueAtTime(cfg.f2 * jitter, startAt + 0.018);
+
+    const mix1 = ctx.createGain();
+    const mix2 = ctx.createGain();
+    const mixHarm = ctx.createGain();
+    const mixReed = ctx.createGain();
+    mix1.gain.value = 0.55;
+    mix2.gain.value = 0.55;
+    mixHarm.gain.value = cfg.harmonicMix;
+    mixReed.gain.value = profile === 'minibus' ? 0.22 : 0.15;
+
+    // Horn bell formant filter + acoustic warmth lowpass
+    const formant = ctx.createBiquadFilter();
+    formant.type = 'peaking';
+    formant.frequency.setValueAtTime(cfg.formantHz, startAt);
+    formant.Q.setValueAtTime(cfg.formantQ, startAt);
+    formant.gain.setValueAtTime(7.5, startAt);
+
+    const bite = ctx.createBiquadFilter();
+    bite.type = 'peaking';
+    bite.frequency.setValueAtTime(cfg.biteHz, startAt);
+    bite.Q.setValueAtTime(1.9, startAt);
+    bite.gain.setValueAtTime(cfg.biteDb, startAt);
+
+    const lowpass = ctx.createBiquadFilter();
+    lowpass.type = 'lowpass';
+    lowpass.frequency.setValueAtTime(cfg.lpHz, startAt);
+    lowpass.Q.setValueAtTime(0.95, startAt);
+
+    const shaper = ctx.createWaveShaper();
+    shaper.curve = this.clipperCurve ?? this.createSoftClipperCurve(24);
+    shaper.oversample = '2x';
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, startAt);
+    env.gain.linearRampToValueAtTime(cfg.gain * 1.12, startAt + 0.007);
+    env.gain.linearRampToValueAtTime(cfg.gain, startAt + 0.025);
+    env.gain.setValueAtTime(cfg.gain * 0.96, startAt + duration - 0.022);
+    env.gain.exponentialRampToValueAtTime(0.0005, startAt + duration + 0.022);
+
+    osc1.connect(mix1);
+    osc2.connect(mix2);
+    oscSubHarm.connect(mixHarm);
+    osc2Square.connect(mixReed);
+
+    mix1.connect(formant);
+    mix2.connect(formant);
+    mixHarm.connect(formant);
+    mixReed.connect(formant);
+
+    formant.connect(bite);
+    bite.connect(lowpass);
+    lowpass.connect(shaper);
+    shaper.connect(env);
+    env.connect(this.masterGain);
+
+    if (this.reverbNode) {
+      const wet = ctx.createGain();
+      wet.gain.setValueAtTime(0.11, startAt);
+      env.connect(wet);
+      wet.connect(this.reverbNode);
+    }
+
+    // Crisp electromagnetic horn relay/diaphragm onset click
+    const clickOsc = ctx.createOscillator();
+    const clickGain = ctx.createGain();
+    clickOsc.type = 'triangle';
+    clickOsc.frequency.setValueAtTime(profile === 'minibus' ? 1650 : 1380, startAt);
+    clickOsc.frequency.exponentialRampToValueAtTime(480, startAt + 0.012);
+    clickGain.gain.setValueAtTime(0.065, startAt);
+    clickGain.gain.exponentialRampToValueAtTime(0.0008, startAt + 0.014);
+    clickOsc.connect(clickGain);
+    clickGain.connect(this.masterGain);
+    clickOsc.start(startAt);
+    clickOsc.stop(startAt + 0.016);
+
+    osc1.start(startAt);
+    osc2.start(startAt);
+    oscSubHarm.start(startAt);
+    osc2Square.start(startAt);
+
+    osc1.stop(stopAt);
+    osc2.stop(stopAt);
+    oscSubHarm.stop(stopAt);
+    osc2Square.stop(stopAt);
+
+    let stopped = false;
+    const stopFn = () => {
+      if (stopped) return;
+      stopped = true;
+      const t = ctx.currentTime;
+      try {
+        env.gain.cancelScheduledValues(t);
+        env.gain.setValueAtTime(Math.max(0.0005, env.gain.value), t);
+        env.gain.exponentialRampToValueAtTime(0.0001, t + 0.01);
+        osc1.stop(t + 0.014);
+        osc2.stop(t + 0.014);
+        oscSubHarm.stop(t + 0.014);
+        osc2Square.stop(t + 0.014);
+      } catch {
+        // Ignore already-stopped nodes
+      }
+    };
+    this.activeHornStop = stopFn;
+    osc1.onended = () => {
+      if (this.activeHornStop === stopFn) {
+        this.activeHornStop = null;
+      }
+    };
   }
 
   public playFareCollect() {
@@ -515,29 +801,36 @@ class TaxiAudioEngine {
     const isRifle = kind === 'rifle';
     const pitchJitter = 0.94 + Math.random() * 0.12;
 
-    // 1) Supersonic muzzle crack transient (0..28ms) passed through waveshaper saturation
-    const crackDur = isRifle ? 0.042 : 0.028;
+    // 1) Muzzle pressure impulse & ballistic snap (both 9mm Z88/Glock & 5.56mm Vektor R5)
+    const crackDur = isRifle ? 0.038 : 0.029;
     const crackSamples = Math.floor(ctx.sampleRate * crackDur);
     const crackBuf = ctx.createBuffer(1, crackSamples, ctx.sampleRate);
     const crackData = crackBuf.getChannelData(0);
+    const spikeSamples = Math.floor(ctx.sampleRate * (isRifle ? 0.0014 : 0.001));
     for (let i = 0; i < crackSamples; i++) {
-      const env = Math.exp(-i / (crackSamples * (isRifle ? 0.28 : 0.22)));
-      crackData[i] = (Math.random() * 2 - 1) * env;
+      if (i < spikeSamples) {
+        // Sub-millisecond muzzle pressure spike
+        crackData[i] = i % 2 === 0 ? 1.0 : -0.92;
+      } else {
+        const env = Math.exp(-i / (crackSamples * (isRifle ? 0.2 : 0.19)));
+        crackData[i] = (Math.random() * 2 - 1) * env;
+      }
     }
     const crackSrc = ctx.createBufferSource();
     crackSrc.buffer = crackBuf;
 
     const crackFilter = ctx.createBiquadFilter();
     crackFilter.type = 'bandpass';
-    crackFilter.frequency.setValueAtTime((isRifle ? 2500 : 1950) * pitchJitter, now);
-    crackFilter.Q.setValueAtTime(0.75, now);
+    crackFilter.frequency.setValueAtTime((isRifle ? 3450 : 2550) * pitchJitter, now);
+    crackFilter.frequency.exponentialRampToValueAtTime((isRifle ? 1650 : 1080) * pitchJitter, now + crackDur);
+    crackFilter.Q.setValueAtTime(isRifle ? 0.95 : 0.85, now);
 
     const shaper = ctx.createWaveShaper();
     shaper.curve = this.clipperCurve ?? this.createSoftClipperCurve(42);
     shaper.oversample = '2x';
 
     const crackGain = ctx.createGain();
-    crackGain.gain.setValueAtTime(isRifle ? 0.85 : 0.68, now);
+    crackGain.gain.setValueAtTime(isRifle ? 0.98 : 0.9, now);
     crackGain.gain.exponentialRampToValueAtTime(0.001, now + crackDur);
 
     crackSrc.connect(crackFilter);
@@ -547,81 +840,147 @@ class TaxiAudioEngine {
     if (this.reverbNode) crackGain.connect(this.reverbNode);
     crackSrc.start(now);
 
-    // 2) Broadband gunpowder blast & urban report tail (dry + wet outdoor echo)
-    const blastDur = isRifle ? 0.34 : 0.24;
+    // 2) Broadband gunpowder muzzle blast & urban report tail (dry + wet outdoor slapback)
+    const blastDur = isRifle ? 0.42 : 0.29;
     const blastSamples = Math.floor(ctx.sampleRate * blastDur);
     const blastBuf = ctx.createBuffer(1, blastSamples, ctx.sampleRate);
     const blastData = blastBuf.getChannelData(0);
     let lp = 0;
     for (let i = 0; i < blastSamples; i++) {
       const white = Math.random() * 2 - 1;
-      lp = lp * 0.45 + white * 0.55;
-      const env = Math.exp(-i / (blastSamples * (isRifle ? 0.24 : 0.18)));
+      lp = lp * (isRifle ? 0.36 : 0.41) + white * (isRifle ? 0.64 : 0.59);
+      const env = Math.exp(-i / (blastSamples * (isRifle ? 0.21 : 0.19)));
       blastData[i] = lp * env;
     }
     const blastSrc = ctx.createBufferSource();
     blastSrc.buffer = blastBuf;
 
+    const blastHp = ctx.createBiquadFilter();
+    blastHp.type = 'highpass';
+    blastHp.frequency.setValueAtTime(isRifle ? 105 : 90, now);
+
     const blastFilter = ctx.createBiquadFilter();
     blastFilter.type = 'lowpass';
-    blastFilter.frequency.setValueAtTime((isRifle ? 3600 : 2800) * pitchJitter, now);
-    blastFilter.frequency.exponentialRampToValueAtTime(340, now + blastDur);
+    blastFilter.frequency.setValueAtTime((isRifle ? 5400 : 3850) * pitchJitter, now);
+    blastFilter.frequency.exponentialRampToValueAtTime(isRifle ? 380 : 290, now + blastDur);
+    blastFilter.Q.setValueAtTime(isRifle ? 1.45 : 1.25, now);
 
     const blastGain = ctx.createGain();
-    blastGain.gain.setValueAtTime(isRifle ? 0.55 : 0.42, now);
+    blastGain.gain.setValueAtTime(isRifle ? 0.64 : 0.58, now);
     blastGain.gain.exponentialRampToValueAtTime(0.001, now + blastDur);
 
-    blastSrc.connect(blastFilter);
+    blastSrc.connect(blastHp);
+    blastHp.connect(blastFilter);
     blastFilter.connect(blastGain);
     blastGain.connect(this.masterGain);
     if (this.reverbNode) {
       const wetGain = ctx.createGain();
-      wetGain.gain.setValueAtTime(isRifle ? 0.62 : 0.46, now);
+      wetGain.gain.setValueAtTime(isRifle ? 0.78 : 0.62, now);
       blastGain.connect(wetGain);
       wetGain.connect(this.reverbNode);
     }
     blastSrc.start(now);
 
-    // 3) Low-frequency muzzle shockwave / chest thump
+    // 2b) Cape Town urban concrete facade slapback reflections (for both 9mm pistol and R5 rifle)
+    if (this.noiseBuffer) {
+      const echoes = isRifle
+        ? [
+            { delay: 0.092, dur: 0.16, gain: 0.21, freq: 1350 },
+            { delay: 0.185, dur: 0.21, gain: 0.11, freq: 920 },
+          ]
+        : [
+            { delay: 0.082, dur: 0.13, gain: 0.16, freq: 1150 },
+            { delay: 0.165, dur: 0.17, gain: 0.08, freq: 780 },
+          ];
+      echoes.forEach((echo) => {
+        const echoSrc = ctx.createBufferSource();
+        echoSrc.buffer = this.noiseBuffer!;
+        const echoFilter = ctx.createBiquadFilter();
+        echoFilter.type = 'bandpass';
+        echoFilter.frequency.setValueAtTime(echo.freq * pitchJitter, now + echo.delay);
+        echoFilter.Q.setValueAtTime(0.9, now + echo.delay);
+        const echoGain = ctx.createGain();
+        echoGain.gain.setValueAtTime(echo.gain, now + echo.delay);
+        echoGain.gain.exponentialRampToValueAtTime(0.001, now + echo.delay + echo.dur);
+        echoSrc.connect(echoFilter);
+        echoFilter.connect(echoGain);
+        echoGain.connect(this.masterGain!);
+        if (this.reverbNode) echoGain.connect(this.reverbNode);
+        echoSrc.start(now + echo.delay);
+        echoSrc.stop(now + echo.delay + echo.dur + 0.02);
+      });
+    }
+
+    // 3) Muzzle concussion / recoil chest thump + barrel bark harmonic
     const thump = ctx.createOscillator();
     const thumpGain = ctx.createGain();
     thump.type = 'sine';
-    thump.frequency.setValueAtTime((isRifle ? 215 : 168) * pitchJitter, now);
-    thump.frequency.exponentialRampToValueAtTime(isRifle ? 38 : 34, now + (isRifle ? 0.11 : 0.085));
-    thumpGain.gain.setValueAtTime(isRifle ? 0.54 : 0.44, now);
-    thumpGain.gain.exponentialRampToValueAtTime(0.001, now + (isRifle ? 0.12 : 0.095));
+    thump.frequency.setValueAtTime((isRifle ? 250 : 202) * pitchJitter, now);
+    thump.frequency.exponentialRampToValueAtTime(isRifle ? 44 : 38, now + (isRifle ? 0.105 : 0.092));
+    thumpGain.gain.setValueAtTime(isRifle ? 0.6 : 0.56, now);
+    thumpGain.gain.exponentialRampToValueAtTime(0.001, now + (isRifle ? 0.115 : 0.102));
     thump.connect(thumpGain);
     thumpGain.connect(this.masterGain);
     thump.start(now);
-    thump.stop(now + 0.13);
+    thump.stop(now + 0.125);
 
-    // 4) Mechanical steel slide / bolt cycle clack (~18ms after ignition)
+    const bark = ctx.createOscillator();
+    const barkGain = ctx.createGain();
+    bark.type = 'triangle';
+    bark.frequency.setValueAtTime((isRifle ? 520 : 415) * pitchJitter, now);
+    bark.frequency.exponentialRampToValueAtTime(isRifle ? 112 : 95, now + (isRifle ? 0.048 : 0.042));
+    barkGain.gain.setValueAtTime(isRifle ? 0.24 : 0.21, now);
+    barkGain.gain.exponentialRampToValueAtTime(0.001, now + (isRifle ? 0.052 : 0.046));
+    bark.connect(barkGain);
+    barkGain.connect(this.masterGain);
+    bark.start(now);
+    bark.stop(now + 0.06);
+
+    // 4) Mechanical steel slide / bolt carrier blowback & forward battery lockup
     const boltOsc = ctx.createOscillator();
     const boltGain = ctx.createGain();
     boltOsc.type = 'triangle';
-    boltOsc.frequency.setValueAtTime((isRifle ? 3100 : 2650) * pitchJitter, now + 0.018);
-    boltOsc.frequency.exponentialRampToValueAtTime(880, now + 0.044);
-    boltGain.gain.setValueAtTime(0.11, now + 0.018);
-    boltGain.gain.exponentialRampToValueAtTime(0.001, now + 0.048);
+    boltOsc.frequency.setValueAtTime((isRifle ? 3550 : 2850) * pitchJitter, now + 0.015);
+    boltOsc.frequency.exponentialRampToValueAtTime(isRifle ? 1220 : 920, now + 0.042);
+    boltGain.gain.setValueAtTime(isRifle ? 0.145 : 0.13, now + 0.015);
+    boltGain.gain.exponentialRampToValueAtTime(0.001, now + 0.046);
     boltOsc.connect(boltGain);
     boltGain.connect(this.masterGain);
-    boltOsc.start(now + 0.018);
-    boltOsc.stop(now + 0.052);
+    boltOsc.start(now + 0.015);
+    boltOsc.stop(now + 0.05);
 
-    // 5) Spent brass casing tinkle bouncing on tar (~290ms + 390ms)
-    [0.29, 0.39].forEach((delaySec, bounceIdx) => {
+    // Return-spring forward slide/bolt lockup metallic click
+    const lockDelay = isRifle ? 0.048 : 0.042;
+    const lockOsc = ctx.createOscillator();
+    const lockGain = ctx.createGain();
+    lockOsc.type = 'triangle';
+    lockOsc.frequency.setValueAtTime((isRifle ? 2900 : 2350) * pitchJitter, now + lockDelay);
+    lockOsc.frequency.exponentialRampToValueAtTime(isRifle ? 980 : 780, now + lockDelay + 0.024);
+    lockGain.gain.setValueAtTime(isRifle ? 0.09 : 0.08, now + lockDelay);
+    lockGain.gain.exponentialRampToValueAtTime(0.001, now + lockDelay + 0.028);
+    lockOsc.connect(lockGain);
+    lockGain.connect(this.masterGain);
+    lockOsc.start(now + lockDelay);
+    lockOsc.stop(now + lockDelay + 0.032);
+
+    // 5) Spent brass casing tinkle bouncing on tar
+    const bounces = isRifle ? [0.275, 0.365, 0.43] : [0.255, 0.34, 0.4];
+    bounces.forEach((delaySec, bounceIdx) => {
       const brassOsc = ctx.createOscillator();
       const brassGain = ctx.createGain();
       brassOsc.type = 'sine';
-      const baseHz = (isRifle ? 5600 : 4850) * (0.95 + Math.random() * 0.12);
+      const baseHz = (isRifle ? 5950 : 4950) * (0.95 + Math.random() * 0.12);
       brassOsc.frequency.setValueAtTime(baseHz, now + delaySec);
-      brassOsc.frequency.exponentialRampToValueAtTime(baseHz * 0.88, now + delaySec + 0.045);
-      brassGain.gain.setValueAtTime(bounceIdx === 0 ? 0.045 : 0.022, now + delaySec);
-      brassGain.gain.exponentialRampToValueAtTime(0.0005, now + delaySec + 0.05);
+      brassOsc.frequency.exponentialRampToValueAtTime(baseHz * 0.88, now + delaySec + 0.042);
+      brassGain.gain.setValueAtTime(
+        bounceIdx === 0 ? (isRifle ? 0.052 : 0.046) : bounceIdx === 1 ? 0.024 : 0.011,
+        now + delaySec
+      );
+      brassGain.gain.exponentialRampToValueAtTime(0.0005, now + delaySec + 0.048);
       brassOsc.connect(brassGain);
       brassGain.connect(this.masterGain!);
       brassOsc.start(now + delaySec);
-      brassOsc.stop(now + delaySec + 0.055);
+      brassOsc.stop(now + delaySec + 0.052);
     });
   }
 

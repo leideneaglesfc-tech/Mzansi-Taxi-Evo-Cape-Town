@@ -154,6 +154,12 @@ const BUILTIN_GLB_CATALOG: BuiltinGlbItem[] = [
     label: 'Traffic Light Robot',
     desc: 'Cantilevered intersection robot signal .glb asset',
   },
+  {
+    url: resolveGlbAssetUrl('Hiace.obj'),
+    filename: 'Hiace.obj',
+    label: 'Toyota Hiace (.OBJ Mesh)',
+    desc: 'Classic Cape Town minibus taxi .obj 3D body shell',
+  },
 ];
 
 export const ObjectSpawnerModal: React.FC<ObjectSpawnerModalProps> = ({

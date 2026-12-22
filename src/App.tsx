@@ -1438,7 +1438,7 @@ export default function App() {
                       navigator.vibrate?.(16);
                       actionsRef.current?.honk();
                     }}
-                    className={`evo-glass-btn rounded-lg font-bold active:scale-95 ${
+                    className={`evo-glass-btn touch-manipulation rounded-lg font-bold active:scale-95 ${
                       isShortLandscape ? 'min-h-[30px] px-2 text-[10px]' : 'min-h-[42px] px-2.5 rounded-xl text-xs'
                     } ${
                       telemetry.sirenActive
@@ -1612,7 +1612,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => actionsRef.current?.honk()}
-                    className={`evo-glass-btn px-2.5 py-1 rounded-md text-[11px] font-bold whitespace-nowrap ${
+                    className={`evo-glass-btn touch-manipulation px-2.5 py-1 rounded-md text-[11px] font-bold whitespace-nowrap ${
                       telemetry.sirenActive
                         ? 'evo-glass-pedal--active border-red-400 text-red-200'
                         : 'text-white'

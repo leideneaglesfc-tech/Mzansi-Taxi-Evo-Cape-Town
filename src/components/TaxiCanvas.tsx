@@ -60,6 +60,8 @@ import {
   PedestrianRig,
   TaxiRig,
   animateHumanArmedAim,
+  animateHumanPanicCrouch,
+  animateHumanSprint,
   animateHumanWalk,
   animateHumanWave,
   computeVisibleVehicleBounds,
@@ -82,7 +84,18 @@ import {
 } from '../game/models';
 import { buildCapeTownWorld } from '../game/worldBuilder';
 import { resolveGraphicsProfile } from '../game/graphicsProfile';
-import { audioEngine } from '../game/audioEngine';
+import { HornProfile, SirenStyle, audioEngine } from '../game/audioEngine';
+
+function resolveHornProfile(
+  vehicleKind: DrivableVehicleKind,
+  rosterId?: string,
+  label?: string
+): HornProfile {
+  const tag = `${rosterId || ''} ${label || ''}`.toLowerCase();
+  if (tag.includes('gti') || tag.includes('golf')) return 'gti';
+  if (vehicleKind === 'taxi' || tag.includes('hiace') || tag.includes('quantum')) return 'minibus';
+  return 'standard';
+}
 
 export interface ControlInputState {
   throttle: number; // 0..1
@@ -288,11 +301,23 @@ interface PedAgent {
   baseX: number;
   baseZ: number;
   waving: boolean;
+  canHail: boolean;
   boardedCooldown: number;
   destinationRankIdx: number;
   walkPhase: number;
-  state: 'idle' | 'walking_to_door' | 'climbing_in';
+  state: 'idle' | 'walking_to_door' | 'climbing_in' | 'shop_group' | 'panic_flee' | 'panic_crouch';
   stateTimer: number;
+  panicTimer: number;
+  panicVx: number;
+  panicVz: number;
+  homeState: 'idle' | 'shop_group';
+  patrolAxis?: 'x' | 'z';
+  patrolSpan?: number;
+  patrolSpeed?: number;
+  patrolDir?: 1 | -1;
+  groupLeaderOffset?: number;
+  groupLateralOffset?: number;
+  groupPhase?: number;
 }
 
 // Module-level preallocated math objects for zero-GC animation loop
@@ -955,13 +980,145 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         baseX: px,
         baseZ: pz,
         waving: i % 3 !== 0,
+        canHail: true,
         boardedCooldown: 0,
         destinationRankIdx: (i * 3 + 2) % CAPE_TOWN_RANKS.length,
         walkPhase: i * 0.7,
         state: 'idle',
         stateTimer: 0,
+        panicTimer: 0,
+        panicVx: 0,
+        panicVz: 0,
+        homeState: 'idle',
       });
     }
+
+    // Spawn Realistic Walking Groups at every Shopfront (couples, friends, families with bags)
+    SHOPS.forEach((shop, shopIdx) => {
+      const toRoadX = Math.sign(shop.roadX - shop.x);
+      const toRoadZ = Math.sign(shop.roadZ - shop.z);
+      // Center of concrete promenade sidewalk directly between storefront & road curb
+      const promX = shop.x + toRoadX * 7.2;
+      const promZ = shop.z + toRoadZ * 7.2;
+      const patrolAxis: 'x' | 'z' = Math.abs(toRoadX) > 0 ? 'z' : 'x';
+
+      // Two distinct walking social groups per shop (group A: 3 people, group B: 2 people)
+      const groupConfigs: { members: { gender: 'male' | 'female'; age: 'youth' | 'adult' | 'elder'; build: 'slim' | 'average' | 'heavy'; bag: boolean }[]; dir: 1 | -1; lat: number; phase: number }[] = [
+        {
+          dir: 1,
+          lat: -0.75,
+          phase: shopIdx * 1.1,
+          members: [
+            { gender: 'female', age: 'adult', build: 'average', bag: true },
+            { gender: 'female', age: 'elder', build: 'heavy', bag: true },
+            { gender: 'male', age: 'youth', build: 'slim', bag: false },
+          ],
+        },
+        {
+          dir: -1,
+          lat: 0.75,
+          phase: shopIdx * 1.7 + 2.4,
+          members: [
+            { gender: 'male', age: 'adult', build: 'heavy', bag: true },
+            { gender: 'female', age: 'adult', build: 'slim', bag: true },
+          ],
+        },
+      ];
+
+      groupConfigs.forEach((grp, gIdx) => {
+        grp.members.forEach((m, mIdx) => {
+          const seed = 180 + shopIdx * 19 + gIdx * 7 + mIdx * 3;
+          const rig = createPedestrian(
+            shirtPalette[(seed + mIdx) % shirtPalette.length],
+            pantsPalette[(seed + gIdx) % pantsPalette.length],
+            {
+              role: 'civilian',
+              seed,
+              gender: m.gender,
+              ageGroup: m.age,
+              build: m.build,
+              carryBag: m.bag,
+            }
+          );
+          const leaderOff = (mIdx - 1) * 0.72;
+          const lateralOff = grp.lat + (mIdx % 2 === 0 ? -0.45 : 0.45);
+          const sx = patrolAxis === 'x' ? promX + leaderOff : promX + lateralOff;
+          const sz = patrolAxis === 'z' ? promZ + leaderOff : promZ + lateralOff;
+          rig.group.position.set(sx, 0, sz);
+          scene.add(rig.group);
+          peds.push({
+            rig,
+            x: sx,
+            z: sz,
+            baseX: promX,
+            baseZ: promZ,
+            waving: false,
+            canHail: false,
+            boardedCooldown: 0,
+            destinationRankIdx: shopIdx % CAPE_TOWN_RANKS.length,
+            walkPhase: grp.phase + mIdx * 0.55,
+            state: 'shop_group',
+            stateTimer: 0,
+            panicTimer: 0,
+            panicVx: 0,
+            panicVz: 0,
+            homeState: 'shop_group',
+            patrolAxis,
+            patrolSpan: 10.5,
+            patrolSpeed: 1.35 + (gIdx % 2) * 0.25,
+            patrolDir: grp.dir,
+            groupLeaderOffset: leaderOff,
+            groupLateralOffset: lateralOff,
+            groupPhase: grp.phase,
+          });
+        });
+      });
+    });
+
+    let lastPanicToastAtMs = 0;
+    const triggerGunfirePanic = (shotX: number, shotZ: number) => {
+      let panickedCount = 0;
+      for (const ped of peds) {
+        if (ped.boardedCooldown > 0 || ped.state === 'climbing_in') continue;
+        const dx = ped.x - shotX;
+        const dz = ped.z - shotZ;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 68) continue;
+
+        ped.waving = false;
+        if (ped.state === 'walking_to_door') {
+          ped.stateTimer = 0;
+        }
+        const isElder = ped.rig.ageGroup === 'elder';
+        const isYouth = ped.rig.ageGroup === 'youth';
+        const shouldCrouch =
+          dist < 16 || (isElder && dist < 26 && Math.random() < 0.5) || Math.random() < 0.26;
+
+        ped.panicTimer = 6.5 + Math.random() * 3.5;
+        if (shouldCrouch) {
+          ped.state = 'panic_crouch';
+          ped.panicVx = 0;
+          ped.panicVz = 0;
+        } else {
+          ped.state = 'panic_flee';
+          const baseAng = dist > 0.4 ? Math.atan2(dx, dz) : Math.random() * Math.PI * 2;
+          const scatter = baseAng + (Math.random() - 0.5) * 0.65;
+          const fleeSpeed = isYouth ? 5.9 : isElder ? 3.8 : 5.2;
+          ped.panicVx = Math.sin(scatter) * fleeSpeed;
+          ped.panicVz = Math.cos(scatter) * fleeSpeed;
+        }
+        panickedCount++;
+      }
+      const nowMs = performance.now();
+      if (panickedCount > 0 && nowMs - lastPanicToastAtMs > 9500) {
+        lastPanicToastAtMs = nowMs;
+        propsRef.current.onVoiceToast(
+          'Bystander',
+          'Haaibo! Shots fired — everybody get down and run!',
+          'rage'
+        );
+      }
+    };
 
     // Remote Multiplayer Taxis map & Custom Placed 3D Objects
     const remoteRigs = new Map<string, { rig: TaxiRig; targetX: number; targetZ: number; targetHeading: number }>();
@@ -1637,7 +1794,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       audioEngine.init();
       if (e.code === 'KeyE') actionsRef.current?.shiftUp();
       if (e.code === 'KeyQ') actionsRef.current?.shiftDown();
-      if (e.code === 'KeyH') actionsRef.current?.honk();
+      if (e.code === 'KeyH' && !e.repeat) actionsRef.current?.honk();
       if (e.code === 'KeyF') actionsRef.current?.toggleDoorPickup();
       if (e.code === 'KeyG') actionsRef.current?.toggleEnterExitVehicle();
       if (e.code === 'BracketLeft') actionsRef.current?.toggleIndicator('left');
@@ -1994,8 +2151,10 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
             'police'
           );
         }
-        phys.honkingTimer = 0.45;
-        audioEngine.playHorn();
+        phys.honkingTimer = 0.25;
+        audioEngine.playHorn(
+          resolveHornProfile(phys.vehicleKind, phys.vehicleRosterId, phys.vehicleLabel)
+        );
       },
       refuel: () => {
         const needed = 100 - phys.fuel;
@@ -2207,9 +2366,10 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           });
         };
 
-        if (/\.obj$/i.test(url)) {
+        const safeUrl = resolveGlbAssetUrl(url);
+        if (/\.obj$/i.test(safeUrl)) {
           objLoader.load(
-            url,
+            safeUrl,
             (obj) => {
               const mat = makeHiaceLiveryMaterial('#f8fafc', '#f59e0b');
               obj.traverse((c) => {
@@ -2218,12 +2378,11 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
               placeLoaded(obj);
             },
             undefined,
-            () => onError(`Could not load ${label} (.obj).`)
+            () => onError(`Could not load ${label} (.obj at ${safeUrl}).`)
           );
           return;
         }
 
-        const safeUrl = resolveGlbAssetUrl(url);
         gltfLoader.load(
           safeUrl,
           (gltf) => placeLoaded(gltf.scene),
@@ -2467,6 +2626,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         const originX = phys.x + Math.sin(phys.heading) * (phys.onFoot ? 0.6 : 1.4);
         const originY = phys.onFoot ? 1.38 : 1.55;
         const originZ = phys.z + Math.cos(phys.heading) * (phys.onFoot ? 0.6 : 1.4);
+        triggerGunfirePanic(originX, originZ);
 
         let hitX = originX + Math.sin(phys.heading) * 42;
         let hitY = originY;
@@ -2845,20 +3005,70 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         });
 
         if (activeIncidentRig.suspects.length > 0) {
+          const incPos = activeIncidentRig.group.position;
           activeIncidentRig.suspects.forEach((s) => {
             if (s.neutralized) return;
             const dToPlayer = Math.hypot(s.x - phys.x, s.z - phys.z);
-            if (dToPlayer < 48) {
-              const targetAngle = Math.atan2(phys.x - s.x, phys.z - s.z);
-              s.rig.group.rotation.y = targetAngle;
-              if (phys.activeIncident?.arrived && dToPlayer < 32 && !propsRef.current.homeMenuOpen && !phys.gameOver) {
+            if (phys.activeIncident?.arrived || dToPlayer < 48) {
+              s.fleeing = true;
+            }
+
+            if (s.fleeing) {
+              if (s.aimPauseTimer > 0) {
+                s.aimPauseTimer -= dt;
+                const aimAngle = Math.atan2(phys.x - s.x, phys.z - s.z);
+                s.rig.group.rotation.y = aimAngle;
+                animateHumanArmedAim(s.rig, false, s.walkPhase, s.weaponKind, dt);
+              } else {
+                // Robbers sprint away & weave around the neighborhood perimeter
+                const awayAngle = Math.atan2(s.x - phys.x, s.z - phys.z);
+                const weave = Math.sin(elapsed * 1.15 + s.evadeSeed) * 0.68;
+                let moveAngle = awayAngle + weave;
+
+                // Keep fleeing robbers within 42m of incident anchor so pursuit stays playable
+                const dOrigin = Math.hypot(s.x - s.originX, s.z - s.originZ);
+                if (dOrigin > 38) {
+                  const backAngle = Math.atan2(s.originX - s.x, s.originZ - s.z);
+                  moveAngle = backAngle + Math.sin(elapsed * 1.5 + s.evadeSeed) * 0.55;
+                }
+
+                s.vx = Math.sin(moveAngle) * s.sprintSpeed;
+                s.vz = Math.cos(moveAngle) * s.sprintSpeed;
+                let nextX = s.x + s.vx * dt;
+                let nextZ = s.z + s.vz * dt;
+
+                // Push robbers cleanly around buildings & shop walls
+                for (const col of worldRefs.colliders) {
+                  if (col.kind !== 'building') continue;
+                  const rx = nextX - col.x;
+                  const rz = nextZ - col.z;
+                  const ox = col.halfW + 0.6 - Math.abs(rx);
+                  const oz = col.halfD + 0.6 - Math.abs(rz);
+                  if (ox > 0 && oz > 0) {
+                    if (ox < oz) nextX += rx >= 0 ? ox : -ox;
+                    else nextZ += rz >= 0 ? oz : -oz;
+                  }
+                }
+
+                s.x = THREE.MathUtils.clamp(nextX, -WORLD_HALF_SIZE + 25, WORLD_HALF_SIZE - 25);
+                s.z = THREE.MathUtils.clamp(nextZ, -WORLD_HALF_SIZE + 25, WORLD_HALF_SIZE - 25);
+                s.rig.group.position.set(s.x - incPos.x, 0, s.z - incPos.z);
+                s.rig.group.rotation.y = Math.atan2(s.vx, s.vz);
+                s.walkPhase += dt * 13.5;
+                animateHumanSprint(s.rig, s.walkPhase, false);
+              }
+
+              // Pause briefly while running to fire back at pursuing player
+              if (phys.activeIncident?.arrived && dToPlayer < 36 && !propsRef.current.homeMenuOpen && !phys.gameOver) {
                 s.fireCooldown -= dt;
                 if (s.fireCooldown <= 0) {
-                  s.fireCooldown = 2.2 + Math.random() * 1.6;
-                  audioEngine.playGunshot('pistol');
-                  if (Math.random() < 0.38) {
+                  s.fireCooldown = 2.4 + Math.random() * 1.5;
+                  s.aimPauseTimer = 0.42;
+                  audioEngine.playGunshot(s.weaponKind);
+                  triggerGunfirePanic(s.x, s.z);
+                  if (Math.random() < 0.34) {
                     phys.health = Math.max(0, phys.health - 12);
-                    propsRef.current.onVoiceToast('Tactical', 'Officer under fire! Neutralize suspects!', 'police');
+                    propsRef.current.onVoiceToast('Tactical', 'Officer under fire! Chase down fleeing suspects!', 'police');
                     if (phys.health <= 0) {
                       triggerGameOverState(
                         'job_failed',
@@ -2869,6 +3079,9 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
                   }
                 }
               }
+            } else if (dToPlayer < 52) {
+              const targetAngle = Math.atan2(phys.x - s.x, phys.z - s.z);
+              s.rig.group.rotation.y = targetAngle;
             }
           });
         }
@@ -3883,6 +4096,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
 
       // 5. Update AI Traffic (Peak Hour Queues, Red Lights, Road Rage, Emergency Sirens, Suspect Pursuit)
       let closestSirenDist = 999;
+      let closestSirenDoppler = 1.0;
       const peakFactor = isPeak ? 0.72 : 1.0;
 
       for (let aIdx = 0; aIdx < trafficAgents.length; aIdx++) {
@@ -3952,7 +4166,12 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
                   phys.health = Math.max(10, phys.health - Math.round(6 + impact * 0.9));
                   phys.suspensionVel = -Math.min(4.0, impact * 0.28);
                   audioEngine.playCollision(impact / 13);
-                  audioEngine.playHorn();
+                  audioEngine.playHorn(
+                    resolveHornProfile(
+                      agent.kind === 'rival-taxi' ? 'taxi' : agent.kind,
+                      agent.rosterId
+                    )
+                  );
                 }
               }
               if (totalSpeed > 2) {
@@ -3984,14 +4203,30 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           targetV *= 1.18;
         }
 
-        if (phys.policeChase && (agent.kind === 'saps' || agent.kind === 'metro')) {
-          if (distPlayer < 95) {
-            closestSirenDist = Math.min(closestSirenDist, distPlayer);
-          }
-        }
-        if (agent.kind === 'ambulance' || agent.kind === 'saps' || agent.kind === 'metro') {
-          if (agent.kind === 'ambulance' || phys.policeChase) {
-            closestSirenDist = Math.min(closestSirenDist, distPlayer);
+        if (
+          (phys.policeChase && (agent.kind === 'saps' || agent.kind === 'metro')) ||
+          agent.kind === 'ambulance'
+        ) {
+          if (distPlayer < 95 && distPlayer < closestSirenDist) {
+            closestSirenDist = distPlayer;
+            // Compute Doppler shift from relative closing/receding speed along line of sight
+            const rdx = phys.x - agent.group.position.x;
+            const rdz = phys.z - agent.group.position.z;
+            const rLen = Math.max(1, Math.hypot(rdx, rdz));
+            const avx =
+              agent.chasingPlayer && agent.chaseHeading !== undefined
+                ? Math.sin(agent.chaseHeading) * agent.curSpeed
+                : agent.axis === 'x'
+                  ? agent.dir * agent.curSpeed
+                  : 0;
+            const avz =
+              agent.chasingPlayer && agent.chaseHeading !== undefined
+                ? Math.cos(agent.chaseHeading) * agent.curSpeed
+                : agent.axis === 'z'
+                  ? agent.dir * agent.curSpeed
+                  : 0;
+            const approachSpeed = ((avx - phys.vx) * rdx + (avz - phys.vz) * rdz) / rLen;
+            closestSirenDoppler = THREE.MathUtils.clamp(1 + approachSpeed / 195, 0.9, 1.1);
           }
         }
 
@@ -4217,7 +4452,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
 
       let activeBoarders = 0;
       for (const p of peds) {
-        if (p.state !== 'idle') activeBoarders++;
+        if (p.state === 'walking_to_door' || p.state === 'climbing_in') activeBoarders++;
       }
 
       for (const ped of peds) {
@@ -4228,15 +4463,96 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         }
 
         const dist = Math.hypot(ped.x - phys.x, ped.z - phys.z);
-        const pedVisible = ped.state !== 'idle' || dist < quality.pedCullDist;
+        const isPanicState = ped.state === 'panic_flee' || ped.state === 'panic_crouch';
+        const pedVisible =
+          ped.state === 'walking_to_door' ||
+          ped.state === 'climbing_in' ||
+          (isPanicState && dist < quality.pedCullDist + 25) ||
+          dist < quality.pedCullDist;
         if (ped.rig.group.visible !== pedVisible) {
           ped.rig.group.visible = pedVisible;
+        }
+
+        if (ped.state === 'panic_crouch') {
+          ped.panicTimer -= dt;
+          if (ped.panicTimer <= 0) {
+            ped.state = ped.homeState;
+            ped.rig.bodyRoot.position.y = 0;
+            resetHumanPose(ped.rig, dt);
+          } else if (pedVisible) {
+            ped.rig.group.position.set(ped.x, 0, ped.z);
+            animateHumanPanicCrouch(ped.rig, elapsed, ped.walkPhase);
+          }
+          continue;
+        }
+
+        if (ped.state === 'panic_flee') {
+          ped.panicTimer -= dt;
+          if (ped.panicTimer <= 0) {
+            ped.state = ped.homeState;
+            ped.rig.bodyRoot.position.y = 0;
+            if (ped.homeState === 'idle') {
+              ped.baseX = ped.x;
+              ped.baseZ = ped.z;
+            }
+            resetHumanPose(ped.rig, dt);
+          } else {
+            let nx = ped.x + ped.panicVx * dt;
+            let nz = ped.z + ped.panicVz * dt;
+            for (const col of worldRefs.colliders) {
+              if (col.kind !== 'building') continue;
+              const rx = nx - col.x;
+              const rz = nz - col.z;
+              const ox = col.halfW + 0.55 - Math.abs(rx);
+              const oz = col.halfD + 0.55 - Math.abs(rz);
+              if (ox > 0 && oz > 0) {
+                if (ox < oz) nx += rx >= 0 ? ox : -ox;
+                else nz += rz >= 0 ? oz : -oz;
+              }
+            }
+            ped.x = THREE.MathUtils.clamp(nx, -WORLD_HALF_SIZE + 20, WORLD_HALF_SIZE - 20);
+            ped.z = THREE.MathUtils.clamp(nz, -WORLD_HALF_SIZE + 20, WORLD_HALF_SIZE - 20);
+            ped.walkPhase += dt * 13.2;
+            if (pedVisible) {
+              ped.rig.group.position.set(ped.x, 0, ped.z);
+              ped.rig.group.rotation.y = Math.atan2(ped.panicVx, ped.panicVz);
+              animateHumanSprint(ped.rig, ped.walkPhase, ped.rig.ageGroup !== 'youth');
+            }
+          }
+          continue;
+        }
+
+        if (ped.state === 'shop_group') {
+          if (pedVisible) {
+            const speed = ped.patrolSpeed ?? 1.4;
+            const span = ped.patrolSpan ?? 10.5;
+            const phase = elapsed * (speed / span) + (ped.groupPhase ?? 0);
+            const osc = Math.sin(phase);
+            const velSign = Math.cos(phase) >= 0 ? 1 : -1;
+            const leaderOff = ped.groupLeaderOffset ?? 0;
+            const lateralOff = ped.groupLateralOffset ?? 0;
+            const along = osc * span + leaderOff * velSign;
+
+            if (ped.patrolAxis === 'z') {
+              ped.x = ped.baseX + lateralOff;
+              ped.z = ped.baseZ + along;
+              ped.rig.group.rotation.y = velSign > 0 ? 0 : Math.PI;
+            } else {
+              ped.x = ped.baseX + along;
+              ped.z = ped.baseZ + lateralOff;
+              ped.rig.group.rotation.y = velSign > 0 ? Math.PI / 2 : -Math.PI / 2;
+            }
+            ped.walkPhase += dt * 4.2;
+            ped.rig.group.position.set(ped.x, 0, ped.z);
+            animateHumanWalk(ped.rig, ped.walkPhase, 0.85);
+          }
+          continue;
         }
 
         if (ped.state === 'walking_to_door') {
           ped.stateTimer += dt;
           if (!canBoardPeds || Math.abs(phys.speed) > 4.2 || phys.passengers >= maxSeatCap || ped.stateTimer > 5.0) {
-            ped.state = 'idle';
+            ped.state = ped.homeState;
             ped.stateTimer = 0;
             activeBoarders = Math.max(0, activeBoarders - 1);
             resetHumanPose(ped.rig, dt);
@@ -4327,7 +4643,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
                 audioEngine.speakSlang(line, 'gaardjie');
               }
             }
-            ped.state = 'idle';
+            ped.state = ped.homeState;
             ped.stateTimer = 0;
             ped.boardedCooldown = 22;
             ped.x = ped.baseX;
@@ -4346,10 +4662,10 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         }
 
         // Idle / Hailing commuters on sidewalks & ranks
-        if (dist < 42 || (phys.honkingTimer > 0 && dist < 58)) {
+        if (ped.canHail && (dist < 42 || (phys.honkingTimer > 0 && dist < 58))) {
           ped.waving = true;
         }
-        if (canBoardPeds && dist < 13.5 && ped.waving) {
+        if (canBoardPeds && ped.canHail && dist < 13.5 && ped.waving) {
           nearWaving = true;
           if (
             Math.abs(phys.speed) < 3.4 &&
@@ -4766,7 +5082,16 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         !phys.onFoot && phys.sirenActive ? 0.72 : 0,
         phys.policeChase ? Math.max(0.55, sirenProx) : sirenProx
       );
-      audioEngine.updateSiren(activeSirenLvl, elapsed);
+      const sirenStyle: SirenStyle =
+        !phys.onFoot && phys.sirenActive
+          ? phys.vehicleKind === 'ambulance'
+            ? 'ambulance'
+            : phys.vehicleKind === 'security'
+              ? 'security'
+              : 'saps'
+          : 'saps';
+      const activeDoppler = !phys.onFoot && phys.sirenActive ? 1.0 : closestSirenDoppler;
+      audioEngine.updateSiren(activeSirenLvl, elapsed, sirenStyle, activeDoppler);
 
       // 10. Update Remote Multiplayer Taxis
       const activeRemoteIds = new Set<string>();

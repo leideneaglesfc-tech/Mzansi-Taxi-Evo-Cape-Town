@@ -436,18 +436,27 @@ async function startServer() {
   const publicDir = path.resolve(__dirname, 'public');
   const distDir = path.resolve(__dirname, 'dist');
   const staticRoot = isProd ? distDir : publicDir;
+  const rawBasePath = process.env.VITE_BASE_PATH || '/Mzansi-Taxi-Evo-Cape-Town/';
+  const basePathPrefix = rawBasePath.endsWith('/') ? rawBasePath.slice(0, -1) : rawBasePath;
 
-  // Return genuine 404s for missing 3D model/binary assets so SPA HTML fallback is never served or cached as a .glb
+  const stripBasePrefix = (reqPath: string) => {
+    if (basePathPrefix && basePathPrefix !== '/' && reqPath.startsWith(basePathPrefix + '/')) {
+      return reqPath.slice(basePathPrefix.length);
+    }
+    return reqPath;
+  };
+
+  // Return genuine 404s for missing 3D model/binary assets so SPA HTML fallback is never served or cached as a .glb/.obj
   app.use((req, res, next) => {
-    if (!/\.(glb|gltf|wasm)$/i.test(req.path)) {
+    if (!/\.(glb|gltf|obj|wasm)$/i.test(req.path)) {
       next();
       return;
     }
-    let decodedPath = req.path;
+    let decodedPath = stripBasePrefix(req.path);
     try {
-      decodedPath = decodeURIComponent(req.path);
+      decodedPath = decodeURIComponent(decodedPath);
     } catch {
-      // Keep raw req.path
+      // Keep raw stripped req.path
     }
     const candidate = path.resolve(staticRoot, `.${decodedPath}`);
     if (!candidate.startsWith(staticRoot + path.sep) || !fs.existsSync(candidate)) {
@@ -470,8 +479,11 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     app.use(express.static(distDir));
+    if (basePathPrefix && basePathPrefix !== '/') {
+      app.use(basePathPrefix, express.static(distDir));
+    }
     app.get('*', (req, res) => {
-      if (/\.(glb|gltf|wasm)$/i.test(req.path)) {
+      if (/\.(glb|gltf|obj|wasm)$/i.test(req.path)) {
         res.status(404).type('text/plain').send('Asset not found');
         return;
       }

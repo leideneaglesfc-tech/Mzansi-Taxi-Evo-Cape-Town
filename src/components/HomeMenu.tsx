@@ -95,7 +95,7 @@ export const HomeMenu: React.FC<HomeMenuProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-5 border-b border-white/10">
           <div className="flex items-start sm:items-center gap-3.5 sm:gap-4 min-w-0">
             <img
-              src="/assets/aistudio/WhatsApp_Image_2026-12-22_at_05.37.54_021057e0.jpeg"
+              src={`${import.meta.env.BASE_URL}assets/aistudio/WhatsApp_Image_2026-12-22_at_05.37.54_021057e0.jpeg`}
               alt="Mzansi Law and Taxi Simulator"
               className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl border border-amber-400/40 shadow-lg shrink-0 object-cover bg-black"
             />

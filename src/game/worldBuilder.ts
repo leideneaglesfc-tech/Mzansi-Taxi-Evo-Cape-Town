@@ -474,9 +474,11 @@ function createSpazaShop(
 interface SharedPassengerAssets {
   pelvisGeo: THREE.BoxGeometry;
   torsoGeo: THREE.BoxGeometry;
+  skirtGeo: THREE.CylinderGeometry;
   neckGeo: THREE.CylinderGeometry;
   headGeo: THREE.SphereGeometry;
   hairGeo: THREE.SphereGeometry;
+  bunGeo: THREE.SphereGeometry;
   upperArmGeo: THREE.BoxGeometry;
   forearmGeo: THREE.BoxGeometry;
   handGeo: THREE.BoxGeometry;
@@ -488,6 +490,8 @@ interface SharedPassengerAssets {
   pantsMats: THREE.MeshLambertMaterial[];
   shoeMats: THREE.MeshLambertMaterial[];
   hairMats: THREE.MeshLambertMaterial[];
+  elderHairMats: THREE.MeshLambertMaterial[];
+  doekMats: THREE.MeshLambertMaterial[];
 }
 
 function createSharedPassengerAssets(): SharedPassengerAssets {
@@ -499,13 +503,17 @@ function createSharedPassengerAssets(): SharedPassengerAssets {
   const pantsColors = [0x1e293b, 0x1e3a8a, 0x374151, 0x44403c, 0x3f3f46, 0x1f2937];
   const shoeColors = [0x111827, 0x451a03, 0xe5e7eb];
   const hairColors = [0x0f0f10, 0x1c140e];
+  const elderHairColors = [0xd4d4d8, 0x9ca3af];
+  const doekColors = [0xd97706, 0xbe123c, 0x0f766e, 0x7c3aed, 0xeab308];
 
   return {
     pelvisGeo: new THREE.BoxGeometry(0.3, 0.14, 0.18),
     torsoGeo: new THREE.BoxGeometry(0.32, 0.44, 0.19),
+    skirtGeo: new THREE.CylinderGeometry(0.155, 0.215, 0.34, 9),
     neckGeo: new THREE.CylinderGeometry(0.045, 0.05, 0.08, 6),
     headGeo: new THREE.SphereGeometry(0.11, 8, 7),
     hairGeo: new THREE.SphereGeometry(0.115, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    bunGeo: new THREE.SphereGeometry(0.062, 6, 6),
     upperArmGeo: new THREE.BoxGeometry(0.085, 0.24, 0.085),
     forearmGeo: new THREE.BoxGeometry(0.074, 0.22, 0.074),
     handGeo: new THREE.BoxGeometry(0.062, 0.072, 0.054),
@@ -517,6 +525,8 @@ function createSharedPassengerAssets(): SharedPassengerAssets {
     pantsMats: pantsColors.map((c) => new THREE.MeshLambertMaterial({ color: c })),
     shoeMats: shoeColors.map((c) => new THREE.MeshLambertMaterial({ color: c })),
     hairMats: hairColors.map((c) => new THREE.MeshLambertMaterial({ color: c })),
+    elderHairMats: elderHairColors.map((c) => new THREE.MeshLambertMaterial({ color: c })),
+    doekMats: doekColors.map((c) => new THREE.MeshLambertMaterial({ color: c })),
   };
 }
 
@@ -537,11 +547,21 @@ function createRankPassenger(
   person.name = isSeated ? 'RankPassengerSeated' : 'RankPassengerStanding';
 
   const pick = <T,>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
+  const isFemale = Math.random() < 0.52;
+  const ageRoll = Math.random();
+  const isYouth = ageRoll < 0.22;
+  const isElder = ageRoll > 0.78;
+  const buildRoll = Math.random();
+  const widthScale = isYouth ? 0.85 : buildRoll < 0.3 ? 0.88 : buildRoll > 0.74 ? 1.2 : 1.0;
+  const heightScale = isYouth ? 0.84 : isElder ? 0.92 : isFemale ? 0.96 : 1.02;
+
   const skinMat = pick(assets.skinMats);
   const topMat = pick(assets.topMats);
   const pantsMat = pick(assets.pantsMats);
   const shoeMat = pick(assets.shoeMats);
-  const hairMat = pick(assets.hairMats);
+  const hairMat = isElder ? pick(assets.elderHairMats) : pick(assets.hairMats);
+
+  person.scale.set(widthScale * (isFemale ? 0.93 : 1.03), heightScale, widthScale);
 
   // Articulated Hips pivot (standing: feet flush at y=0; seated: pelvis bottom rests at local y=0.49)
   const hips = new THREE.Group();
@@ -549,6 +569,7 @@ function createRankPassenger(
   person.add(hips);
 
   const pelvis = new THREE.Mesh(assets.pelvisGeo, pantsMat);
+  if (isFemale) pelvis.scale.set(1.12, 1.0, 1.08);
   hips.add(pelvis);
 
   // Torso pivot
@@ -558,6 +579,7 @@ function createRankPassenger(
 
   const chest = new THREE.Mesh(assets.torsoGeo, topMat);
   chest.position.y = 0.22;
+  if (isFemale) chest.scale.set(0.9, 1.0, 0.96);
   torso.add(chest);
 
   const neck = new THREE.Mesh(assets.neckGeo, skinMat);
@@ -574,14 +596,28 @@ function createRankPassenger(
   skull.position.y = 0.1;
   head.add(skull);
 
-  const hair = new THREE.Mesh(assets.hairGeo, hairMat);
-  hair.position.set(0, 0.115, -0.01);
-  head.add(hair);
+  if (isFemale && isElder) {
+    const doek = new THREE.Mesh(assets.hairGeo, pick(assets.doekMats));
+    doek.scale.set(1.08, 1.15, 1.08);
+    doek.position.set(0, 0.12, -0.005);
+    const knot = new THREE.Mesh(assets.bunGeo, doek.material as THREE.MeshLambertMaterial);
+    knot.position.set(0.04, 0.21, 0.04);
+    head.add(doek, knot);
+  } else {
+    const hair = new THREE.Mesh(assets.hairGeo, hairMat);
+    hair.position.set(0, 0.115, -0.01);
+    head.add(hair);
+    if (isFemale) {
+      const bun = new THREE.Mesh(assets.bunGeo, hairMat);
+      bun.position.set(0, 0.12, -0.115);
+      head.add(bun);
+    }
+  }
 
   // Helper to build articulated shoulder -> elbow -> hand
   const buildArm = (side: -1 | 1) => {
     const shoulder = new THREE.Group();
-    shoulder.position.set(side * 0.2, 0.39, 0);
+    shoulder.position.set(side * (isFemale ? 0.18 : 0.2), 0.39, 0);
     const upperArm = new THREE.Mesh(assets.upperArmGeo, topMat);
     upperArm.position.y = -0.11;
     shoulder.add(upperArm);
@@ -605,11 +641,19 @@ function createRankPassenger(
   const leftArm = buildArm(-1);
   const rightArm = buildArm(1);
 
+  const wearSkirt = isFemale && !isSeated && Math.random() < 0.55;
+  if (wearSkirt) {
+    const skirt = new THREE.Mesh(assets.skirtGeo, pantsMat);
+    skirt.position.set(0, -0.14, 0);
+    hips.add(skirt);
+  }
+
   // Helper to build articulated hip -> knee -> shoe
   const buildLeg = (side: -1 | 1) => {
     const hip = new THREE.Group();
     hip.position.set(side * 0.085, -0.02, 0);
-    const thigh = new THREE.Mesh(assets.thighGeo, pantsMat);
+    const legMat = wearSkirt ? skinMat : pantsMat;
+    const thigh = new THREE.Mesh(assets.thighGeo, legMat);
     thigh.position.y = -0.195;
     hip.add(thigh);
 
@@ -617,7 +661,7 @@ function createRankPassenger(
     knee.position.y = -0.39;
     hip.add(knee);
 
-    const calf = new THREE.Mesh(assets.calfGeo, pantsMat);
+    const calf = new THREE.Mesh(assets.calfGeo, legMat);
     calf.position.y = -0.195;
     knee.add(calf);
 

@@ -37,19 +37,19 @@ export default defineConfig(() => {
           scope: normalizedBase,
           icons: [
             {
-              src: '/pwa-192x192.png',
+              src: `${normalizedBase}pwa-192x192.png`,
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-512x512.png',
+              src: `${normalizedBase}pwa-512x512.png`,
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-maskable-512x512.png',
+              src: `${normalizedBase}pwa-maskable-512x512.png`,
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',
@@ -59,7 +59,8 @@ export default defineConfig(() => {
         workbox: {
           globPatterns: [
             '**/*.{js,css,html,ico,png,svg,woff,woff2}',
-            'models/*.glb',
+            'models/*.{glb,obj}',
+            'Hiace.obj',
             'ambulance_with_interior.glb',
             'SRG_security_Everest_2023.glb',
             'toyota_hiace_passenger_van_l2h3_glx_2020.glb',
@@ -67,7 +68,7 @@ export default defineConfig(() => {
           maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
           runtimeCaching: [
             {
-              urlPattern: ({url}) => /\.(glb|gltf|wasm)$/i.test(url.pathname),
+              urlPattern: ({url}) => /\.(glb|gltf|obj|wasm)$/i.test(url.pathname),
               handler: 'CacheFirst',
               options: {
                 cacheName: 'mzansi-glb-models-v1',

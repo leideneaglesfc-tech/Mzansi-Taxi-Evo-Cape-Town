@@ -80,6 +80,10 @@ export interface EmergencyRig {
   targetLength?: number;
 }
 
+export type HumanGender = 'male' | 'female';
+export type HumanAgeGroup = 'youth' | 'adult' | 'elder';
+export type HumanBuild = 'slim' | 'average' | 'heavy';
+
 export interface PedestrianRig {
   group: THREE.Group;
   bodyRoot: THREE.Group;
@@ -100,6 +104,9 @@ export interface PedestrianRig {
   rightLeg: THREE.Group;
   weaponPistol?: THREE.Group;
   weaponRifle?: THREE.Group;
+  gender?: HumanGender;
+  ageGroup?: HumanAgeGroup;
+  build?: HumanBuild;
 }
 
 // --- GLB Model Cache, Fallback Loader & Auto-Normalizer (with Draco Support) ---
@@ -363,11 +370,14 @@ dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5
 gltfLoader.setDRACOLoader(dracoLoader);
 registerSafeEmbeddedTextureLoader(gltfLoader);
 
-const QUANTUM_GLX_2020_GLB_PATH = '/toyota_hiace_passenger_van_l2h3_glx_2020.glb';
+const RAW_BASE_URL = import.meta.env.BASE_URL || '/';
+const ASSET_BASE_URL = RAW_BASE_URL.endsWith('/') ? RAW_BASE_URL : `${RAW_BASE_URL}/`;
+
+const QUANTUM_GLX_2020_GLB_PATH = `${ASSET_BASE_URL}toyota_hiace_passenger_van_l2h3_glx_2020.glb`;
 const QUANTUM_GLX_2020_TARGET_LENGTH = 5.38;
-const EVEREST_SECURITY_GLB_PATH = '/SRG_security_Everest_2023.glb';
-const AMBULANCE_GLB_PATH = '/ambulance_with_interior.glb';
-const SAPS_HILUX_GLB_PATH = '/Saps_Hilux-Update3.glb';
+const EVEREST_SECURITY_GLB_PATH = `${ASSET_BASE_URL}SRG_security_Everest_2023.glb`;
+const AMBULANCE_GLB_PATH = `${ASSET_BASE_URL}ambulance_with_interior.glb`;
+const SAPS_HILUX_GLB_PATH = `${ASSET_BASE_URL}Saps_Hilux-Update3.glb`;
 
 const rawGlbCache = new Map<string, THREE.Group>();
 const rawGlbPromises = new Map<string, Promise<THREE.Group | null>>();
@@ -403,8 +413,9 @@ function filenameFromPath(path: string): string {
 }
 
 /**
- * Resolves a public/ .glb asset path for both AI Studio root preview and GitHub Pages subpath hosting.
- * Preserves exact case-sensitive filenames and encodes spaces safely without double-encoding.
+ * Resolves a public/ .glb or .obj asset path using import.meta.env.BASE_URL so assets load
+ * properly both at root and under GitHub Pages subpaths (/Mzansi-Taxi-Evo-Cape-Town/).
+ * Idempotent: avoids double-prefixing BASE_URL and preserves exact case-sensitive filenames.
  */
 export function resolveGlbAssetUrl(path: string): string {
   if (!path) return '';
@@ -417,9 +428,13 @@ export function resolveGlbAssetUrl(path: string): string {
   ) {
     return path;
   }
-  const baseRaw = import.meta.env.BASE_URL || '/';
-  const base = baseRaw.endsWith('/') ? baseRaw : `${baseRaw}/`;
-  const stripped = path.replace(/^\/+/, '');
+  const base = ASSET_BASE_URL;
+  let stripped = path;
+  if (base !== '/' && stripped.startsWith(base)) {
+    stripped = stripped.slice(base.length);
+  } else {
+    stripped = stripped.replace(/^(?:\.\/|\/)+/, '');
+  }
   let decoded = stripped;
   try {
     decoded = decodeURI(stripped);
@@ -498,12 +513,12 @@ function formatErrorMessage(err: unknown): string {
 const GLB_CACHE_NAME = 'mzansi-glb-models-v1';
 const REAL_CORE_GLB_PATHS = [
   QUANTUM_GLX_2020_GLB_PATH,
-  '/2014_volkswagen_golf_gti_mk7.glb',
-  '/2018_ford_everestendeavour.glb',
+  `${ASSET_BASE_URL}2014_volkswagen_golf_gti_mk7.glb`,
+  `${ASSET_BASE_URL}2018_ford_everestendeavour.glb`,
   EVEREST_SECURITY_GLB_PATH,
   AMBULANCE_GLB_PATH,
-  '/ford_transit_l2h2.glb',
-  '/models/sesfikile_minibus.glb',
+  `${ASSET_BASE_URL}ford_transit_l2h2.glb`,
+  `${ASSET_BASE_URL}models/sesfikile_minibus.glb`,
 ];
 
 const glbLoadQueue: (() => void)[] = [];
@@ -3282,7 +3297,7 @@ export function createSesfikileTaxi(
     wheels,
     frontWheelPivots,
     QUANTUM_GLX_2020_GLB_PATH,
-    '/models/sesfikile_minibus.glb',
+    `${ASSET_BASE_URL}models/sesfikile_minibus.glb`,
     {
       targetLength: QUANTUM_GLX_2020_TARGET_LENGTH,
       customColorHex: mainColor,
@@ -4153,8 +4168,8 @@ export function createPoliceVehicle(
     entry.fallbackPath && !entry.fallbackPath.startsWith('procedural:')
       ? entry.fallbackPath
       : entry.targetLength >= 4.85
-        ? '/2018_ford_everestendeavour.glb'
-        : '/2014_volkswagen_golf_gti_mk7.glb';
+        ? `${ASSET_BASE_URL}2018_ford_everestendeavour.glb`
+        : `${ASSET_BASE_URL}2014_volkswagen_golf_gti_mk7.glb`;
 
   const g = new THREE.Group();
   const wheels: THREE.Group[] = [];
@@ -4195,9 +4210,9 @@ export function createPoliceVehicle(
       // Offline cold-start safety net: try any already-cached real 3D vehicle GLB before falling back
       const anyCached = findAnyCachedVehicleGlb([
         defaultGlbFallback,
-        '/2018_ford_everestendeavour.glb',
-        '/2014_volkswagen_golf_gti_mk7.glb',
-        '/ford_transit_l2h2.glb',
+        `${ASSET_BASE_URL}2018_ford_everestendeavour.glb`,
+        `${ASSET_BASE_URL}2014_volkswagen_golf_gti_mk7.glb`,
+        `${ASSET_BASE_URL}ford_transit_l2h2.glb`,
         ...REAL_CORE_GLB_PATHS,
       ]);
       if (anyCached) {
@@ -4269,7 +4284,7 @@ export function createSecuritySuv(
       id: 'srg-security-everest',
       label: 'SRG Security Everest 2023',
       path: EVEREST_SECURITY_GLB_PATH,
-      fallbackPath: '/2018_ford_everestendeavour.glb',
+      fallbackPath: `${ASSET_BASE_URL}2018_ford_everestendeavour.glb`,
       targetLength: 4.9,
       kind: 'security' as DrivableVehicleKind,
       trafficKind: 'security' as const,
@@ -4298,7 +4313,7 @@ export function createSecuritySuv(
     () => {
       // Offline safety net so the SRG Security SUV body never disappears
       const anyCached = findAnyCachedVehicleGlb([
-        '/2018_ford_everestendeavour.glb',
+        `${ASSET_BASE_URL}2018_ford_everestendeavour.glb`,
         EVEREST_SECURITY_GLB_PATH,
         ...REAL_CORE_GLB_PATHS,
       ]);
@@ -4395,7 +4410,7 @@ export function createMetroAmbulance(
       id: 'wc-ems-ambulance',
       label: 'WC EMS 10177 Ambulance',
       path: AMBULANCE_GLB_PATH,
-      fallbackPath: '/ford_transit_l2h2.glb',
+      fallbackPath: `${ASSET_BASE_URL}ford_transit_l2h2.glb`,
       targetLength: 5.6,
       kind: 'ambulance' as DrivableVehicleKind,
       trafficKind: 'ambulance' as const,
@@ -4424,7 +4439,7 @@ export function createMetroAmbulance(
     () => {
       // Offline safety net so the EMS Ambulance body never disappears
       const anyCached = findAnyCachedVehicleGlb([
-        '/ford_transit_l2h2.glb',
+        `${ASSET_BASE_URL}ford_transit_l2h2.glb`,
         AMBULANCE_GLB_PATH,
         ...REAL_CORE_GLB_PATHS,
       ]);
@@ -4703,6 +4718,9 @@ void SAPS_HILUX_GLB_PATH;
 interface SharedHumanGeos {
   pelvis: THREE.BufferGeometry;
   torso: THREE.BufferGeometry;
+  femaleTorso: THREE.BufferGeometry;
+  skirt: THREE.BufferGeometry;
+  collar: THREE.BufferGeometry;
   vestCarrier: THREE.BufferGeometry;
   vestStripe: THREE.BufferGeometry;
   dutyBelt: THREE.BufferGeometry;
@@ -4712,6 +4730,7 @@ interface SharedHumanGeos {
   neck: THREE.BufferGeometry;
   head: THREE.BufferGeometry;
   jaw: THREE.BufferGeometry;
+  beard: THREE.BufferGeometry;
   eyeWhite: THREE.BufferGeometry;
   eye: THREE.BufferGeometry;
   brow: THREE.BufferGeometry;
@@ -4731,10 +4750,19 @@ interface SharedHumanGeos {
   fade: THREE.BufferGeometry;
   braidCrown: THREE.BufferGeometry;
   braidBun: THREE.BufferGeometry;
+  hairBackBraid: THREE.BufferGeometry;
+  hairBob: THREE.BufferGeometry;
+  doekWrap: THREE.BufferGeometry;
+  doekKnot: THREE.BufferGeometry;
   beanie: THREE.BufferGeometry;
   capCrown: THREE.BufferGeometry;
   capBrim: THREE.BufferGeometry;
   capBadge: THREE.BufferGeometry;
+  backpack: THREE.BufferGeometry;
+  bagBody: THREE.BufferGeometry;
+  bagHandle: THREE.BufferGeometry;
+  caneShaft: THREE.BufferGeometry;
+  caneHandle: THREE.BufferGeometry;
 }
 
 let sharedHumanGeos: SharedHumanGeos | null = null;
@@ -4746,7 +4774,7 @@ function tagSharedGeo(geo: THREE.BufferGeometry): THREE.BufferGeometry {
 function getSharedHumanGeometries(): SharedHumanGeos {
   if (sharedHumanGeos) return sharedHumanGeos;
 
-  // Sculpted athletic V-taper torso profile via low-poly LatheGeometry (mobile-friendly 10 sides)
+  // Sculpted athletic V-taper male torso profile via low-poly LatheGeometry (mobile-friendly 10 sides)
   const torsoPts = [
     new THREE.Vector2(0.01, -0.21),
     new THREE.Vector2(0.125, -0.2),
@@ -4760,6 +4788,20 @@ function getSharedHumanGeometries(): SharedHumanGeos {
   sculptedTorso.scale(1.12, 1.0, 0.68);
   sculptedTorso.computeVertexNormals();
 
+  // Contoured female torso profile (defined waist, natural bust, narrower shoulders)
+  const femaleTorsoPts = [
+    new THREE.Vector2(0.01, -0.21),
+    new THREE.Vector2(0.128, -0.2),
+    new THREE.Vector2(0.106, -0.09),
+    new THREE.Vector2(0.138, 0.06),
+    new THREE.Vector2(0.145, 0.15),
+    new THREE.Vector2(0.112, 0.215),
+    new THREE.Vector2(0.054, 0.24),
+  ];
+  const sculptedFemaleTorso = new THREE.LatheGeometry(femaleTorsoPts, 10);
+  sculptedFemaleTorso.scale(1.02, 1.0, 0.72);
+  sculptedFemaleTorso.computeVertexNormals();
+
   // Sculpted contoured shoe/boot geometry
   const shoeGeo = new THREE.CapsuleGeometry(0.052, 0.11, 4, 7);
   shoeGeo.rotateX(Math.PI / 2);
@@ -4768,6 +4810,9 @@ function getSharedHumanGeometries(): SharedHumanGeos {
   sharedHumanGeos = {
     pelvis: tagSharedGeo(new THREE.CylinderGeometry(0.145, 0.158, 0.15, 9)),
     torso: tagSharedGeo(sculptedTorso),
+    femaleTorso: tagSharedGeo(sculptedFemaleTorso),
+    skirt: tagSharedGeo(new THREE.CylinderGeometry(0.155, 0.225, 0.36, 10)),
+    collar: tagSharedGeo(new THREE.TorusGeometry(0.068, 0.014, 5, 10)),
     vestCarrier: tagSharedGeo(new THREE.BoxGeometry(0.365, 0.34, 0.228)),
     vestStripe: tagSharedGeo(new THREE.BoxGeometry(0.376, 0.055, 0.236)),
     dutyBelt: tagSharedGeo(new THREE.CylinderGeometry(0.162, 0.162, 0.055, 10)),
@@ -4777,6 +4822,7 @@ function getSharedHumanGeometries(): SharedHumanGeos {
     neck: tagSharedGeo(new THREE.CylinderGeometry(0.05, 0.06, 0.105, 8)),
     head: tagSharedGeo(new THREE.SphereGeometry(0.118, 10, 9)),
     jaw: tagSharedGeo(new THREE.SphereGeometry(0.088, 8, 6)),
+    beard: tagSharedGeo(new THREE.SphereGeometry(0.084, 8, 6)),
     eyeWhite: tagSharedGeo(new THREE.SphereGeometry(0.017, 6, 5)),
     eye: tagSharedGeo(new THREE.SphereGeometry(0.011, 6, 5)),
     brow: tagSharedGeo(new THREE.BoxGeometry(0.036, 0.01, 0.016)),
@@ -4796,10 +4842,19 @@ function getSharedHumanGeometries(): SharedHumanGeos {
     fade: tagSharedGeo(new THREE.CylinderGeometry(0.108, 0.104, 0.08, 9)),
     braidCrown: tagSharedGeo(new THREE.SphereGeometry(0.128, 9, 7)),
     braidBun: tagSharedGeo(new THREE.SphereGeometry(0.066, 7, 6)),
+    hairBackBraid: tagSharedGeo(new THREE.CapsuleGeometry(0.065, 0.16, 4, 7)),
+    hairBob: tagSharedGeo(new THREE.CylinderGeometry(0.118, 0.142, 0.17, 10)),
+    doekWrap: tagSharedGeo(new THREE.SphereGeometry(0.136, 10, 8)),
+    doekKnot: tagSharedGeo(new THREE.SphereGeometry(0.062, 7, 6)),
     beanie: tagSharedGeo(new THREE.SphereGeometry(0.13, 9, 7)),
     capCrown: tagSharedGeo(new THREE.CylinderGeometry(0.118, 0.128, 0.09, 10)),
     capBrim: tagSharedGeo(new THREE.CylinderGeometry(0.122, 0.122, 0.018, 10, 1, false, -Math.PI * 0.42, Math.PI * 0.84)),
     capBadge: tagSharedGeo(new THREE.BoxGeometry(0.038, 0.038, 0.018)),
+    backpack: tagSharedGeo(new THREE.BoxGeometry(0.24, 0.3, 0.13)),
+    bagBody: tagSharedGeo(new THREE.BoxGeometry(0.18, 0.22, 0.1)),
+    bagHandle: tagSharedGeo(new THREE.TorusGeometry(0.055, 0.009, 4, 8, Math.PI)),
+    caneShaft: tagSharedGeo(new THREE.CylinderGeometry(0.012, 0.01, 0.82, 6)),
+    caneHandle: tagSharedGeo(new THREE.BoxGeometry(0.024, 0.024, 0.095)),
   };
   return sharedHumanGeos;
 }
@@ -4829,10 +4884,23 @@ function getCachedHumanMat(
 
 const SA_SKIN_TONES = [0x4a2c1a, 0x6b3f24, 0x8d5534, 0xb57c52, 0xd4a17a, 0xe8bfa0];
 const SA_HAIR_COLORS = [0x09090b, 0x18181b, 0x271c15, 0x3f2314];
+const SA_ELDER_HAIR_COLORS = [0xd4d4d8, 0x9ca3af, 0x71717a];
 const SA_BEANIE_COLORS = [0xeab308, 0xdc2626, 0x15803d, 0x1e293b, 0x0284c7];
+const SA_DOEK_COLORS = [0xd97706, 0xbe123c, 0x0f766e, 0x7c3aed, 0x1d4ed8, 0xeab308];
+const SA_BAG_COLORS = [0x0284c7, 0xeab308, 0xdc2626, 0x16a34a, 0xf8fafc];
 
 export type HumanRole = 'civilian' | 'saps' | 'security' | 'driver';
-export type HumanHairStyle = 'afro' | 'fade' | 'braids' | 'beanie' | 'cap' | 'saps-cap';
+export type HumanHairStyle =
+  | 'afro'
+  | 'fade'
+  | 'braids'
+  | 'bob'
+  | 'doek'
+  | 'beanie'
+  | 'cap'
+  | 'flatcap'
+  | 'bald'
+  | 'saps-cap';
 
 interface SharedWeaponGeos {
   pistolFrame: THREE.BufferGeometry;
@@ -4983,14 +5051,43 @@ export function build3DRifleMesh(): THREE.Group {
 export function createPedestrian(
   shirtColor = 0xf59e0b,
   pantsColor = 0x1e293b,
-  options?: { role?: HumanRole; seed?: number; hairStyle?: HumanHairStyle }
+  options?: {
+    role?: HumanRole;
+    seed?: number;
+    hairStyle?: HumanHairStyle;
+    gender?: HumanGender;
+    ageGroup?: HumanAgeGroup;
+    build?: HumanBuild;
+    carryBag?: boolean;
+  }
 ): PedestrianRig {
-  const seed = options?.seed ?? Math.abs(shirtColor + pantsColor) % 97;
+  const seed = Math.abs(options?.seed ?? Math.abs(shirtColor + pantsColor) % 97);
   const role: HumanRole = options?.role ?? 'civilian';
   const geos = getSharedHumanGeometries();
 
+  // Resolve visible Gender, Age Group, and Body Build
+  const gender: HumanGender =
+    options?.gender ?? (role === 'driver' ? 'male' : seed % 2 === 0 ? 'female' : 'male');
+
+  const agePool: HumanAgeGroup[] = ['youth', 'adult', 'adult', 'elder', 'adult'];
+  const ageGroup: HumanAgeGroup =
+    options?.ageGroup ?? (role === 'civilian' ? agePool[seed % agePool.length] : 'adult');
+
+  const buildPool: HumanBuild[] = ['slim', 'average', 'heavy', 'average'];
+  const build: HumanBuild =
+    options?.build ??
+    (ageGroup === 'youth'
+      ? seed % 3 === 0
+        ? 'average'
+        : 'slim'
+      : buildPool[(seed + 1) % buildPool.length]);
+
   const skinHex = SA_SKIN_TONES[seed % SA_SKIN_TONES.length];
-  const hairHex = SA_HAIR_COLORS[seed % SA_HAIR_COLORS.length];
+  const hairHex =
+    ageGroup === 'elder'
+      ? SA_ELDER_HAIR_COLORS[seed % SA_ELDER_HAIR_COLORS.length]
+      : SA_HAIR_COLORS[seed % SA_HAIR_COLORS.length];
+
   // Authentic Blue SAPS uniform & Black SRG Security tactical uniform
   const resolvedShirtHex =
     role === 'saps' ? 0x1d4ed8 : role === 'security' ? 0x0f172a : shirtColor;
@@ -5001,7 +5098,9 @@ export function createPedestrian(
   const hairMat = getCachedHumanMat(hairHex, 0.9);
   const eyeWhiteMat = getCachedHumanMat(0xf1f5f9, 0.35);
   const eyeMat = getCachedHumanMat(0x09090b, 0.25);
+  const lipMat = getCachedHumanMat(gender === 'female' ? 0x7f1d1d : 0x3b1e16, 0.72);
   const shirtMat = getCachedHumanMat(resolvedShirtHex, role === 'security' ? 0.72 : 0.8);
+  const collarMat = getCachedHumanMat(role === 'saps' ? 0x1e40af : 0xf8fafc, 0.78);
   const pantsMat = getCachedHumanMat(resolvedPantsHex, 0.82);
   const shoeMat = getCachedHumanMat(
     role === 'saps' || role === 'security' ? 0x09090b : seed % 2 === 0 ? 0x18181b : 0xf1f5f9,
@@ -5010,28 +5109,85 @@ export function createPedestrian(
   );
   const soleMat = getCachedHumanMat(0x1e293b, 0.85);
 
-  const styles: HumanHairStyle[] = ['afro', 'fade', 'braids', 'beanie', 'cap'];
-  const hairStyle: HumanHairStyle =
-    options?.hairStyle ?? (role === 'saps' || role === 'security' ? 'saps-cap' : styles[seed % styles.length]);
+  // Gender & Age appropriate hairstyle selection
+  const femaleYouthAdultStyles: HumanHairStyle[] = ['braids', 'bob', 'afro', 'doek', 'cap'];
+  const femaleElderStyles: HumanHairStyle[] = ['doek', 'braids', 'bob'];
+  const maleYouthAdultStyles: HumanHairStyle[] = ['fade', 'afro', 'cap', 'beanie'];
+  const maleElderStyles: HumanHairStyle[] = ['flatcap', 'bald', 'fade'];
+
+  let hairStyle: HumanHairStyle;
+  if (options?.hairStyle) {
+    hairStyle = options.hairStyle;
+  } else if (role === 'saps' || role === 'security') {
+    hairStyle = 'saps-cap';
+  } else if (gender === 'female') {
+    const arr = ageGroup === 'elder' ? femaleElderStyles : femaleYouthAdultStyles;
+    hairStyle = arr[seed % arr.length];
+  } else {
+    const arr = ageGroup === 'elder' ? maleElderStyles : maleYouthAdultStyles;
+    hairStyle = arr[seed % arr.length];
+  }
 
   const group = new THREE.Group();
   const bodyRoot = new THREE.Group();
   group.add(bodyRoot);
 
+  // Realistic human height & girth scaling by Age, Gender, and Build
+  const baseHeightScale =
+    ageGroup === 'youth'
+      ? 0.83 + (seed % 4) * 0.015
+      : ageGroup === 'elder'
+        ? 0.91 + (seed % 3) * 0.015
+        : gender === 'female'
+          ? 0.95 + (seed % 4) * 0.018
+          : 0.99 + (seed % 4) * 0.02;
+
+  const buildWidth =
+    build === 'slim' ? 0.86 : build === 'heavy' ? 1.24 : 1.0;
+  const buildDepth =
+    build === 'slim' ? 0.85 : build === 'heavy' ? 1.27 : 1.0;
+  const genderWidthMul = gender === 'female' ? 0.94 : 1.03;
+
+  bodyRoot.scale.set(buildWidth * genderWidthMul, baseHeightScale, buildDepth);
+
   // Torso group pivoted at hip height (y = 0.84)
   const torso = new THREE.Group();
   torso.position.set(0, 0.84, 0);
+  if (ageGroup === 'elder' && role === 'civilian') {
+    torso.rotation.x = 0.06; // subtle realistic elder posture
+  }
   bodyRoot.add(torso);
 
   const pelvis = new THREE.Mesh(geos.pelvis, pantsMat);
-  pelvis.scale.set(1.06, 1.0, 0.66);
+  pelvis.scale.set(
+    gender === 'female' ? 1.16 : 1.03,
+    1.0,
+    gender === 'female' ? 0.78 : 0.66
+  );
   pelvis.position.y = 0.05;
-  const chest = new THREE.Mesh(geos.torso, shirtMat);
+
+  const chest = new THREE.Mesh(
+    gender === 'female' && role === 'civilian' ? geos.femaleTorso : geos.torso,
+    shirtMat
+  );
   chest.position.y = 0.31;
   chest.castShadow = true;
+
   const neck = new THREE.Mesh(geos.neck, skinMat);
   neck.position.y = 0.555;
-  torso.add(pelvis, chest, neck);
+
+  const collar = new THREE.Mesh(geos.collar, collarMat);
+  collar.rotation.x = Math.PI / 2;
+  collar.position.y = 0.525;
+  torso.add(pelvis, chest, neck, collar);
+
+  // Youth casual/school backpack
+  if (ageGroup === 'youth' && role === 'civilian' && seed % 2 === 0) {
+    const packMat = getCachedHumanMat(SA_BEANIE_COLORS[(seed + 3) % SA_BEANIE_COLORS.length], 0.82);
+    const pack = new THREE.Mesh(geos.backpack, packMat);
+    pack.position.set(0, 0.32, -0.155);
+    torso.add(pack);
+  }
 
   // Uniform tactical gear for Blue SAPS & Black SRG Security
   if (role === 'saps' || role === 'security') {
@@ -5075,16 +5231,19 @@ export function createPedestrian(
     torso.add(carrier, stripe, badge, belt, holster, epL, epR, radio);
   }
 
-  // Head + Sculpted Facial Features + Hairstyles
+  // Head + Sculpted Facial Features + Age/Gender Hairstyles
   const head = new THREE.Group();
   head.position.set(0, 0.665, 0);
+  // Subtle proportional head scale so youth look slightly younger and adults realistic
+  const headScale = ageGroup === 'youth' ? 1.06 : 0.98;
+  head.scale.setScalar(headScale);
   torso.add(head);
 
   const cranium = new THREE.Mesh(geos.head, skinMat);
   cranium.scale.set(0.92, 1.08, 0.96);
   cranium.castShadow = true;
   const jaw = new THREE.Mesh(geos.jaw, skinMat);
-  jaw.scale.set(0.88, 0.72, 0.86);
+  jaw.scale.set(gender === 'male' ? 0.94 : 0.82, 0.72, 0.86);
   jaw.position.set(0, -0.056, 0.018);
 
   const eyeWL = new THREE.Mesh(geos.eyeWhite, eyeWhiteMat);
@@ -5102,7 +5261,7 @@ export function createPedestrian(
   const nose = new THREE.Mesh(geos.nose, skinMat);
   nose.rotation.x = Math.PI * 0.42;
   nose.position.set(0, -0.01, 0.118);
-  const mouth = new THREE.Mesh(geos.mouth, hairMat);
+  const mouth = new THREE.Mesh(geos.mouth, lipMat);
   mouth.position.set(0, -0.054, 0.106);
   const earL = new THREE.Mesh(geos.ear, skinMat);
   earL.scale.set(0.55, 1.15, 0.82);
@@ -5111,6 +5270,14 @@ export function createPedestrian(
   earR.scale.set(0.55, 1.15, 0.82);
   earR.position.set(0.108, 0.002, -0.005);
   head.add(cranium, jaw, eyeWL, eyeWR, eyeL, eyeR, browL, browR, nose, mouth, earL, earR);
+
+  // Subtle beard/goatee for adult & elder males
+  if (gender === 'male' && ageGroup !== 'youth' && seed % 2 === 1) {
+    const beard = new THREE.Mesh(geos.beard, hairMat);
+    beard.scale.set(0.95, 0.78, 0.88);
+    beard.position.set(0, -0.068, 0.028);
+    head.add(beard);
+  }
 
   if (hairStyle === 'afro') {
     const afro = new THREE.Mesh(geos.afro, hairMat);
@@ -5125,7 +5292,32 @@ export function createPedestrian(
     crown.position.set(0, 0.036, -0.015);
     const bun = new THREE.Mesh(geos.braidBun, hairMat);
     bun.position.set(0, 0.028, -0.14);
-    head.add(crown, bun);
+    const back = new THREE.Mesh(geos.hairBackBraid, hairMat);
+    back.rotation.x = 0.18;
+    back.position.set(0, -0.075, -0.105);
+    head.add(crown, bun, back);
+  } else if (hairStyle === 'bob') {
+    const bob = new THREE.Mesh(geos.hairBob, hairMat);
+    bob.position.set(0, 0.022, -0.024);
+    const topCap = new THREE.Mesh(geos.braidCrown, hairMat);
+    topCap.position.set(0, 0.048, -0.01);
+    head.add(bob, topCap);
+  } else if (hairStyle === 'doek') {
+    const doekMat = getCachedHumanMat(SA_DOEK_COLORS[seed % SA_DOEK_COLORS.length], 0.84);
+    const wrap = new THREE.Mesh(geos.doekWrap, doekMat);
+    wrap.scale.set(0.98, 0.92, 1.02);
+    wrap.position.set(0, 0.068, -0.01);
+    const knot = new THREE.Mesh(geos.doekKnot, doekMat);
+    knot.position.set(0.045, 0.145, 0.045);
+    head.add(wrap, knot);
+  } else if (hairStyle === 'flatcap') {
+    const flatMat = getCachedHumanMat(seed % 2 === 0 ? 0x475569 : 0x57534e, 0.86);
+    const crown = new THREE.Mesh(geos.capCrown, flatMat);
+    crown.scale.set(1.06, 0.72, 1.15);
+    crown.position.set(0, 0.082, 0.01);
+    const brim = new THREE.Mesh(geos.capBrim, flatMat);
+    brim.position.set(0, 0.056, 0.052);
+    head.add(crown, brim);
   } else if (hairStyle === 'beanie') {
     const beanie = new THREE.Mesh(geos.beanie, getCachedHumanMat(SA_BEANIE_COLORS[seed % SA_BEANIE_COLORS.length], 0.85));
     beanie.scale.set(0.94, 0.86, 0.96);
@@ -5153,9 +5345,10 @@ export function createPedestrian(
   }
 
   // Hierarchical Articulated Arms (Shoulder Cap -> Upper Arm -> Elbow -> Forearm -> Hand)
+  const shoulderHalfW = gender === 'female' ? 0.198 : 0.228;
   const buildArm = (side: -1 | 1) => {
     const shoulder = new THREE.Group();
-    shoulder.position.set(side * 0.225, 0.465, 0);
+    shoulder.position.set(side * shoulderHalfW, 0.465, 0);
     const cap = new THREE.Mesh(geos.shoulderCap, shirtMat);
     const upper = new THREE.Mesh(geos.upperArm, shirtMat);
     upper.position.y = -0.115;
@@ -5173,17 +5366,43 @@ export function createPedestrian(
   const leftArmRig = buildArm(-1);
   const rightArmRig = buildArm(1);
 
+  // Optional shopping tote bag or elder walking cane
+  if (options?.carryBag && role === 'civilian') {
+    const bagMat = getCachedHumanMat(SA_BAG_COLORS[seed % SA_BAG_COLORS.length], 0.68);
+    const bagBody = new THREE.Mesh(geos.bagBody, bagMat);
+    bagBody.position.set(-0.02, -0.34, 0.02);
+    const bagHandle = new THREE.Mesh(geos.bagHandle, bagMat);
+    bagHandle.position.set(-0.02, -0.23, 0.02);
+    leftArmRig.elbow.add(bagBody, bagHandle);
+  }
+  if (ageGroup === 'elder' && role === 'civilian' && seed % 2 === 0) {
+    const caneMat = getCachedHumanMat(0x5c3a21, 0.65);
+    const shaft = new THREE.Mesh(geos.caneShaft, caneMat);
+    shaft.position.set(0.02, -0.61, 0.05);
+    const cHandle = new THREE.Mesh(geos.caneHandle, caneMat);
+    cHandle.position.set(0.02, -0.21, 0.03);
+    rightArmRig.elbow.add(shaft, cHandle);
+  }
+
   // Hierarchical Articulated Legs (Hip -> Thigh -> Knee Cap -> Shin -> Contoured Shoe/Boot)
+  const useSkirt = gender === 'female' && role === 'civilian' && seed % 3 !== 0;
+  if (useSkirt) {
+    const skirtMat = getCachedHumanMat(resolvedPantsHex, 0.84);
+    const skirt = new THREE.Mesh(geos.skirt, skirtMat);
+    skirt.position.set(0, 0.72, 0);
+    bodyRoot.add(skirt);
+  }
+
   const buildLeg = (side: -1 | 1) => {
     const hip = new THREE.Group();
-    hip.position.set(side * 0.092, 0.84, 0);
-    const thigh = new THREE.Mesh(geos.thigh, pantsMat);
+    hip.position.set(side * (gender === 'female' ? 0.086 : 0.094), 0.84, 0);
+    const thigh = new THREE.Mesh(geos.thigh, useSkirt ? skinMat : pantsMat);
     thigh.position.y = -0.195;
     thigh.castShadow = true;
     const knee = new THREE.Group();
     knee.position.set(0, -0.39, 0);
-    const kneeCap = new THREE.Mesh(geos.kneeCap, pantsMat);
-    const shin = new THREE.Mesh(geos.shin, pantsMat);
+    const kneeCap = new THREE.Mesh(geos.kneeCap, useSkirt ? skinMat : pantsMat);
+    const shin = new THREE.Mesh(geos.shin, useSkirt ? skinMat : pantsMat);
     shin.position.y = -0.19;
     const shoe = new THREE.Mesh(geos.shoe, shoeMat);
     shoe.position.set(0, -0.405, 0.042);
@@ -5229,6 +5448,9 @@ export function createPedestrian(
     rightLeg: rightLegRig.hip,
     weaponPistol,
     weaponRifle,
+    gender,
+    ageGroup,
+    build,
   };
 }
 
@@ -5277,7 +5499,7 @@ export function animateHumanWalk(rig: PedestrianRig, phase: number, speedFactor 
   const c = Math.cos(phase);
 
   rig.bodyRoot.position.y = Math.abs(s) * 0.032 * amp;
-  rig.torso.rotation.x = 0.06 * amp;
+  rig.torso.rotation.x = (rig.ageGroup === 'elder' ? 0.09 : 0.06) * amp;
   rig.torso.rotation.y = s * 0.07 * amp;
   rig.head.rotation.x = 0;
 
@@ -5295,6 +5517,57 @@ export function animateHumanWalk(rig: PedestrianRig, phase: number, speedFactor 
   // Negative X rotation bends forearm forward/up at the elbow
   rig.leftElbow.rotation.x = -(0.22 + Math.max(0, -s) * 0.42) * amp;
   rig.rightElbow.rotation.x = -(0.22 + Math.max(0, s) * 0.42) * amp;
+}
+
+export function animateHumanSprint(rig: PedestrianRig, phase: number, armsUp = false) {
+  const s = Math.sin(phase);
+  const c = Math.cos(phase);
+
+  rig.bodyRoot.position.y = Math.abs(s) * 0.062;
+  rig.torso.rotation.x = armsUp ? 0.16 : 0.24;
+  rig.torso.rotation.y = s * 0.12;
+  rig.head.rotation.x = -0.14;
+
+  // High-stride running leg mechanics
+  rig.leftHip.rotation.x = s * 0.92;
+  rig.rightHip.rotation.x = -s * 0.92;
+  rig.leftKnee.rotation.x = Math.max(0.12, -c * 1.05 + 0.42);
+  rig.rightKnee.rotation.x = Math.max(0.12, c * 1.05 + 0.42);
+
+  if (armsUp) {
+    // Panicked civilian running with arms flared / shielding head
+    rig.leftShoulder.rotation.set(-1.35 + s * 0.22, 0, 0.35);
+    rig.rightShoulder.rotation.set(-1.35 - s * 0.22, 0, -0.35);
+    rig.leftElbow.rotation.x = -1.1;
+    rig.rightElbow.rotation.x = -1.1;
+  } else {
+    // Athletic / fleeing suspect sprint arm pump
+    rig.leftShoulder.rotation.z = 0.08;
+    rig.rightShoulder.rotation.z = -0.08;
+    rig.leftShoulder.rotation.x = -s * 0.88;
+    rig.rightShoulder.rotation.x = s * 0.88;
+    rig.leftElbow.rotation.x = -1.15 - Math.max(0, -s) * 0.35;
+    rig.rightElbow.rotation.x = -1.15 - Math.max(0, s) * 0.35;
+  }
+}
+
+export function animateHumanPanicCrouch(rig: PedestrianRig, elapsed: number, phaseOffset = 0) {
+  const tremble = Math.sin(elapsed * 16 + phaseOffset) * 0.03;
+  rig.bodyRoot.position.y = -0.32;
+  rig.torso.rotation.x = 0.42 + tremble;
+  rig.torso.rotation.y = Math.sin(elapsed * 4 + phaseOffset) * 0.14;
+  rig.head.rotation.x = 0.32;
+
+  rig.leftHip.rotation.x = -1.05;
+  rig.rightHip.rotation.x = -1.02;
+  rig.leftKnee.rotation.x = 1.48;
+  rig.rightKnee.rotation.x = 1.44;
+
+  // Hands raised shielding head & neck from gunfire
+  rig.leftShoulder.rotation.set(-2.05, 0.22, 0.28);
+  rig.rightShoulder.rotation.set(-2.05, -0.22, -0.28);
+  rig.leftElbow.rotation.x = -1.35;
+  rig.rightElbow.rotation.x = -1.35;
 }
 
 export function animateHumanWave(rig: PedestrianRig, elapsed: number, phaseOffset = 0) {

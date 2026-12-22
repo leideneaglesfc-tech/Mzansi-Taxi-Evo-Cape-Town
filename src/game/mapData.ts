@@ -1,5 +1,10 @@
 import { GlbVehicleRosterEntry, RankLocation } from '../types/game';
 
+const ASSET_BASE = (() => {
+  const base = import.meta.env.BASE_URL || '/';
+  return base.endsWith('/') ? base : `${base}/`;
+})();
+
 /**
  * Easy-to-extend Civilian Traffic & Parked Vehicle GLB Roster.
  * Add any new .glb into public/ and append an entry here.
@@ -8,7 +13,7 @@ export const TRAFFIC_GLB_MODELS: GlbVehicleRosterEntry[] = [
   {
     id: 'corolla-e180-2014',
     label: 'Toyota Corolla E180 Sedan',
-    path: '/2014_toyota_corolla_e180_eu_with_interior.glb',
+    path: `${ASSET_BASE}2014_toyota_corolla_e180_eu_with_interior.glb`,
     fallbackPath: 'procedural:sedan',
     targetLength: 4.62,
     kind: 'sedan',
@@ -19,7 +24,7 @@ export const TRAFFIC_GLB_MODELS: GlbVehicleRosterEntry[] = [
   {
     id: 'vw-golf-gti-white',
     label: 'VW Golf GTI Mk7 (White)',
-    path: '/2014_volkswagen_golf_gti_mk7.glb',
+    path: `${ASSET_BASE}2014_volkswagen_golf_gti_mk7.glb`,
     fallbackPath: 'procedural:hatchback',
     targetLength: 4.27,
     kind: 'sedan',
@@ -30,7 +35,7 @@ export const TRAFFIC_GLB_MODELS: GlbVehicleRosterEntry[] = [
   {
     id: 'suzuki-s-presso',
     label: 'Suzuki S-Presso Hatchback',
-    path: '/suzuki_s-presso.glb',
+    path: `${ASSET_BASE}suzuki_s-presso.glb`,
     fallbackPath: 'procedural:hatchback',
     targetLength: 3.66,
     kind: 'sedan',
@@ -63,7 +68,7 @@ export const TRAFFIC_GLB_MODELS: GlbVehicleRosterEntry[] = [
   {
     id: 'ford-ranger-2023',
     label: 'Ford Ranger Sport Pickup',
-    path: encodeURI('/Ford Ranger 2023 Sport.glb'),
+    path: `${ASSET_BASE}${encodeURI('Ford Ranger 2023 Sport.glb')}`,
     fallbackPath: 'procedural:ford-ranger',
     targetLength: 5.37,
     kind: 'bakkie',
@@ -74,7 +79,7 @@ export const TRAFFIC_GLB_MODELS: GlbVehicleRosterEntry[] = [
   {
     id: 'nissan-4x4-traffic',
     label: 'Nissan 4x4 Double Cab',
-    path: '/nissan_4x4.glb',
+    path: `${ASSET_BASE}nissan_4x4.glb`,
     fallbackPath: 'procedural:nissan-4x4',
     targetLength: 5.26,
     kind: 'bakkie',
@@ -85,8 +90,8 @@ export const TRAFFIC_GLB_MODELS: GlbVehicleRosterEntry[] = [
   {
     id: 'ford-everest-2018',
     label: 'Ford Everest 2018 (Brown)',
-    path: '/2018_ford_everestendeavour.glb',
-    fallbackPath: '/2018_ford_everestendeavour.glb',
+    path: `${ASSET_BASE}2018_ford_everestendeavour.glb`,
+    fallbackPath: `${ASSET_BASE}2018_ford_everestendeavour.glb`,
     targetLength: 4.89,
     kind: 'bakkie',
     trafficKind: 'bakkie',
@@ -96,7 +101,7 @@ export const TRAFFIC_GLB_MODELS: GlbVehicleRosterEntry[] = [
   {
     id: 'fortuner-2015',
     label: 'Toyota Fortuner 2015',
-    path: '/2015_toyota_fortuner.glb',
+    path: `${ASSET_BASE}2015_toyota_fortuner.glb`,
     fallbackPath: 'procedural:nissan-4x4',
     targetLength: 4.80,
     kind: 'bakkie',
@@ -107,8 +112,8 @@ export const TRAFFIC_GLB_MODELS: GlbVehicleRosterEntry[] = [
   {
     id: 'ford-transit-l2h2',
     label: 'Ford Transit Delivery Van',
-    path: '/ford_transit_l2h2.glb',
-    fallbackPath: '/ford_transit_l2h2.glb',
+    path: `${ASSET_BASE}ford_transit_l2h2.glb`,
+    fallbackPath: `${ASSET_BASE}ford_transit_l2h2.glb`,
     targetLength: 5.53,
     kind: 'bakkie',
     trafficKind: 'bakkie',
@@ -120,8 +125,8 @@ export const TRAFFIC_GLB_MODELS: GlbVehicleRosterEntry[] = [
   {
     id: 'toyota-hiace-glx-2020',
     label: 'Toyota Quantum GLX Minibus',
-    path: '/toyota_hiace_passenger_van_l2h3_glx_2020.glb',
-    fallbackPath: '/toyota_hiace_passenger_van_l2h3_glx_2020.glb',
+    path: `${ASSET_BASE}toyota_hiace_passenger_van_l2h3_glx_2020.glb`,
+    fallbackPath: `${ASSET_BASE}toyota_hiace_passenger_van_l2h3_glx_2020.glb`,
     targetLength: 5.38,
     kind: 'taxi',
     trafficKind: 'rival-taxi',
@@ -138,8 +143,8 @@ export const EMERGENCY_GLB_MODELS: GlbVehicleRosterEntry[] = [
   {
     id: 'metro-gti-mk7',
     label: 'Metro Police Golf GTI Mk7',
-    path: '/2014_volkswagen_golf_gti_mk7.glb',
-    fallbackPath: '/2014_volkswagen_golf_gti_mk7.glb',
+    path: `${ASSET_BASE}2014_volkswagen_golf_gti_mk7.glb`,
+    fallbackPath: `${ASSET_BASE}2014_volkswagen_golf_gti_mk7.glb`,
     targetLength: 4.27,
     kind: 'metro',
     trafficKind: 'metro',
@@ -151,8 +156,8 @@ export const EMERGENCY_GLB_MODELS: GlbVehicleRosterEntry[] = [
   {
     id: 'wc-traffic-unmarked-gti',
     label: 'WC Traffic Unmarked Golf GTI Mk7',
-    path: '/2014_volkswagen_golf_gti_mk7.glb',
-    fallbackPath: '/2014_volkswagen_golf_gti_mk7.glb',
+    path: `${ASSET_BASE}2014_volkswagen_golf_gti_mk7.glb`,
+    fallbackPath: `${ASSET_BASE}2014_volkswagen_golf_gti_mk7.glb`,
     targetLength: 4.27,
     kind: 'metro',
     trafficKind: 'metro',
@@ -164,8 +169,8 @@ export const EMERGENCY_GLB_MODELS: GlbVehicleRosterEntry[] = [
   {
     id: 'saps-detective-nissan-4x4',
     label: 'SAPS Detective Unmarked SUV',
-    path: '/nissan_4x4.glb',
-    fallbackPath: '/2018_ford_everestendeavour.glb',
+    path: `${ASSET_BASE}nissan_4x4.glb`,
+    fallbackPath: `${ASSET_BASE}2018_ford_everestendeavour.glb`,
     targetLength: 5.05,
     kind: 'saps',
     trafficKind: 'saps',
@@ -177,8 +182,8 @@ export const EMERGENCY_GLB_MODELS: GlbVehicleRosterEntry[] = [
   {
     id: 'metro-navara-2021',
     label: 'Metro Police Tactical SUV',
-    path: '/nissan_navara_2021_calibre_e.glb',
-    fallbackPath: '/2018_ford_everestendeavour.glb',
+    path: `${ASSET_BASE}nissan_navara_2021_calibre_e.glb`,
+    fallbackPath: `${ASSET_BASE}2018_ford_everestendeavour.glb`,
     targetLength: 5.05,
     kind: 'metro',
     trafficKind: 'metro',
@@ -190,8 +195,8 @@ export const EMERGENCY_GLB_MODELS: GlbVehicleRosterEntry[] = [
   {
     id: 'saps-navara-2021',
     label: 'SAPS Tactical Response SUV',
-    path: '/nissan_navara_2021_calibre_e.glb',
-    fallbackPath: '/2018_ford_everestendeavour.glb',
+    path: `${ASSET_BASE}nissan_navara_2021_calibre_e.glb`,
+    fallbackPath: `${ASSET_BASE}2018_ford_everestendeavour.glb`,
     targetLength: 5.05,
     kind: 'saps',
     trafficKind: 'saps',
@@ -203,8 +208,8 @@ export const EMERGENCY_GLB_MODELS: GlbVehicleRosterEntry[] = [
   {
     id: 'saps-gti-mk7',
     label: 'SAPS Highway Patrol GTI Mk7',
-    path: '/2014_volkswagen_golf_gti_mk7.glb',
-    fallbackPath: '/2014_volkswagen_golf_gti_mk7.glb',
+    path: `${ASSET_BASE}2014_volkswagen_golf_gti_mk7.glb`,
+    fallbackPath: `${ASSET_BASE}2014_volkswagen_golf_gti_mk7.glb`,
     targetLength: 4.27,
     kind: 'saps',
     trafficKind: 'saps',
@@ -216,8 +221,8 @@ export const EMERGENCY_GLB_MODELS: GlbVehicleRosterEntry[] = [
   {
     id: 'saps-corolla-e180',
     label: 'SAPS Visible Policing Corolla',
-    path: '/2014_toyota_corolla_e180_eu_with_interior.glb',
-    fallbackPath: '/2014_volkswagen_golf_gti_mk7.glb',
+    path: `${ASSET_BASE}2014_toyota_corolla_e180_eu_with_interior.glb`,
+    fallbackPath: `${ASSET_BASE}2014_volkswagen_golf_gti_mk7.glb`,
     targetLength: 4.62,
     kind: 'saps',
     trafficKind: 'saps',
@@ -229,8 +234,8 @@ export const EMERGENCY_GLB_MODELS: GlbVehicleRosterEntry[] = [
   {
     id: 'saps-gti-4',
     label: 'SAPS Highway GTI Unit',
-    path: '/Saps_GTI-Update4.glb',
-    fallbackPath: '/2014_volkswagen_golf_gti_mk7.glb',
+    path: `${ASSET_BASE}Saps_GTI-Update4.glb`,
+    fallbackPath: `${ASSET_BASE}2014_volkswagen_golf_gti_mk7.glb`,
     targetLength: 4.28,
     kind: 'saps',
     trafficKind: 'saps',
@@ -240,8 +245,8 @@ export const EMERGENCY_GLB_MODELS: GlbVehicleRosterEntry[] = [
   {
     id: 'saps-gti-5',
     label: 'SAPS Interceptor GTI',
-    path: '/Saps_GTI-Update5.glb',
-    fallbackPath: '/2014_volkswagen_golf_gti_mk7.glb',
+    path: `${ASSET_BASE}Saps_GTI-Update5.glb`,
+    fallbackPath: `${ASSET_BASE}2014_volkswagen_golf_gti_mk7.glb`,
     targetLength: 4.28,
     kind: 'metro',
     trafficKind: 'metro',
@@ -251,8 +256,8 @@ export const EMERGENCY_GLB_MODELS: GlbVehicleRosterEntry[] = [
   {
     id: 'saps-hilux-3',
     label: 'SAPS Prisoner Transporter Van',
-    path: '/Saps_Hilux-Update3.glb',
-    fallbackPath: '/ford_transit_l2h2.glb',
+    path: `${ASSET_BASE}Saps_Hilux-Update3.glb`,
+    fallbackPath: `${ASSET_BASE}ford_transit_l2h2.glb`,
     targetLength: 5.53,
     kind: 'saps',
     trafficKind: 'saps',
@@ -262,8 +267,8 @@ export const EMERGENCY_GLB_MODELS: GlbVehicleRosterEntry[] = [
   {
     id: 'srg-security-everest',
     label: 'SRG Security Everest 2023',
-    path: '/SRG_security_Everest_2023.glb',
-    fallbackPath: '/2018_ford_everestendeavour.glb',
+    path: `${ASSET_BASE}SRG_security_Everest_2023.glb`,
+    fallbackPath: `${ASSET_BASE}2018_ford_everestendeavour.glb`,
     targetLength: 4.90,
     kind: 'security',
     trafficKind: 'security',
@@ -272,8 +277,8 @@ export const EMERGENCY_GLB_MODELS: GlbVehicleRosterEntry[] = [
   {
     id: 'wc-ems-ambulance',
     label: 'WC EMS 10177 Ambulance',
-    path: '/ambulance_with_interior.glb',
-    fallbackPath: '/ford_transit_l2h2.glb',
+    path: `${ASSET_BASE}ambulance_with_interior.glb`,
+    fallbackPath: `${ASSET_BASE}ford_transit_l2h2.glb`,
     targetLength: 5.60,
     kind: 'ambulance',
     trafficKind: 'ambulance',

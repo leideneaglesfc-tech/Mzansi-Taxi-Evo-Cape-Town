@@ -18,7 +18,7 @@ export const InstallExportModal: React.FC<InstallExportModalProps> = ({ open, on
         <div className="flex items-center justify-between border-b border-white/10 pb-3 mb-4">
           <h2 className="text-lg font-display font-bold text-white flex items-center gap-2.5">
             <img
-              src="/pwa-192x192.png"
+              src={`${import.meta.env.BASE_URL}pwa-192x192.png`}
               alt="Mzansi Law and Taxi Simulator App Icon"
               className="w-8 h-8 rounded-lg border border-amber-400/40 shadow"
             />

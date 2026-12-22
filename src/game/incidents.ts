@@ -12,6 +12,16 @@ export interface IncidentSuspect {
   rig: PedestrianRig;
   x: number; // world x
   z: number; // world z
+  originX: number;
+  originZ: number;
+  vx: number;
+  vz: number;
+  walkPhase: number;
+  sprintSpeed: number;
+  fleeing: boolean;
+  aimPauseTimer: number;
+  evadeSeed: number;
+  weaponKind: 'pistol' | 'rifle';
   hp: number;
   maxHp: number;
   neutralized: boolean;
@@ -294,17 +304,25 @@ export function buildRobberyIncidentScene(
   cashBag.position.set(-0.6, 0.22, 0.8);
   group.add(cashBag);
 
-  // Armed suspects with real 3D rifle / pistol meshes
+  // Armed suspects with real 3D rifle / pistol meshes (ready to sprint & flee)
   for (let i = 0; i < suspectCount; i++) {
     const offX = (i - (suspectCount - 1) / 2) * 3.4;
     const offZ = 1.6 + (i % 2) * 1.4;
-    const rig = createPedestrian(i % 2 === 0 ? 0x18181b : 0x7f1d1d, 0x0f172a, { role: 'civilian', seed: 40 + i * 7 });
+    const isRifle = i % 2 === 0;
+    const rig = createPedestrian(isRifle ? 0x18181b : 0x7f1d1d, 0x0f172a, {
+      role: 'civilian',
+      seed: 40 + i * 7,
+      gender: i === 2 ? 'female' : 'male',
+      ageGroup: 'adult',
+      build: isRifle ? 'average' : 'slim',
+      hairStyle: isRifle ? 'beanie' : 'cap',
+    });
     rig.group.position.set(offX, 0, offZ);
     rig.rightShoulder.rotation.set(-1.38, 0, -0.05);
     rig.rightElbow.rotation.set(-0.1, 0, 0);
     rig.leftShoulder.rotation.set(-1.18, 0.35, 0.22);
 
-    const gun = i % 2 === 0 ? build3DRifleMesh() : build3DPistolMesh();
+    const gun = isRifle ? build3DRifleMesh() : build3DPistolMesh();
     gun.position.set(0, -0.22, 0.03);
     gun.rotation.x = Math.PI / 2;
     rig.rightElbow.add(gun);
@@ -315,6 +333,16 @@ export function buildRobberyIncidentScene(
       rig,
       x: x + offX,
       z: z + offZ,
+      originX: x,
+      originZ: z,
+      vx: 0,
+      vz: 0,
+      walkPhase: i * 1.1,
+      sprintSpeed: 5.4 + (i % 3) * 0.55,
+      fleeing: false,
+      aimPauseTimer: 0,
+      evadeSeed: i * 2.1 + 0.6,
+      weaponKind: isRifle ? 'rifle' : 'pistol',
       hp: 100,
       maxHp: 100,
       neutralized: false,
