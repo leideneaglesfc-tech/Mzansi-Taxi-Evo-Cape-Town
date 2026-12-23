@@ -213,6 +213,9 @@ interface TrafficAgent {
   tacticalTask?: 'patrol' | 'backup_robbery' | 'backup_protest' | 'escort_delivery';
   escortTargetIdx?: number;
   suppressionCooldown?: number;
+  hostileRival?: boolean;
+  rivalFireCooldown?: number;
+  rivalDisabledTimer?: number;
   navX?: number;
   navZ?: number;
   navHeading?: number;
@@ -865,10 +868,10 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       { rosterId: 'trt-suburban-cruiser', color: '#0b0f17', aggressive: false },
       { rosterId: 'toyota-hiace-glx-2020', color: '#f8fafc', aggressive: true },
       { rosterId: 'hatchback-city', color: '#0284c7', aggressive: false },
-      { rosterId: 'sedan-city', color: '#334155', aggressive: false },
+      { rosterId: 'toyota-hiace-glx-2020', color: '#e2e8f0', aggressive: true },
       { rosterId: 'ford-ranger-2023', color: '#1d4ed8', aggressive: false },
       { rosterId: 'wc-ems-ambulance', aggressive: false },
-      { rosterId: 'vw-golf-gti-white', color: '#f8fafc', aggressive: true },
+      { rosterId: 'toyota-hiace-glx-2020', color: '#fef3c7', aggressive: true },
       { rosterId: 'ford-everest-2018', color: '#6b4226', aggressive: false },
       { rosterId: 'ford-transit-l2h2', color: '#f8fafc', aggressive: false },
       { rosterId: 'sedan-city', color: '#0f766e', aggressive: false },
@@ -2778,14 +2781,16 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       },
       toggleWeapon: () => {
         const canUse =
+          phys.role === 'taxi' ||
           phys.role === 'saps' ||
           phys.role === 'metro' ||
           phys.role === 'security' ||
+          phys.vehicleKind === 'taxi' ||
           phys.vehicleKind === 'saps' ||
           phys.vehicleKind === 'metro' ||
           phys.vehicleKind === 'security';
         if (!canUse) {
-          propsRef.current.onVoiceToast('Notice', 'Service firearms are reserved for SAPS / Metro / Tactical Response officers.', 'radio');
+          propsRef.current.onVoiceToast('Notice', 'Firearms are carried by Taxi Drivers and SAPS / Metro / TRT units.', 'radio');
           return;
         }
         phys.weaponDrawn = !phys.weaponDrawn;
@@ -2793,14 +2798,16 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         propsRef.current.onVoiceToast(
           phys.weaponKind === 'rifle' ? 'R5 Rifle' : '9mm Sidearm',
           phys.weaponDrawn ? 'Weapon drawn & ready!' : 'Weapon holstered.',
-          'police'
+          phys.role === 'taxi' ? 'gaardjie' : 'police'
         );
       },
       switchWeapon: () => {
         const canUse =
+          phys.role === 'taxi' ||
           phys.role === 'saps' ||
           phys.role === 'metro' ||
           phys.role === 'security' ||
+          phys.vehicleKind === 'taxi' ||
           phys.vehicleKind === 'saps' ||
           phys.vehicleKind === 'metro' ||
           phys.vehicleKind === 'security';
@@ -2813,8 +2820,8 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         audioEngine.playReload();
         propsRef.current.onVoiceToast(
           'Armory',
-          `Switched to ${phys.weaponKind === 'rifle' ? 'R5 Tactical Rifle (30 rnds)' : '9mm Service Sidearm (15 rnds)'}`,
-          'police'
+          `Switched to ${phys.weaponKind === 'rifle' ? 'R5 Tactical Rifle (30 rnds)' : '9mm Pistol (15 rnds)'}`,
+          phys.role === 'taxi' ? 'gaardjie' : 'police'
         );
       },
       reloadWeapon: () => {
@@ -2825,9 +2832,11 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       },
       fireWeapon: () => {
         const canUse =
+          phys.role === 'taxi' ||
           phys.role === 'saps' ||
           phys.role === 'metro' ||
           phys.role === 'security' ||
+          phys.vehicleKind === 'taxi' ||
           phys.vehicleKind === 'saps' ||
           phys.vehicleKind === 'metro' ||
           phys.vehicleKind === 'security';
@@ -2853,8 +2862,9 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         let hitY = originY;
         let hitZ = originZ + Math.cos(phys.heading) * 42;
         let bestDist = 75;
-        let hitKind: 'none' | 'suspect' | 'vehicle' = 'none';
+        let hitKind: 'none' | 'suspect' | 'vehicle' | 'rival_taxi' = 'none';
         let hitSuspectIdx = -1;
+        let hitRivalIdx = -1;
 
         // 1. Check armed robbery suspects (generous aim-assist for Android & PC!)
         const curIncident = activeIncidentRig;
@@ -2885,6 +2895,25 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
               hitY = 0.85;
               hitZ = sz;
               hitKind = 'vehicle';
+            }
+          }
+        }
+
+        // 3. Check nearby hostile or aggressive rival minibus taxis (Taxi Violence skirmish)
+        if (hitKind === 'none') {
+          let bestRivalDist = 68;
+          for (let aIdx = 0; aIdx < trafficAgents.length; aIdx++) {
+            const ag = trafficAgents[aIdx];
+            if (ag.kind !== 'rival-taxi' || (ag.rivalDisabledTimer ?? 0) > 0) continue;
+            const d = Math.hypot(ag.group.position.x - phys.x, ag.group.position.z - phys.z);
+            const scoreDist = ag.hostileRival ? d * 0.65 : d;
+            if (d < 68 && scoreDist < bestRivalDist) {
+              bestRivalDist = scoreDist;
+              hitRivalIdx = aIdx;
+              hitX = ag.group.position.x;
+              hitY = 0.95;
+              hitZ = ag.group.position.z;
+              hitKind = 'rival_taxi';
             }
           }
         }
@@ -2959,6 +2988,39 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
               );
             }
           }
+        } else if (hitKind === 'rival_taxi' && hitRivalIdx >= 0) {
+          const rival = trafficAgents[hitRivalIdx];
+          if (rival) {
+            const wasHostile = Boolean(rival.hostileRival);
+            rival.hostileRival = true;
+            rival.rageTimer = 8.0;
+            rival.tiresDamaged = (rival.tiresDamaged || 0) + 1;
+            rival.suspectHp = Math.max(0, (rival.suspectHp ?? 90) - (phys.weaponKind === 'rifle' ? 32 : 22));
+            rival.curSpeed *= 0.65;
+            if (rival.tiresDamaged === 2 || rival.tiresDamaged === 4) {
+              audioEngine.playTirePop();
+            }
+            // Shooting an innocent taxi unprovoked draws SAPS attention!
+            if (phys.role === 'taxi' && !wasHostile && phys.wantedLevel < 2) {
+              phys.wantedLevel = Math.min(3, phys.wantedLevel + 1);
+            }
+            if ((rival.suspectHp ?? 90) <= 0) {
+              rival.rivalDisabledTimer = 18;
+              rival.hostileRival = false;
+              rival.curSpeed = 0;
+              triggerAccidentBurst(rival.group.position.x, rival.group.position.z, 0.85, 8);
+              const bonus = phys.role === 'taxi' ? 320 : 420;
+              propsRef.current.onEarnMoney(bonus, 'Rival Taxi Shooter Neutralized');
+              propsRef.current.onVoiceToast(
+                phys.role === 'taxi' ? 'Route Control' : 'SAPS Unit',
+                `Rival taxi neutralized! +R${bonus} route security bonus!`,
+                phys.role === 'taxi' ? 'gaardjie' : 'police'
+              );
+            }
+          }
+        } else if (phys.role === 'taxi' && hitKind === 'none') {
+          // Firing wildly in the street raises local police heat
+          phys.wantedLevel = Math.min(3, phys.wantedLevel + 1);
         }
 
         if (phys.ammo === 0) {
@@ -3483,9 +3545,11 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         phys.gear = 0;
 
         const canUseWeaponNow =
+          phys.role === 'taxi' ||
           phys.role === 'saps' ||
           phys.role === 'metro' ||
           phys.role === 'security' ||
+          phys.vehicleKind === 'taxi' ||
           phys.vehicleKind === 'saps' ||
           phys.vehicleKind === 'metro' ||
           phys.vehicleKind === 'security';
@@ -4042,6 +4106,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         if (playerRig.hiaceBodyMesh) {
           playerRig.hiaceBodyMesh.visible = !hideExteriorShell;
         }
+        playerRig.slidingDoor.visible = !hideExteriorShell;
         if (playerRig.cabinInteriorGroup) {
           playerRig.cabinInteriorGroup.visible = isInteriorCam;
         }
@@ -4073,10 +4138,10 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         // Tiny latch release tick during Stage 1 only — strictly parallel (0 rad) while riding the rails
         const trackYaw = Math.sin(kickT * Math.PI) * -0.006 * (1 - slideT);
 
-        const closedDoorX = -0.964;
+        const closedDoorX = -0.925;
         const closedDoorZ = 0.08;
         playerRig.slidingDoor.position.set(
-          closedDoorX - kickT * 0.022,
+          closedDoorX - kickT * 0.052,
           1.04 + latchLift,
           closedDoorZ - slideT * 1.12
         );
@@ -4249,9 +4314,11 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         playerRig.gearStick.visible = showCockpitGauges;
         if (playerRig.cabinWeaponRack) {
           const armedShift =
-            (phys.role === 'saps' ||
+            (phys.role === 'taxi' ||
+              phys.role === 'saps' ||
               phys.role === 'metro' ||
               phys.role === 'security' ||
+              phys.vehicleKind === 'taxi' ||
               phys.vehicleKind === 'saps' ||
               phys.vehicleKind === 'metro' ||
               phys.vehicleKind === 'security') &&
@@ -4494,9 +4561,16 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
               if (totalSpeed > 2) {
                 phys.roadRage = Math.min(100, phys.roadRage + 24);
                 agent.rageTimer = 4.0;
+                if (agent.kind === 'rival-taxi' && (agent.rivalDisabledTimer ?? 0) <= 0) {
+                  agent.hostileRival = true;
+                  agent.rivalFireCooldown = Math.min(agent.rivalFireCooldown ?? 1.5, 1.2);
+                }
                 if (elapsed - phys.lastTrafficRageLine > 4.5) {
                   phys.lastTrafficRageLine = elapsed;
-                  const rageLine = pickRandom(SLANG_VOICE_LINES.roadRage);
+                  const rageLine =
+                    agent.kind === 'rival-taxi'
+                      ? pickRandom(SLANG_VOICE_LINES.taxiViolence)
+                      : pickRandom(SLANG_VOICE_LINES.roadRage);
                   propsRef.current.onVoiceToast(
                     agent.kind === 'rival-taxi' ? 'Rival Taxi Driver' : 'Angry Motorist',
                     rageLine,
@@ -4509,9 +4583,107 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           }
         }
 
+        // Rival-taxi route war & armed taxi violence (rival vs rival OR hostile rival vs player)
+        if (agent.kind === 'rival-taxi') {
+          if ((agent.rivalDisabledTimer ?? 0) > 0) {
+            agent.rivalDisabledTimer = Math.max(0, (agent.rivalDisabledTimer ?? 0) - dt);
+            mustSlow = true;
+            if (agent.rivalDisabledTimer <= 0) {
+              agent.suspectHp = 100;
+              agent.tiresDamaged = 0;
+              agent.hostileRival = false;
+            }
+          } else {
+            agent.rivalFireCooldown = Math.max(0, (agent.rivalFireCooldown ?? 0) - dt);
+
+            // Check nearby player taxi near ranks to spark route turf war
+            const nearContestedRank = CAPE_TOWN_RANKS.some(
+              (r) => Math.hypot(r.x - ax, r.z - az) < 95
+            );
+            if (
+              !agent.hostileRival &&
+              phys.role === 'taxi' &&
+              !phys.onFoot &&
+              distPlayer < 30 &&
+              agent.aggressive &&
+              nearContestedRank &&
+              Math.random() < dt * 0.28
+            ) {
+              agent.hostileRival = true;
+              agent.rageTimer = 9.0;
+              agent.rivalFireCooldown = 1.4;
+              const turfMsg = pickRandom(SLANG_VOICE_LINES.taxiViolence);
+              propsRef.current.onVoiceToast('Taxi Turf War', turfMsg, 'rage');
+              audioEngine.speakSlang(turfMsg, 'rage');
+            }
+
+            // Hostile rival taxi opens fire on player taxi with 9mm / R5
+            if (
+              agent.hostileRival &&
+              distPlayer < 48 &&
+              distPlayer > 4 &&
+              agent.rivalFireCooldown <= 0 &&
+              !propsRef.current.homeMenuOpen &&
+              !phys.gameOver
+            ) {
+              agent.rivalFireCooldown = 2.8 + Math.random() * 1.4;
+              const usesRifle = (aIdx % 3 === 0);
+              audioEngine.playGunshot(usesRifle ? 'rifle' : 'pistol');
+              triggerGunfirePanic(ax, az);
+              const hitPos = tracerGeo.getAttribute('position') as THREE.BufferAttribute;
+              hitPos.setXYZ(0, ax, 1.45, az);
+              hitPos.setXYZ(1, phys.x, 1.15, phys.z);
+              hitPos.needsUpdate = true;
+              tracerLine.visible = true;
+              muzzleFlashMesh.position.set(ax, 1.45, az);
+              muzzleFlashMesh.visible = true;
+              impactSparkMesh.position.set(phys.x, 1.15, phys.z);
+              impactSparkMesh.visible = true;
+              muzzleFlashTimer = 0.08;
+              if (!phys.onFoot) {
+                phys.health = Math.max(12, phys.health - (usesRifle ? 5 : 3));
+              }
+            } else if (agent.rivalFireCooldown <= 0 && distPlayer < 95 && !propsRef.current.homeMenuOpen) {
+              // Rival taxi vs other rival taxi shootout on roads/ranks
+              const otherRival = trafficAgents.find(
+                (o, oIdx) =>
+                  oIdx !== aIdx &&
+                  o.kind === 'rival-taxi' &&
+                  (o.rivalDisabledTimer ?? 0) <= 0 &&
+                  Math.hypot(o.group.position.x - ax, o.group.position.z - az) < 34
+              );
+              if (otherRival && Math.random() < dt * 0.45) {
+                agent.rivalFireCooldown = 4.2 + Math.random() * 2.5;
+                agent.rageTimer = 4.5;
+                otherRival.rageTimer = 4.5;
+                audioEngine.playGunshot(aIdx % 2 === 0 ? 'pistol' : 'rifle');
+                audioEngine.playHorn('minibus');
+                triggerGunfirePanic(ax, az);
+                const hitPos = tracerGeo.getAttribute('position') as THREE.BufferAttribute;
+                hitPos.setXYZ(0, ax, 1.45, az);
+                hitPos.setXYZ(1, otherRival.group.position.x, 1.15, otherRival.group.position.z);
+                hitPos.needsUpdate = true;
+                tracerLine.visible = true;
+                muzzleFlashMesh.position.set(ax, 1.45, az);
+                muzzleFlashMesh.visible = true;
+                impactSparkMesh.position.set(otherRival.group.position.x, 1.15, otherRival.group.position.z);
+                impactSparkMesh.visible = true;
+                muzzleFlashTimer = 0.08;
+                if (distPlayer < 55 && elapsed - phys.lastTrafficRageLine > 6.5) {
+                  phys.lastTrafficRageLine = elapsed;
+                  const clashLine = pickRandom(SLANG_VOICE_LINES.taxiViolence);
+                  propsRef.current.onVoiceToast('Taxi Violence Alert', clashLine, 'rage');
+                }
+              }
+            }
+          }
+        }
+
         // Suspect flees faster; other traffic yields when player has active siren
         let targetV = mustSlow ? 0 : agent.baseSpeed * peakFactor;
-        if (isPoliceSuspect) {
+        if ((agent.rivalDisabledTimer ?? 0) > 0) {
+          targetV = 0;
+        } else if (isPoliceSuspect) {
           agent.rageTimer = 1.0;
           targetV = mustSlow ? 4 : agent.baseSpeed * 1.42;
         } else if (!phys.onFoot && phys.sirenActive && distPlayer < 24 && !isTacticalBackup) {
@@ -4755,13 +4927,13 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
               Math.floor(elapsed / 4) % 2 === 0;
             const flash = strobeActive && Math.sin(elapsed * 14) > 0;
             const dimFloor = isUnmarkedUnit ? 0.02 : 0.14;
-            const reds = agent.rigEmergency.redLights || [agent.rigEmergency.lightRed];
-            const blues = agent.rigEmergency.blueLights || [agent.rigEmergency.lightBlue];
+            const reds = (agent.rigEmergency.redLights || [agent.rigEmergency.lightRed]).filter(Boolean);
+            const blues = (agent.rigEmergency.blueLights || [agent.rigEmergency.lightBlue]).filter(Boolean);
             reds.forEach((m) => {
-              setLightFlareIntensity(m, strobeActive && flash, 0.92, dimFloor);
+              if (m) setLightFlareIntensity(m, strobeActive && flash, 0.92, dimFloor);
             });
             blues.forEach((m) => {
-              setLightFlareIntensity(m, strobeActive && !flash, 0.92, dimFloor);
+              if (m) setLightFlareIntensity(m, strobeActive && !flash, 0.92, dimFloor);
             });
           }
         }
@@ -4810,13 +4982,13 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         const vis = dRb < quality.trafficCullDist;
         if (unit.rig.group.visible !== vis) unit.rig.group.visible = vis;
         if (vis) {
-          const reds = unit.rig.redLights || [unit.rig.lightRed];
-          const blues = unit.rig.blueLights || [unit.rig.lightBlue];
+          const reds = (unit.rig.redLights || [unit.rig.lightRed]).filter(Boolean);
+          const blues = (unit.rig.blueLights || [unit.rig.lightBlue]).filter(Boolean);
           reds.forEach((m) => {
-            setLightFlareIntensity(m, rbFlash, 0.94, 0.15);
+            if (m) setLightFlareIntensity(m, rbFlash, 0.94, 0.15);
           });
           blues.forEach((m) => {
-            setLightFlareIntensity(m, !rbFlash, 0.94, 0.15);
+            if (m) setLightFlareIntensity(m, !rbFlash, 0.94, 0.15);
           });
         }
       }
@@ -5949,9 +6121,11 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           maxAmmo: phys.maxAmmo,
           reloading: phys.reloading,
           canUseWeapon:
+            phys.role === 'taxi' ||
             phys.role === 'saps' ||
             phys.role === 'metro' ||
             phys.role === 'security' ||
+            phys.vehicleKind === 'taxi' ||
             phys.vehicleKind === 'saps' ||
             phys.vehicleKind === 'metro' ||
             phys.vehicleKind === 'security',

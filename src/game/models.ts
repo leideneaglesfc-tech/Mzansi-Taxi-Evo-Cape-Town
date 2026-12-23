@@ -72,8 +72,8 @@ export interface EmergencyRig {
   group: THREE.Group;
   wheels: THREE.Group[];
   frontWheelPivots: THREE.Group[];
-  lightRed: VehicleLightNode;
-  lightBlue: VehicleLightNode;
+  lightRed?: VehicleLightNode;
+  lightBlue?: VehicleLightNode;
   redLights?: VehicleLightNode[];
   blueLights?: VehicleLightNode[];
   glbPath?: string;
@@ -377,7 +377,7 @@ const QUANTUM_GLX_2020_GLB_PATH = `${ASSET_BASE_URL}toyota_hiace_passenger_van_l
 const QUANTUM_GLX_2020_TARGET_LENGTH = 5.38;
 const TACTICAL_EVEREST_GLB_PATH = `${ASSET_BASE_URL}2018_ford_everestendeavour.glb`;
 const TRT_TRAILBLAZER_GLB_PATH = `${ASSET_BASE_URL}2007_chevrolet_trailblazer.glb`;
-const TRT_SUBURBAN_GLB_PATH = `${ASSET_BASE_URL}suburbn_sheiff_cruiser.glb`;
+const TRT_SUBURBAN_GLB_PATH = `${ASSET_BASE_URL}suburban_sheriff_cruiser.glb`;
 const AMBULANCE_GLB_PATH = `${ASSET_BASE_URL}ambulance_with_interior.glb`;
 const SAPS_HILUX_GLB_PATH = `${ASSET_BASE_URL}Saps_Hilux-Update3.glb`;
 
@@ -1223,15 +1223,24 @@ const vehiclePaintMatCache = new Map<string, THREE.Material>();
 
 const WHEEL_NAME_RE =
   /(?:^|[_\-.:\s]|3d)(wheel|wheels|tire|tyre|rim|roda|hub|front_left|front_right|rear_left|rear_right|fl|fr|rl|rr)(?:$|[_\-.:\d\s])/i;
+const CALIPER_NAME_RE = /caliper|calliper/i;
 const NON_WHEEL_NAME_RE =
   /caliper|calliper|disc|brake|steering|volante|spare|signal|dash|interior|door|mirror|bumper|fender|bonnet|hood|seat|panel|glass|light|lamp|exhaust|wiper|antenna|grille|grill|arch/i;
 
-function getAncestryLabel(obj: THREE.Object3D, stopAt: THREE.Object3D): string {
+function getLocalWheelLabel(obj: THREE.Object3D, stopAt: THREE.Object3D): string {
   const parts: string[] = [];
   let cur: THREE.Object3D | null = obj;
-  while (cur && cur !== stopAt) {
-    if (cur.name) parts.push(cur.name);
+  let depth = 0;
+  // Walk at most 2 levels up (mesh + immediate wheel/hub parent) so top-level model names like
+  // "Ford_Transit_..._HQinterior_..." never falsely poison real Wheel_* child nodes.
+  while (cur && cur !== stopAt && depth < 2) {
+    if (cur.parent && cur.parent !== stopAt && cur.name) {
+      parts.push(cur.name);
+    } else if (cur === obj && cur.name) {
+      parts.push(cur.name);
+    }
     cur = cur.parent;
+    depth++;
   }
   return parts.join(' ').toLowerCase();
 }
@@ -1245,35 +1254,60 @@ function attachNormalizedWheelsToGlb(
   wheelDetail: 'hero' | 'lod',
   outWheels: THREE.Group[],
   outFrontPivots: THREE.Group[],
-  rimColor = 0xe2e8f0
+  rimColor = 0xe2e8f0,
+  recessTaxiDoorway = false
 ) {
   wrapper.updateMatrixWorld(true);
 
   type CornerKey = 'LF' | 'RF' | 'LR' | 'RR';
   const namedCorners: Record<CornerKey, THREE.Mesh[]> = { LF: [], RF: [], LR: [], RR: [] };
   const shapeCorners: Record<CornerKey, THREE.Mesh[]> = { LF: [], RF: [], LR: [], RR: [] };
+  const frontCalipers: Record<'LF' | 'RF', THREE.Mesh[]> = { LF: [], RF: [] };
   const meshBox = new THREE.Box3();
   const meshCenter = new THREE.Vector3();
   const meshSize = new THREE.Vector3();
 
   clone.traverse((child) => {
     const mesh = child as THREE.Mesh;
-    if (!mesh.isMesh) return;
+    if (!mesh.isMesh || !mesh.visible) return;
     meshBox.setFromObject(mesh);
+    if (meshBox.isEmpty()) return;
     meshBox.getCenter(meshCenter);
     meshBox.getSize(meshSize);
 
-    // Must sit in the lower outer wheel zone
+    const localLabel = getLocalWheelLabel(mesh, clone);
+    const parentLabel = (mesh.parent && mesh.parent !== clone ? mesh.parent.name : '').toLowerCase();
+    const corner: CornerKey = `${meshCenter.x < 0 ? 'L' : 'R'}${meshCenter.z >= 0 ? 'F' : 'R'}` as CornerKey;
+
+    // Collect front brake calipers separately so they steer on Y without spinning on X
+    if (
+      (corner === 'LF' || corner === 'RF') &&
+      CALIPER_NAME_RE.test(localLabel) &&
+      meshCenter.y < fullSize.y * 0.52 &&
+      Math.abs(meshCenter.x) > fullSize.x * 0.24
+    ) {
+      frontCalipers[corner].push(mesh);
+      return;
+    }
+
+    if (NON_WHEEL_NAME_RE.test(localLabel)) return;
+
+    const isNamedWheel = WHEEL_NAME_RE.test(localLabel) || WHEEL_NAME_RE.test(parentLabel);
+
+    // Allow small wheel sub-parts (center caps / lug nuts) under wheel-named nodes so they don't float stationary
+    if (isNamedWheel) {
+      if (meshBox.min.y > 0.62 || meshCenter.y > fullSize.y * 0.56) return;
+      if (meshSize.y < 0.008 || meshSize.y > 1.18) return;
+      if (Math.abs(meshCenter.x) < fullSize.x * 0.22) return;
+      namedCorners[corner].push(mesh);
+      return;
+    }
+
+    // Must sit in the lower outer wheel zone for unnamed shape heuristics
     if (meshBox.min.y > 0.34 || meshCenter.y > fullSize.y * 0.52) return;
     if (meshSize.y < 0.24 || meshSize.y > 1.15) return;
 
-    const ancestry = getAncestryLabel(mesh, clone);
-    if (NON_WHEEL_NAME_RE.test(ancestry)) return;
-
-    const corner: CornerKey = `${meshCenter.x < 0 ? 'L' : 'R'}${meshCenter.z >= 0 ? 'F' : 'R'}` as CornerKey;
-    if (WHEEL_NAME_RE.test(ancestry)) {
-      namedCorners[corner].push(mesh);
-    } else if (
+    if (
       meshBox.min.y < 0.22 &&
       Math.abs(meshCenter.x) > fullSize.x * 0.26 &&
       Math.abs(meshCenter.z) > fullSize.z * 0.16 &&
@@ -1306,8 +1340,16 @@ function attachNormalizedWheelsToGlb(
     wrapper.updateMatrixWorld(true);
     for (const ck of cornerOrder) {
       const meshes = chosen[ck];
+      // Center spin pivot tightly on primary outer tire/rim meshes (ignores small off-center sub-parts to prevent wobble)
+      const primaryMeshes = meshes.filter((m) => {
+        meshBox.setFromObject(m);
+        meshBox.getSize(meshSize);
+        return Math.max(meshSize.y, meshSize.z) >= 0.34;
+      });
+      const centerMeshes = primaryMeshes.length > 0 ? primaryMeshes : meshes;
+
       combinedBox.makeEmpty();
-      for (const m of meshes) {
+      for (const m of centerMeshes) {
         meshBox.setFromObject(m);
         combinedBox.union(meshBox);
       }
@@ -1324,6 +1366,10 @@ function attachNormalizedWheelsToGlb(
         wrapper.add(steerPivot);
         steerPivot.add(spinPivot);
         outFrontPivots.push(steerPivot);
+        wrapper.updateMatrixWorld(true);
+        for (const cal of frontCalipers[ck]) {
+          steerPivot.attach(cal);
+        }
       } else {
         spinPivot.position.copy(cornerCenter);
         wrapper.add(spinPivot);
@@ -1339,53 +1385,76 @@ function attachNormalizedWheelsToGlb(
   }
 
   // Fallback for single-merged-mesh GLBs (e.g. Hiace GLX, Ambulance):
-  // Measure exact 4 ground-contact wheel locations from lowest outer vertices, recess baked static tires inward
-  // on a shared cached geometry, and mount 4 centered spinning & front-steering wheel assemblies!
-  let frontZSum = 0;
-  let frontCount = 0;
-  let rearZSum = 0;
-  let rearCount = 0;
-  let maxContactX = 0;
+  // Sample high-density lowest outer wheel-arch clusters using robust median Z so bumpers/skirts
+  // never drag axles toward Z=0, recess baked static tires cleanly inward, and mount centered spinning wheels!
+  const frontZSamples: number[] = [];
+  const rearZSamples: number[] = [];
+  const contactXSamples: number[] = [];
   const v = new THREE.Vector3();
 
   clone.traverse((child) => {
     const mesh = child as THREE.Mesh;
-    if (!mesh.isMesh || !mesh.geometry) return;
+    if (!mesh.isMesh || !mesh.geometry || !mesh.visible) return;
     const pos = mesh.geometry.getAttribute('position');
     if (!pos) return;
-    const step = Math.max(1, Math.floor(pos.count / 6000));
+    const step = Math.max(1, Math.floor(pos.count / 24000));
     for (let i = 0; i < pos.count; i += step) {
       v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
-      if (v.y <= 0.14 && Math.abs(v.x) > fullSize.x * 0.22) {
-        if (Math.abs(v.x) > maxContactX) maxContactX = Math.abs(v.x);
-        if (v.z > 0) {
-          frontZSum += v.z;
-          frontCount++;
-        } else {
-          rearZSum += v.z;
-          rearCount++;
-        }
+      const az = Math.abs(v.z);
+      const ax = Math.abs(v.x);
+      if (
+        v.y <= 0.115 &&
+        ax > fullSize.x * 0.28 &&
+        az > fullSize.z * 0.16 &&
+        az < fullSize.z * 0.44
+      ) {
+        contactXSamples.push(ax);
+        if (v.z > 0) frontZSamples.push(v.z);
+        else rearZSamples.push(v.z);
       }
     }
   });
 
-  const frontZ = frontCount > 0 ? frontZSum / frontCount : fullSize.z * 0.31;
-  const rearZ = rearCount > 0 ? rearZSum / rearCount : -fullSize.z * 0.31;
-  const wheelRadius = THREE.MathUtils.clamp(fullSize.y * 0.192, 0.32, 0.39);
-  const wheelWidth = THREE.MathUtils.clamp(fullSize.x * 0.125, 0.205, 0.25);
+  frontZSamples.sort((a, b) => a - b);
+  rearZSamples.sort((a, b) => a - b);
+  contactXSamples.sort((a, b) => a - b);
+
+  const frontZ =
+    frontZSamples.length > 0
+      ? THREE.MathUtils.clamp(
+          frontZSamples[Math.floor(frontZSamples.length * 0.5)],
+          fullSize.z * 0.22,
+          fullSize.z * 0.39
+        )
+      : fullSize.z * 0.31;
+  const rearZ =
+    rearZSamples.length > 0
+      ? THREE.MathUtils.clamp(
+          rearZSamples[Math.floor(rearZSamples.length * 0.5)],
+          -fullSize.z * 0.39,
+          -fullSize.z * 0.21
+        )
+      : -fullSize.z * 0.31;
+  const outerContactX =
+    contactXSamples.length > 0
+      ? contactXSamples[Math.floor(contactXSamples.length * 0.92)]
+      : fullSize.x * 0.44;
+
+  const wheelRadius = THREE.MathUtils.clamp(fullSize.y * 0.175, 0.32, 0.38);
+  const wheelWidth = THREE.MathUtils.clamp(fullSize.x * 0.118, 0.20, 0.245);
   const trackHalfW =
-    maxContactX > fullSize.x * 0.3
-      ? THREE.MathUtils.clamp(maxContactX - wheelWidth * 0.34, fullSize.x * 0.37, fullSize.x * 0.46)
+    outerContactX > fullSize.x * 0.3
+      ? THREE.MathUtils.clamp(outerContactX - wheelWidth * 0.34, fullSize.x * 0.37, fullSize.x * 0.46)
       : fullSize.x * 0.425;
 
-  // Recess baked static tire vertices inside the 4 wheel wells (cached per path+length so mobile memory stays minimal)
-  const recessKey = `${resolvedPath}_${targetLength.toFixed(2)}`;
+  // Recess baked static tire vertices inside the 4 wheel wells (+ minibus sliding doorway step if enabled)
+  const recessKey = `${resolvedPath}_${targetLength.toFixed(2)}_${recessTaxiDoorway ? 'taxi' : 'std'}`;
   let meshIdx = 0;
   clone.traverse((child) => {
     const mesh = child as THREE.Mesh;
-    if (!mesh.isMesh || !mesh.geometry) return;
+    if (!mesh.isMesh || !mesh.geometry || !mesh.visible) return;
     meshBox.setFromObject(mesh);
-    if (meshBox.min.y > 0.24) return;
+    if (meshBox.min.y > 0.24 && !recessTaxiDoorway) return;
     const gKey = `${recessKey}_${meshIdx++}`;
     const cachedGeo = recessedMergedGeoCache.get(gKey);
     if (cachedGeo) {
@@ -1397,18 +1466,35 @@ function attachNormalizedWheelsToGlb(
     const pos = geoClone.getAttribute('position');
     if (pos) {
       const invMat = new THREE.Matrix4().copy(mesh.matrixWorld).invert();
-      const recessLimitX = trackHalfW - wheelWidth * 0.62;
-      const hitRad = wheelRadius * 1.04;
+      const recessLimitX = trackHalfW - wheelWidth * 0.95;
+      const hitRad = wheelRadius * 1.15;
       for (let i = 0; i < pos.count; i++) {
         v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
-        if (v.y < wheelRadius * 2.08 && Math.abs(v.x) > recessLimitX) {
+        let modified = false;
+        if (v.y < wheelRadius * 2.16 && Math.abs(v.x) > recessLimitX) {
           const nearFront = Math.hypot(v.y - wheelRadius, v.z - frontZ) < hitRad;
           const nearRear = Math.hypot(v.y - wheelRadius, v.z - rearZ) < hitRad;
           if (nearFront || nearRear) {
             v.x = Math.sign(v.x) * recessLimitX;
-            v.applyMatrix4(invMat);
-            pos.setXYZ(i, v.x, v.y, v.z);
+            modified = true;
           }
+        }
+        // On Hiace Quantum minibus taxi, tuck left sliding doorway sheet metal slightly inward so the
+        // animated exterior sliding door sits flush in front of a crisp doorway stepwell recess
+        if (
+          recessTaxiDoorway &&
+          v.x < -0.76 &&
+          v.z >= -0.34 &&
+          v.z <= 0.60 &&
+          v.y >= 0.42 &&
+          v.y <= 1.88
+        ) {
+          v.x = -0.75;
+          modified = true;
+        }
+        if (modified) {
+          v.applyMatrix4(invMat);
+          pos.setXYZ(i, v.x, v.y, v.z);
         }
       }
       pos.needsUpdate = true;
@@ -1420,11 +1506,12 @@ function attachNormalizedWheelsToGlb(
     mesh.geometry = geoClone;
   });
 
+  const proudTrackX = trackHalfW + 0.015;
   const coords: [number, number, number, boolean, -1 | 1][] = [
-    [-trackHalfW, wheelRadius, frontZ, true, -1],
-    [trackHalfW, wheelRadius, frontZ, true, 1],
-    [-trackHalfW, wheelRadius, rearZ, false, -1],
-    [trackHalfW, wheelRadius, rearZ, false, 1],
+    [-proudTrackX, wheelRadius, frontZ, true, -1],
+    [proudTrackX, wheelRadius, frontZ, true, 1],
+    [-proudTrackX, wheelRadius, rearZ, false, -1],
+    [proudTrackX, wheelRadius, rearZ, false, 1],
   ];
 
   for (const [wx, wy, wz, isFront, side] of coords) {
@@ -1445,6 +1532,51 @@ function attachNormalizedWheelsToGlb(
   }
 }
 
+function sampleCabinRoofMetrics(
+  clone: THREE.Group,
+  normSize: THREE.Vector3,
+  zMinRatio = -0.22,
+  zMaxRatio = 0.24
+): { roofY: number; roofZ: number } {
+  const ys: number[] = [];
+  const v = new THREE.Vector3();
+  const maxX = normSize.x * 0.22;
+  const minZ = normSize.z * zMinRatio;
+  const maxZ = normSize.z * zMaxRatio;
+  const minY = normSize.y * 0.62;
+
+  clone.updateMatrixWorld(true);
+  clone.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.geometry || !mesh.visible) return;
+    const pos = mesh.geometry.getAttribute('position');
+    if (!pos) return;
+    const step = Math.max(1, Math.floor(pos.count / 12000));
+    for (let i = 0; i < pos.count; i += step) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+      if (Math.abs(v.x) <= maxX && v.z >= minZ && v.z <= maxZ && v.y >= minY) {
+        ys.push(v.y);
+      }
+    }
+  });
+
+  if (ys.length < 8) {
+    return {
+      roofY: normSize.y,
+      roofZ: normSize.z >= 5.0 ? 0.16 : -0.04,
+    };
+  }
+
+  ys.sort((a, b) => a - b);
+  // Ignore isolated tall thin roof antennas/spoilers in top 2% if denser sheet-metal roof sits below
+  const roofIdx = Math.min(ys.length - 1, Math.floor(ys.length * 0.94));
+  const roofY = THREE.MathUtils.clamp(ys[roofIdx], normSize.y * 0.70, normSize.y);
+  return {
+    roofY,
+    roofZ: normSize.z >= 5.0 ? 0.16 : -0.04,
+  };
+}
+
 interface NormalizedGlbBuildOptions {
   targetLength: number;
   customColorHex?: string;
@@ -1453,6 +1585,7 @@ interface NormalizedGlbBuildOptions {
   deliveryLivery?: boolean;
   sapsLivery?: 'saps' | 'metro';
   hiddenWindowLights?: boolean;
+  ambulanceLights?: boolean;
   wheelDetail?: 'hero' | 'lod';
   rimColor?: number;
   outWheels: THREE.Group[];
@@ -1475,6 +1608,18 @@ function buildNormalizedVehicleFromRaw(
   if (opts.headingOffset) {
     clone.rotation.y += opts.headingOffset;
     clone.updateMatrixWorld(true);
+  }
+
+  // Strip factory Sheriff rooftop lightbars/sirens when Suburban serves as an unmarked black SAPS TRT unit
+  if (opts.hiddenWindowLights && /suburb/i.test(resolvedPath)) {
+    clone.traverse((child) => {
+      const m = child as THREE.Mesh;
+      if (!m.isMesh) return;
+      const n = `${m.name || ''} ${m.parent?.name || ''}`.toLowerCase();
+      if (/light_bar|roof_light|beacon|siren|sheriff/.test(n)) {
+        m.visible = false;
+      }
+    });
   }
 
   const fullBox = computeVisibleVehicleBounds(clone);
@@ -1503,11 +1648,12 @@ function buildNormalizedVehicleFromRaw(
   const tintHex = applySapsLivery ? '#f8fafc' : opts.customColorHex || '#f8fafc';
 
   const isEverestGlb = /everest/i.test(resolvedPath);
+  const isHiaceTaxi = Boolean(opts.hasSaRibbon && /hiace/i.test(resolvedPath));
 
   clone.traverse((child) => {
     const mesh = child as THREE.Mesh;
     if (!mesh.isMesh) return;
-    if (!mesh.visible) return; // keep skipped ground/shadow planes hidden
+    if (!mesh.visible) return; // keep skipped ground/shadow planes & stripped sheriff bars hidden
     mesh.castShadow = opts.castShadow ?? opts.wheelDetail === 'hero';
     mesh.receiveShadow = opts.wheelDetail === 'hero';
     if (mesh.geometry && !mesh.geometry.boundingSphere) {
@@ -1573,7 +1719,8 @@ function buildNormalizedVehicleFromRaw(
     opts.wheelDetail ?? 'lod',
     opts.outWheels,
     opts.outFrontPivots,
-    opts.rimColor ?? 0xe2e8f0
+    opts.rimColor ?? 0xe2e8f0,
+    isHiaceTaxi
   );
 
   if (opts.hasSaRibbon) {
@@ -1598,7 +1745,10 @@ function buildNormalizedVehicleFromRaw(
       opts.outBlueLights
     );
   } else if (opts.hiddenWindowLights) {
-    attachHiddenWindowBlueLights(wrapper, normSize, opts.outRedLights, opts.outBlueLights);
+    const { roofY } = sampleCabinRoofMetrics(clone, normSize);
+    attachHiddenWindowBlueLights(wrapper, normSize, opts.outRedLights, opts.outBlueLights, roofY);
+  } else if (opts.ambulanceLights) {
+    attachAmbulanceRoofLights(wrapper, clone, normSize, opts.outRedLights, opts.outBlueLights);
   }
 
   return wrapper;
@@ -2093,9 +2243,10 @@ function attachProceduralSapsLiveryAndLightbar(
   leftDecal.rotation.y = -Math.PI / 2;
   wrapper.add(leftDecal);
 
-  // 2. Flashing red & blue LED rooftop lightbar centered on top of the cabin roof (normSize.y === scaledBox.max.y)
-  const roofY = normSize.y + 0.045;
-  const barZ = normSize.z >= 5.0 ? 0.18 : -0.05;
+  // 2. Flashing red & blue LED rooftop lightbar seated flush on the sampled cabin roof sheet metal
+  const sampled = sampleCabinRoofMetrics(clone, normSize);
+  const roofY = sampled.roofY + 0.025;
+  const barZ = sampled.roofZ;
   const barWidth = THREE.MathUtils.clamp(normSize.x * 0.58, 0.96, 1.24);
   const podLen = barWidth * 0.36;
 
@@ -2121,28 +2272,95 @@ function attachProceduralSapsLiveryAndLightbar(
   podGeo.rotateZ(Math.PI / 2);
 
   const redPod = new THREE.Mesh(podGeo, redPodMat);
-  redPod.position.set(-barWidth * 0.28, roofY + 0.04, barZ);
+  redPod.position.set(-barWidth * 0.28, roofY + 0.036, barZ);
   const bluePod = new THREE.Mesh(podGeo, bluePodMat);
-  bluePod.position.set(barWidth * 0.28, roofY + 0.04, barZ);
+  bluePod.position.set(barWidth * 0.28, roofY + 0.036, barZ);
   wrapper.add(redPod, bluePod);
 
-  // Align/add additive red & blue flasher sprites directly onto the roof lightbar ends
-  const redSprite = createGlowSprite(0xef4444, 0.98, 0.85);
-  redSprite.position.set(-barWidth * 0.28, roofY + 0.1, barZ);
-  const blueSprite = createGlowSprite(0x3b82f6, 0.98, 0.85);
-  blueSprite.position.set(barWidth * 0.28, roofY + 0.1, barZ);
+  // Align additive red & blue flasher sprites directly onto the roof lightbar pods
+  const redSprite = createGlowSprite(0xef4444, 0.96, 0.85);
+  redSprite.position.set(-barWidth * 0.28, roofY + 0.075, barZ);
+  const blueSprite = createGlowSprite(0x3b82f6, 0.96, 0.85);
+  blueSprite.position.set(barWidth * 0.28, roofY + 0.075, barZ);
   wrapper.add(redSprite, blueSprite);
 
-  // Replace any placeholder pre-attached sprites so they never float or double-stack at the wrong roof height
+  // Populate/replace light arrays so flashers sync immediately without floating
   if (outRedLights) {
     for (const old of outRedLights) old.parent?.remove(old);
     outRedLights.length = 0;
-    outRedLights.push(redSprite);
+    outRedLights.push(redPod, redSprite);
   }
   if (outBlueLights) {
     for (const old of outBlueLights) old.parent?.remove(old);
     outBlueLights.length = 0;
-    outBlueLights.push(blueSprite);
+    outBlueLights.push(bluePod, blueSprite);
+  }
+}
+
+function attachAmbulanceRoofLights(
+  wrapper: THREE.Group,
+  clone: THREE.Group,
+  normSize: THREE.Vector3,
+  outRedLights?: VehicleLightNode[],
+  outBlueLights?: VehicleLightNode[]
+) {
+  const frontRoof = sampleCabinRoofMetrics(clone, normSize, 0.14, 0.36);
+  const boxRoof = sampleCabinRoofMetrics(clone, normSize, -0.42, 0.06);
+  const barWidth = THREE.MathUtils.clamp(normSize.x * 0.62, 1.05, 1.38);
+  const housingMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.45, metalness: 0.55 });
+  const podGeo = new THREE.CylinderGeometry(0.055, 0.055, barWidth * 0.36, 10);
+  podGeo.rotateZ(Math.PI / 2);
+
+  const reds: VehicleLightNode[] = [];
+  const whitesOrBlues: VehicleLightNode[] = [];
+
+  const mountAmbBar = (roofY: number, z: number) => {
+    const baseY = roofY + 0.024;
+    const base = new THREE.Mesh(new THREE.BoxGeometry(barWidth, 0.06, 0.22), housingMat);
+    base.position.set(0, baseY, z);
+    wrapper.add(base);
+
+    const redMat = new THREE.MeshStandardMaterial({
+      color: 0xef4444,
+      emissive: 0xef4444,
+      emissiveIntensity: 1.5,
+      roughness: 0.12,
+    });
+    const whiteMat = new THREE.MeshStandardMaterial({
+      color: 0xfef9c3,
+      emissive: 0xfef08a,
+      emissiveIntensity: 1.4,
+      roughness: 0.12,
+    });
+
+    const redPod = new THREE.Mesh(podGeo, redMat);
+    redPod.position.set(-barWidth * 0.28, baseY + 0.032, z);
+    const whitePod = new THREE.Mesh(podGeo, whiteMat);
+    whitePod.position.set(barWidth * 0.28, baseY + 0.032, z);
+    wrapper.add(redPod, whitePod);
+
+    const redSprite = createGlowSprite(0xef4444, 0.96, 0.85);
+    redSprite.position.set(-barWidth * 0.28, baseY + 0.072, z);
+    const whiteSprite = createGlowSprite(0xfef9c3, 0.96, 0.85);
+    whiteSprite.position.set(barWidth * 0.28, baseY + 0.072, z);
+    wrapper.add(redSprite, whiteSprite);
+
+    reds.push(redPod, redSprite);
+    whitesOrBlues.push(whitePod, whiteSprite);
+  };
+
+  mountAmbBar(frontRoof.roofY, normSize.z * 0.24);
+  mountAmbBar(boxRoof.roofY, -normSize.z * 0.36);
+
+  if (outRedLights) {
+    for (const old of outRedLights) old.parent?.remove(old);
+    outRedLights.length = 0;
+    outRedLights.push(...reds);
+  }
+  if (outBlueLights) {
+    for (const old of outBlueLights) old.parent?.remove(old);
+    outBlueLights.length = 0;
+    outBlueLights.push(...whitesOrBlues);
   }
 }
 
@@ -2238,13 +2456,15 @@ function attachHiddenWindowBlueLights(
   wrapper: THREE.Group,
   normSize: THREE.Vector3,
   outRedLights?: VehicleLightNode[],
-  outBlueLights?: VehicleLightNode[]
+  outBlueLights?: VehicleLightNode[],
+  sampledRoofY?: number
 ) {
   const isPickupCab = normSize.z > 4.9;
-  const frontBarY = THREE.MathUtils.clamp(normSize.y * 0.77, 1.06, 1.48);
+  const effectiveRoofY = sampledRoofY ?? normSize.y;
+  const frontBarY = THREE.MathUtils.clamp(effectiveRoofY - 0.26, 1.04, 1.72);
   const frontBarZ = normSize.z * (isPickupCab ? 0.17 : 0.21);
-  const rearBarY = THREE.MathUtils.clamp(normSize.y * 0.76, 1.05, 1.46);
-  const rearBarZ = isPickupCab ? -normSize.z * 0.095 : -normSize.z * 0.34;
+  const rearBarY = THREE.MathUtils.clamp(effectiveRoofY - 0.25, 1.04, 1.72);
+  const rearBarZ = isPickupCab ? -normSize.z * 0.36 : -normSize.z * 0.34;
 
   const housingMat = new THREE.MeshStandardMaterial({ color: 0x090d16, roughness: 0.55, metalness: 0.4 });
   const ledGeo = new THREE.BoxGeometry(0.16, 0.028, 0.032);
@@ -3364,7 +3584,72 @@ export function createSesfikileTaxi(
   gaardjie.group.rotation.y = -Math.PI / 4;
   bodyGroup.add(gaardjie.group);
 
-  const shared = attachSharedRigInternals(bodyGroup, 0.78, 2.66, -2.66, -0.964, 0.68);
+  const shared = attachSharedRigInternals(bodyGroup, 0.78, 2.66, -2.66, -0.925, 0.68);
+
+  // Visible Exterior Quantum GLX Left Sliding Door, Black Track Rail & Recessed Doorway Stepwell
+  const doorSkinMat = new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color(mainColor),
+    roughness: 0.28,
+    metalness: 0.16,
+    clearcoat: 0.45,
+    clearcoatRoughness: 0.14,
+  });
+  const doorTrimMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.58, metalness: 0.28 });
+  const doorChromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.18, metalness: 0.88 });
+  const doorStripeMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(spec.stripeColor || '#f59e0b'),
+    roughness: 0.35,
+  });
+  const doorGlassMat = new THREE.MeshPhysicalMaterial({
+    color: 0x090f1a,
+    roughness: 0.08,
+    metalness: 0.22,
+    transparent: true,
+    opacity: 0.78,
+    side: THREE.DoubleSide,
+  });
+
+  // Recessed dark interior doorway backdrop & step sill placed inside glbContainer so it follows exterior shell visibility
+  const doorwayCav = new THREE.Mesh(
+    new THREE.BoxGeometry(0.06, 1.38, 0.92),
+    new THREE.MeshStandardMaterial({ color: 0x0b1120, roughness: 0.92 })
+  );
+  doorwayCav.position.set(-0.79, 1.12, 0.10);
+  const doorwayStep = new THREE.Mesh(
+    new THREE.BoxGeometry(0.18, 0.06, 0.92),
+    new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.75, metalness: 0.35 })
+  );
+  doorwayStep.position.set(-0.83, 0.42, 0.10);
+  // Fixed black exterior track rail running rearward along the left quarter panel
+  const exteriorRail = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.036, 1.32), doorTrimMat);
+  exteriorRail.position.set(-0.942, 1.08, -0.98);
+  glbContainer.add(doorwayCav, doorwayStep, exteriorRail);
+
+  // Moving exterior sliding door attached directly to shared.slidingDoor (rest origin y = 1.04)
+  const extDoorLower = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.68, 0.94), doorSkinMat);
+  extDoorLower.position.set(0, -0.26, 0.02);
+  const extDoorStripe = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.11, 0.94), doorStripeMat);
+  extDoorStripe.position.set(-0.002, -0.02, 0.02);
+  const extDoorUpperFrame = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.56, 0.94), doorTrimMat);
+  extDoorUpperFrame.position.set(0, 0.36, 0.02);
+  const extDoorWindow = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.42, 0.80), doorGlassMat);
+  extDoorWindow.position.set(-0.001, 0.37, 0.02);
+  const extDoorHeader = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.08, 0.94), doorSkinMat);
+  extDoorHeader.position.set(0, 0.66, 0.02);
+  const extDoorHandle = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.042, 0.13), doorChromeMat);
+  extDoorHandle.position.set(-0.022, -0.02, 0.34);
+  const extDoorRoller = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.038, 0.08), doorTrimMat);
+  extDoorRoller.position.set(-0.006, 0.04, -0.42);
+  shared.slidingDoor.add(
+    extDoorLower,
+    extDoorStripe,
+    extDoorUpperFrame,
+    extDoorWindow,
+    extDoorHeader,
+    extDoorHandle,
+    extDoorRoller
+  );
+
   addContactShadow(root, 2.55, 5.75);
 
   return {
@@ -3400,59 +3685,12 @@ export function createSesfikileTaxi(
     wiperLeft: shared.wiperLeft,
     wiperRight: shared.wiperRight,
     driverGroup: shared.driverGroup,
+    cabinWeaponRack: shared.cabinWeaponRack,
+    cabinPistol: shared.cabinPistol,
+    cabinRifle: shared.cabinRifle,
     glbPath: QUANTUM_GLX_2020_GLB_PATH,
     targetLength: QUANTUM_GLX_2020_TARGET_LENGTH,
   };
-}
-
-function attachEmergencyGlowSprites(
-  root: THREE.Group,
-  sirenStyle: 'saps' | 'security' | 'ambulance',
-  targetLength: number
-): { redLights: VehicleLightNode[]; blueLights: VehicleLightNode[] } {
-  const redLights: VehicleLightNode[] = [];
-  const blueLights: VehicleLightNode[] = [];
-  const roofY = sirenStyle === 'ambulance' ? 2.55 : sirenStyle === 'security' ? 1.96 : targetLength < 4.6 ? 1.56 : 1.92;
-  const barZ = sirenStyle === 'ambulance' ? 1.45 : -0.1;
-
-  if (sirenStyle === 'saps') {
-    const red = createGlowSprite(0xef4444, 0.9, 0.72);
-    red.position.set(-0.34, roofY, barZ);
-    const blue = createGlowSprite(0x3b82f6, 0.9, 0.72);
-    blue.position.set(0.34, roofY, barZ);
-    root.add(red, blue);
-    redLights.push(red);
-    blueLights.push(blue);
-
-    if (targetLength >= 5.0) {
-      // Secondary canopy flasher glow on Hilux canopy
-      const canopyRed = createGlowSprite(0xef4444, 0.72, 0.68);
-      canopyRed.position.set(-0.28, roofY + 0.04, -2.05);
-      const canopyBlue = createGlowSprite(0x3b82f6, 0.72, 0.68);
-      canopyBlue.position.set(0.28, roofY + 0.04, -2.05);
-      root.add(canopyRed, canopyBlue);
-      redLights.push(canopyRed);
-      blueLights.push(canopyBlue);
-    }
-  } else if (sirenStyle === 'security') {
-    const amber = createGlowSprite(0xf97316, 0.88, 0.72);
-    amber.position.set(-0.32, roofY, barZ);
-    const white = createGlowSprite(0xfef3c7, 0.88, 0.72);
-    white.position.set(0.32, roofY, barZ);
-    root.add(amber, white);
-    redLights.push(amber);
-    blueLights.push(white);
-  } else {
-    const red = createGlowSprite(0xef4444, 0.95, 0.76);
-    red.position.set(-0.42, roofY, barZ);
-    const white = createGlowSprite(0xfef9c3, 0.95, 0.76);
-    white.position.set(0.42, roofY, barZ);
-    root.add(red, white);
-    redLights.push(red);
-    blueLights.push(white);
-  }
-
-  return { redLights, blueLights };
 }
 
 const hiluxLiveryTexCache = new Map<string, THREE.CanvasTexture>();
@@ -3914,36 +4152,38 @@ export function createCurvedHiluxTransporterRig(
     wheels.push(wheelGroup);
   });
 
-  // 8. Low-Profile Aerodynamic Rooftop Red/Blue LED Lightbar Housing + Glowing Beacons
-  const barBase = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.08, 0.26), trimDarkMat);
-  barBase.position.set(0, 2.08, 0.22);
+  // 8. Low-Profile Aerodynamic Rooftop Red/Blue LED Lightbar Housing + Flush Beacons (seated on roof)
+  const barBase = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.07, 0.24), trimDarkMat);
+  barBase.position.set(0, 2.045, 0.16);
   const barRedPod = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.065, 0.065, 0.44, 10),
+    new THREE.CylinderGeometry(0.055, 0.055, 0.44, 10),
     new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 1.4, roughness: 0.12 })
   );
   barRedPod.rotation.z = Math.PI / 2;
-  barRedPod.position.set(-0.34, 2.13, 0.22);
+  barRedPod.position.set(-0.34, 2.09, 0.16);
   const barBluePod = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.065, 0.065, 0.44, 10),
+    new THREE.CylinderGeometry(0.055, 0.055, 0.44, 10),
     new THREE.MeshStandardMaterial({ color: 0x3b82f6, emissive: 0x3b82f6, emissiveIntensity: 1.4, roughness: 0.12 })
   );
   barBluePod.rotation.z = Math.PI / 2;
-  barBluePod.position.set(0.34, 2.13, 0.22);
-  root.add(barBase, barRedPod, barBluePod);
+  barBluePod.position.set(0.34, 2.09, 0.16);
+  const rearBarBase = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.05, 0.18), trimDarkMat);
+  rearBarBase.position.set(0, 2.285, -2.28);
+  root.add(barBase, barRedPod, barBluePod, rearBarBase);
 
   const redLights: VehicleLightNode[] = [];
   const blueLights: VehicleLightNode[] = [];
-  const roofRed = createGlowSprite(0xef4444, 0.96, 0.78);
-  roofRed.position.set(-0.36, 2.22, 0.22);
-  const roofBlue = createGlowSprite(0x3b82f6, 0.96, 0.78);
-  roofBlue.position.set(0.36, 2.22, 0.22);
-  const rearRed = createGlowSprite(0xef4444, 0.78, 0.72);
-  rearRed.position.set(-0.46, 2.34, -2.28);
-  const rearBlue = createGlowSprite(0x3b82f6, 0.78, 0.72);
-  rearBlue.position.set(0.46, 2.34, -2.28);
+  const roofRed = createGlowSprite(0xef4444, 0.94, 0.78);
+  roofRed.position.set(-0.36, 2.13, 0.16);
+  const roofBlue = createGlowSprite(0x3b82f6, 0.94, 0.78);
+  roofBlue.position.set(0.36, 2.13, 0.16);
+  const rearRed = createGlowSprite(0xef4444, 0.76, 0.72);
+  rearRed.position.set(-0.32, 2.31, -2.28);
+  const rearBlue = createGlowSprite(0x3b82f6, 0.76, 0.72);
+  rearBlue.position.set(0.32, 2.31, -2.28);
   root.add(roofRed, roofBlue, rearRed, rearBlue);
-  redLights.push(roofRed, rearRed);
-  blueLights.push(roofBlue, rearBlue);
+  redLights.push(barRedPod, roofRed, rearRed);
+  blueLights.push(barBluePod, roofBlue, rearBlue);
 
   addContactShadow(root, 2.38, 5.75);
 
@@ -4195,9 +4435,8 @@ export function createPoliceVehicle(
     ? undefined
     : entry.sapsLivery ?? (resolvedAgency === 'Metro Police' ? 'metro' : 'saps');
 
-  const { redLights, blueLights } = isUnmarked
-    ? { redLights: [] as VehicleLightNode[], blueLights: [] as VehicleLightNode[] }
-    : attachEmergencyGlowSprites(g, 'saps', entry.targetLength);
+  const redLights: VehicleLightNode[] = [];
+  const blueLights: VehicleLightNode[] = [];
   addContactShadow(g, 2.35, entry.targetLength + 0.25);
 
   attachGlbModelIntoRoot(
@@ -4253,6 +4492,8 @@ export function createPoliceVehicle(
       g.add(fb.group);
       wheels.push(...fb.wheels);
       frontWheelPivots.push(...fb.frontWheelPivots);
+      if (fb.redLights) redLights.push(...fb.redLights);
+      if (fb.blueLights) blueLights.push(...fb.blueLights);
     }
   );
 
@@ -4426,6 +4667,8 @@ export function createMetroAmbulance(
   const g = new THREE.Group();
   const wheels: THREE.Group[] = [];
   const frontWheelPivots: THREE.Group[] = [];
+  const redLights: VehicleLightNode[] = [];
+  const blueLights: VehicleLightNode[] = [];
 
   attachGlbModelIntoRoot(
     g,
@@ -4437,10 +4680,13 @@ export function createMetroAmbulance(
       targetLength: entry.targetLength,
       allowBodyTint: false,
       hasSaRibbon: false,
+      ambulanceLights: entry.ambulanceLights ?? true,
       wheelDetail,
       rimColor: 0xcbd5e1,
       castShadow: wheelDetail === 'hero',
       headingOffset: entry.headingOffset,
+      outRedLights: redLights,
+      outBlueLights: blueLights,
     },
     () => {
       // Offline safety net so the EMS Ambulance body never disappears
@@ -4455,11 +4701,14 @@ export function createMetroAmbulance(
           allowBodyTint: true,
           customColorHex: '#f8fafc',
           hasSaRibbon: false,
+          ambulanceLights: true,
           wheelDetail,
           rimColor: 0xcbd5e1,
           castShadow: wheelDetail === 'hero',
           outWheels: wheels,
           outFrontPivots: frontWheelPivots,
+          outRedLights: redLights,
+          outBlueLights: blueLights,
         });
         g.add(built);
         return;
@@ -4468,13 +4717,13 @@ export function createMetroAmbulance(
         targetLength: entry.targetLength,
         rimColor: 0xcbd5e1,
       });
+      attachAmbulanceRoofLights(fb.group, fb.group, new THREE.Vector3(1.92, 1.74, entry.targetLength), redLights, blueLights);
       g.add(fb.group);
       wheels.push(...fb.wheels);
       frontWheelPivots.push(...fb.frontWheelPivots);
     }
   );
 
-  const { redLights, blueLights } = attachEmergencyGlowSprites(g, 'ambulance', entry.targetLength);
   addContactShadow(g, 2.55, entry.targetLength + 0.25);
 
   return {

@@ -280,7 +280,7 @@ export const EMERGENCY_GLB_MODELS: GlbVehicleRosterEntry[] = [
   {
     id: 'trt-suburban-cruiser',
     label: 'SAPS TRT Suburban Tactical V8 (Unmarked)',
-    path: `${ASSET_BASE}suburbn_sheiff_cruiser.glb`,
+    path: `${ASSET_BASE}suburban_sheriff_cruiser.glb`,
     fallbackPath: `${ASSET_BASE}2018_ford_everestendeavour.glb`,
     targetLength: 5.55,
     kind: 'security',
@@ -299,6 +299,7 @@ export const EMERGENCY_GLB_MODELS: GlbVehicleRosterEntry[] = [
     kind: 'ambulance',
     trafficKind: 'ambulance',
     sirenStyle: 'ambulance',
+    ambulanceLights: true,
   },
 ];
 

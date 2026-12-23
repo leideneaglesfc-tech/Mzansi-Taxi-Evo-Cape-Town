@@ -125,8 +125,8 @@ const BUILTIN_GLB_CATALOG: BuiltinGlbItem[] = [
     vehicleRole: 'police',
   },
   {
-    url: resolveGlbAssetUrl('suburbn_sheiff_cruiser.glb'),
-    filename: 'suburbn_sheiff_cruiser.glb',
+    url: resolveGlbAssetUrl('suburban_sheriff_cruiser.glb'),
+    filename: 'suburban_sheriff_cruiser.glb',
     label: 'SAPS TRT Suburban Tactical V8',
     desc: 'Black unmarked 5-speed V8 (200 km/h) TRT Cruiser for robbery, protest & escort duties',
     rosterId: 'trt-suburban-cruiser',

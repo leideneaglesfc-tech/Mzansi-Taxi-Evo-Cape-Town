@@ -1284,11 +1284,13 @@ export default function App() {
                   <div className="flex items-center gap-1.5 evo-glass-panel rounded-xl p-1.5 border border-amber-400/35 shadow-lg">
                     <span className="hidden sm:inline-flex items-center gap-1 px-1.5 py-1 rounded-md bg-slate-900/75 border border-white/15 text-[10px] font-bold text-amber-300 tracking-wide">
                       <Shield className="w-3 h-3 text-sky-400" />
-                      {telemetry.role === 'security' || telemetry.vehicleKind === 'security'
-                        ? 'SAPS TRT'
-                        : telemetry.role === 'metro' || telemetry.vehicleKind === 'metro'
-                          ? 'METRO'
-                          : 'SAPS'}
+                      {telemetry.role === 'taxi' || telemetry.vehicleKind === 'taxi'
+                        ? 'TAXI'
+                        : telemetry.role === 'security' || telemetry.vehicleKind === 'security'
+                          ? 'SAPS TRT'
+                          : telemetry.role === 'metro' || telemetry.vehicleKind === 'metro'
+                            ? 'METRO'
+                            : 'SAPS'}
                     </span>
                     <button
                       type="button"

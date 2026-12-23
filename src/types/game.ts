@@ -53,6 +53,7 @@ export interface GlbVehicleRosterEntry {
   sirenStyle?: 'saps' | 'security' | 'ambulance' | 'none';
   sapsLivery?: 'saps' | 'metro';
   hiddenWindowLights?: boolean;
+  ambulanceLights?: boolean;
   allowBodyTint?: boolean;
   defaultColor?: string;
   headingOffset?: number;
@@ -321,10 +322,20 @@ export const SLANG_VOICE_LINES = {
     'Jirre, you trying to break the Quantum shocks?!',
   ],
   roadRage: [
-    'Jy ry soos n mal mens! Stay in your lane man!',
-    'Hey wat maak jy?! Use your indicator, bra!',
-    'Jirre, you think you own Klipfontein Road?!',
-    'Kyk hoe ry jy! Watch the Quantum, my bru!',
+    'Aweh ma se kind, watch waar jy ry ekse!',
+    'Jy ry soos \'n doos bra, check jou lane man!',
+    'Jirre my bru, moenie kak soek nie, jy gaan klap kry!',
+    'Gaan kak man, kyk my bumper! Is jy blind of wat?!',
+    'Hey bosser, jy\'s nie op N2 nie, ry ordentlik ekse!',
+    'Naai man, check waar jy draai before ek uitklim my bru!',
+    'Wat maak jy nou pappie?! Hou jou stuur vas ma se kind!',
+  ],
+  taxiViolence: [
+    'Aweh, hierdie is ons route ekse! Klim weg van die rank af!',
+    'Moenie hier laai nie bra, jy soek skote vanaand!',
+    'Check daai rival taxi — hulle trek die 9mm uit, duk!',
+    'Hulle skiet op ons Quantum! Trap gas my bru, aweh!',
+    'Duidelik, daai route is warm nou! Hou die R5 gereed ekse!',
   ],
   policeWarning: [
     'Heads up bosser, Metro Police roadblock just ahead!',
