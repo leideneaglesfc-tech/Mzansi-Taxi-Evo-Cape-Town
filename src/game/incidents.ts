@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import {
-  build3DPistolMesh,
-  build3DRifleMesh,
+  animateHumanArmedAim,
+  animateHumanPanicCrouch,
+  animateHumanProtest,
+  animateHumanWave,
+  attachRightHandProp,
   createCivilianVehicle,
   createPedestrian,
   createPoliceVehicle,
@@ -235,24 +238,16 @@ export function buildAccidentIncidentScene(x: number, z: number, heading = 0): I
     group.add(d);
   }
 
-  // Injured person seated/leaning near the curb + distressed witness waving for help
+  // Injured person seated/crouching near the curb + distressed witness waving for help
   const injured = createPedestrian(0x0ea5e9, 0x1e293b, { role: 'civilian', seed: 11 });
-  injured.group.position.set(-4.1, -0.32, 1.8);
-  injured.torso.rotation.x = 0.35;
-  injured.leftHip.rotation.x = -1.25;
-  injured.rightHip.rotation.x = -1.2;
-  injured.leftKnee.rotation.x = 1.05;
-  injured.rightKnee.rotation.x = 1.05;
-  injured.leftShoulder.rotation.set(-0.55, 0.3, 0.2);
-  injured.leftElbow.rotation.set(-0.95, 0, 0);
+  injured.group.position.set(-4.1, 0, 1.8);
+  animateHumanPanicCrouch(injured, 0, 0, 0.1);
   group.add(injured.group);
 
   const witness = createPedestrian(0xf59e0b, 0x334155, { role: 'civilian', seed: 17 });
   witness.group.position.set(-4.9, 0, 2.7);
   witness.group.lookAt(injured.group.position);
-  witness.rightShoulder.rotation.set(-1.35, 0, -0.25);
-  witness.rightElbow.rotation.set(-0.65, 0, 0);
-  witness.leftShoulder.rotation.set(-0.8, 0, 0.25);
+  animateHumanWave(witness, 0, 0.5, 0.1);
   group.add(witness.group);
 
   // Scene perimeter ring
@@ -332,11 +327,12 @@ export function buildRobberyIncidentScene(
   cashBag.position.set(-0.6, 0.22, 0.8);
   group.add(cashBag);
 
-  // Armed suspects with real 3D rifle / pistol meshes (ready to sprint & flee)
+  // Armed suspects with real 3D rifle / pistol meshes bound to RightHand bone (ready to sprint & flee)
   for (let i = 0; i < suspectCount; i++) {
     const offX = (i - (suspectCount - 1) / 2) * 3.4;
     const offZ = 1.6 + (i % 2) * 1.4;
     const isRifle = i % 2 === 0;
+    const weaponKind: 'pistol' | 'rifle' = isRifle ? 'rifle' : 'pistol';
     const rig = createPedestrian(isRifle ? 0x18181b : 0x7f1d1d, 0x0f172a, {
       role: 'civilian',
       seed: 40 + i * 7,
@@ -344,16 +340,10 @@ export function buildRobberyIncidentScene(
       ageGroup: 'adult',
       build: isRifle ? 'average' : 'slim',
       hairStyle: isRifle ? 'beanie' : 'cap',
+      initialWeapon: weaponKind,
     });
     rig.group.position.set(offX, 0, offZ);
-    rig.rightShoulder.rotation.set(-1.38, 0, -0.05);
-    rig.rightElbow.rotation.set(-0.1, 0, 0);
-    rig.leftShoulder.rotation.set(-1.18, 0.35, 0.22);
-
-    const gun = isRifle ? build3DRifleMesh() : build3DPistolMesh();
-    gun.position.set(0, -0.22, 0.03);
-    gun.rotation.x = Math.PI / 2;
-    rig.rightElbow.add(gun);
+    animateHumanArmedAim(rig, false, i * 1.1, weaponKind, 0.1);
 
     group.add(rig.group);
     suspects.push({
@@ -370,7 +360,7 @@ export function buildRobberyIncidentScene(
       fleeing: false,
       aimPauseTimer: 0,
       evadeSeed: i * 2.1 + 0.6,
-      weaponKind: isRifle ? 'rifle' : 'pistol',
+      weaponKind,
       hp: 100,
       maxHp: 100,
       neutralized: false,
@@ -379,15 +369,10 @@ export function buildRobberyIncidentScene(
     });
   }
 
-  // Frightened clerk / civilian kneeling hands up
+  // Frightened clerk / civilian crouching hands up
   const clerk = createPedestrian(0xf8fafc, 0x334155, { role: 'civilian', seed: 88 });
-  clerk.group.position.set(-2.6, -0.25, -0.8);
-  clerk.rightShoulder.rotation.set(-2.3, 0, -0.2);
-  clerk.leftShoulder.rotation.set(-2.3, 0, 0.2);
-  clerk.leftHip.rotation.x = -0.9;
-  clerk.rightHip.rotation.x = -0.9;
-  clerk.leftKnee.rotation.x = 1.3;
-  clerk.rightKnee.rotation.x = 1.3;
+  clerk.group.position.set(-2.6, 0, -0.8);
+  animateHumanPanicCrouch(clerk, 0, 1.2, 0.1);
   group.add(clerk.group);
 
   // Caution cones
@@ -537,20 +522,22 @@ export function buildProtestIncidentScene(x: number, z: number, heading = 0): In
     rig.group.rotation.y = Math.PI; // facing toward approaching roadblock / police line
 
     if (i < 4) {
+      const signGroup = new THREE.Group();
       const stick = new THREE.Mesh(stickGeo, stickMat);
-      stick.position.set(0, 0.25, 0.04);
+      stick.position.set(0, 0.04, 0.25);
+      stick.rotation.x = Math.PI / 2;
       const [txt, bg] = slogans[i % slogans.length];
       const board = new THREE.Mesh(
         boardGeo,
         new THREE.MeshBasicMaterial({ map: createProtestSignTexture(txt, bg), side: THREE.DoubleSide })
       );
-      board.position.set(0, 0.72, 0.05);
-      rig.rightElbow.add(stick, board);
+      board.position.set(0, 0.05, 0.72);
+      board.rotation.x = Math.PI / 2;
+      signGroup.add(stick, board);
+      attachRightHandProp(rig, signGroup);
     }
 
-    rig.rightShoulder.rotation.set(-2.2, 0, -0.15);
-    rig.rightElbow.rotation.set(-0.25, 0, 0);
-    rig.leftShoulder.rotation.set(-1.6, 0, 0.25);
+    animateHumanProtest(rig, i * 1.35, 0, 0.1);
 
     group.add(rig.group);
     protesters.push({

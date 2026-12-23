@@ -22,9 +22,12 @@ import {
 import {
   EmergencyRig,
   PedestrianRig,
+  animateHumanWave,
+  applySeatedCommuterPose,
   createCivilianVehicle,
   createPedestrian,
   createPoliceVehicle,
+  resetHumanPose,
 } from './models';
 import { GraphicsQualityProfile, resolveGraphicsProfile } from './graphicsProfile';
 import { DrivableVehicleKind } from '../types/game';
@@ -469,250 +472,6 @@ function createSpazaShop(
   }
 
   return shop;
-}
-
-interface SharedPassengerAssets {
-  pelvisGeo: THREE.BoxGeometry;
-  torsoGeo: THREE.BoxGeometry;
-  skirtGeo: THREE.CylinderGeometry;
-  neckGeo: THREE.CylinderGeometry;
-  headGeo: THREE.SphereGeometry;
-  hairGeo: THREE.SphereGeometry;
-  bunGeo: THREE.SphereGeometry;
-  upperArmGeo: THREE.BoxGeometry;
-  forearmGeo: THREE.BoxGeometry;
-  handGeo: THREE.BoxGeometry;
-  thighGeo: THREE.BoxGeometry;
-  calfGeo: THREE.BoxGeometry;
-  shoeGeo: THREE.BoxGeometry;
-  skinMats: THREE.MeshLambertMaterial[];
-  topMats: THREE.MeshLambertMaterial[];
-  pantsMats: THREE.MeshLambertMaterial[];
-  shoeMats: THREE.MeshLambertMaterial[];
-  hairMats: THREE.MeshLambertMaterial[];
-  elderHairMats: THREE.MeshLambertMaterial[];
-  doekMats: THREE.MeshLambertMaterial[];
-}
-
-function createSharedPassengerAssets(): SharedPassengerAssets {
-  const skinColors = [0x3b2214, 0x4a2c1a, 0x5c3824, 0x6f452d, 0x8d5a3b, 0xa87554];
-  const topColors = [
-    0x1d4ed8, 0xdc2626, 0x16a34a, 0xeab308, 0x9333ea,
-    0xea580c, 0x0d9488, 0xf1f5f9, 0xec4899, 0x334155,
-  ];
-  const pantsColors = [0x1e293b, 0x1e3a8a, 0x374151, 0x44403c, 0x3f3f46, 0x1f2937];
-  const shoeColors = [0x111827, 0x451a03, 0xe5e7eb];
-  const hairColors = [0x0f0f10, 0x1c140e];
-  const elderHairColors = [0xd4d4d8, 0x9ca3af];
-  const doekColors = [0xd97706, 0xbe123c, 0x0f766e, 0x7c3aed, 0xeab308];
-
-  return {
-    pelvisGeo: new THREE.BoxGeometry(0.3, 0.14, 0.18),
-    torsoGeo: new THREE.BoxGeometry(0.32, 0.44, 0.19),
-    skirtGeo: new THREE.CylinderGeometry(0.155, 0.215, 0.34, 9),
-    neckGeo: new THREE.CylinderGeometry(0.045, 0.05, 0.08, 6),
-    headGeo: new THREE.SphereGeometry(0.11, 8, 7),
-    hairGeo: new THREE.SphereGeometry(0.115, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.56),
-    bunGeo: new THREE.SphereGeometry(0.062, 6, 6),
-    upperArmGeo: new THREE.BoxGeometry(0.085, 0.24, 0.085),
-    forearmGeo: new THREE.BoxGeometry(0.074, 0.22, 0.074),
-    handGeo: new THREE.BoxGeometry(0.062, 0.072, 0.054),
-    thighGeo: new THREE.BoxGeometry(0.11, 0.39, 0.115),
-    calfGeo: new THREE.BoxGeometry(0.095, 0.39, 0.1),
-    shoeGeo: new THREE.BoxGeometry(0.1, 0.08, 0.2),
-    skinMats: skinColors.map((c) => new THREE.MeshLambertMaterial({ color: c })),
-    topMats: topColors.map((c) => new THREE.MeshLambertMaterial({ color: c })),
-    pantsMats: pantsColors.map((c) => new THREE.MeshLambertMaterial({ color: c })),
-    shoeMats: shoeColors.map((c) => new THREE.MeshLambertMaterial({ color: c })),
-    hairMats: hairColors.map((c) => new THREE.MeshLambertMaterial({ color: c })),
-    elderHairMats: elderHairColors.map((c) => new THREE.MeshLambertMaterial({ color: c })),
-    doekMats: doekColors.map((c) => new THREE.MeshLambertMaterial({ color: c })),
-  };
-}
-
-let cachedPassengerAssets: SharedPassengerAssets | null = null;
-function getPassengerAssets(): SharedPassengerAssets {
-  if (!cachedPassengerAssets) {
-    cachedPassengerAssets = createSharedPassengerAssets();
-  }
-  return cachedPassengerAssets;
-}
-
-function createRankPassenger(
-  isSeated: boolean,
-  forceHail?: boolean,
-  assets: SharedPassengerAssets = getPassengerAssets()
-): THREE.Group {
-  const person = new THREE.Group();
-  person.name = isSeated ? 'RankPassengerSeated' : 'RankPassengerStanding';
-
-  const pick = <T,>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
-  const isFemale = Math.random() < 0.52;
-  const ageRoll = Math.random();
-  const isYouth = ageRoll < 0.22;
-  const isElder = ageRoll > 0.78;
-  const buildRoll = Math.random();
-  const widthScale = isYouth ? 0.85 : buildRoll < 0.3 ? 0.88 : buildRoll > 0.74 ? 1.2 : 1.0;
-  const heightScale = isYouth ? 0.84 : isElder ? 0.92 : isFemale ? 0.96 : 1.02;
-
-  const skinMat = pick(assets.skinMats);
-  const topMat = pick(assets.topMats);
-  const pantsMat = pick(assets.pantsMats);
-  const shoeMat = pick(assets.shoeMats);
-  const hairMat = isElder ? pick(assets.elderHairMats) : pick(assets.hairMats);
-
-  person.scale.set(widthScale * (isFemale ? 0.93 : 1.03), heightScale, widthScale);
-
-  // Articulated Hips pivot (standing: feet flush at y=0; seated: pelvis bottom rests at local y=0.49)
-  const hips = new THREE.Group();
-  hips.position.y = isSeated ? 0.56 : 0.88;
-  person.add(hips);
-
-  const pelvis = new THREE.Mesh(assets.pelvisGeo, pantsMat);
-  if (isFemale) pelvis.scale.set(1.12, 1.0, 1.08);
-  hips.add(pelvis);
-
-  // Torso pivot
-  const torso = new THREE.Group();
-  torso.position.y = 0.06;
-  hips.add(torso);
-
-  const chest = new THREE.Mesh(assets.torsoGeo, topMat);
-  chest.position.y = 0.22;
-  if (isFemale) chest.scale.set(0.9, 1.0, 0.96);
-  torso.add(chest);
-
-  const neck = new THREE.Mesh(assets.neckGeo, skinMat);
-  neck.position.y = 0.46;
-  torso.add(neck);
-
-  // Head pivot
-  const head = new THREE.Group();
-  head.position.y = 0.5;
-  head.rotation.y = (Math.random() - 0.5) * 0.42;
-  torso.add(head);
-
-  const skull = new THREE.Mesh(assets.headGeo, skinMat);
-  skull.position.y = 0.1;
-  head.add(skull);
-
-  if (isFemale && isElder) {
-    const doek = new THREE.Mesh(assets.hairGeo, pick(assets.doekMats));
-    doek.scale.set(1.08, 1.15, 1.08);
-    doek.position.set(0, 0.12, -0.005);
-    const knot = new THREE.Mesh(assets.bunGeo, doek.material as THREE.MeshLambertMaterial);
-    knot.position.set(0.04, 0.21, 0.04);
-    head.add(doek, knot);
-  } else {
-    const hair = new THREE.Mesh(assets.hairGeo, hairMat);
-    hair.position.set(0, 0.115, -0.01);
-    head.add(hair);
-    if (isFemale) {
-      const bun = new THREE.Mesh(assets.bunGeo, hairMat);
-      bun.position.set(0, 0.12, -0.115);
-      head.add(bun);
-    }
-  }
-
-  // Helper to build articulated shoulder -> elbow -> hand
-  const buildArm = (side: -1 | 1) => {
-    const shoulder = new THREE.Group();
-    shoulder.position.set(side * (isFemale ? 0.18 : 0.2), 0.39, 0);
-    const upperArm = new THREE.Mesh(assets.upperArmGeo, topMat);
-    upperArm.position.y = -0.11;
-    shoulder.add(upperArm);
-
-    const elbow = new THREE.Group();
-    elbow.position.y = -0.23;
-    shoulder.add(elbow);
-
-    const forearm = new THREE.Mesh(assets.forearmGeo, skinMat);
-    forearm.position.y = -0.1;
-    elbow.add(forearm);
-
-    const hand = new THREE.Mesh(assets.handGeo, skinMat);
-    hand.position.y = -0.22;
-    elbow.add(hand);
-
-    torso.add(shoulder);
-    return { shoulder, elbow };
-  };
-
-  const leftArm = buildArm(-1);
-  const rightArm = buildArm(1);
-
-  const wearSkirt = isFemale && !isSeated && Math.random() < 0.55;
-  if (wearSkirt) {
-    const skirt = new THREE.Mesh(assets.skirtGeo, pantsMat);
-    skirt.position.set(0, -0.14, 0);
-    hips.add(skirt);
-  }
-
-  // Helper to build articulated hip -> knee -> shoe
-  const buildLeg = (side: -1 | 1) => {
-    const hip = new THREE.Group();
-    hip.position.set(side * 0.085, -0.02, 0);
-    const legMat = wearSkirt ? skinMat : pantsMat;
-    const thigh = new THREE.Mesh(assets.thighGeo, legMat);
-    thigh.position.y = -0.195;
-    hip.add(thigh);
-
-    const knee = new THREE.Group();
-    knee.position.y = -0.39;
-    hip.add(knee);
-
-    const calf = new THREE.Mesh(assets.calfGeo, legMat);
-    calf.position.y = -0.195;
-    knee.add(calf);
-
-    const shoe = new THREE.Mesh(assets.shoeGeo, shoeMat);
-    shoe.position.set(0, -0.43, 0.045);
-    knee.add(shoe);
-
-    hips.add(hip);
-    return { hip, knee };
-  };
-
-  const leftLeg = buildLeg(-1);
-  const rightLeg = buildLeg(1);
-
-  if (isSeated) {
-    // Sitting pose on bench
-    leftLeg.hip.rotation.set(-Math.PI / 2 + 0.04, 0.05, 0);
-    rightLeg.hip.rotation.set(-Math.PI / 2 + 0.04, -0.05, 0);
-    leftLeg.knee.rotation.x = Math.PI / 2 - 0.04;
-    rightLeg.knee.rotation.x = Math.PI / 2 - 0.04;
-
-    torso.rotation.x = -0.08;
-    leftArm.shoulder.rotation.set(-0.28, 0, 0.08);
-    leftArm.elbow.rotation.x = -0.68;
-    rightArm.shoulder.rotation.set(-0.28, 0, -0.08);
-    rightArm.elbow.rotation.x = -0.68;
-  } else {
-    // Standing pose; half raise an arm to hail taxis
-    leftLeg.hip.rotation.z = 0.03;
-    rightLeg.hip.rotation.z = -0.03;
-    leftLeg.knee.rotation.x = 0.02;
-    rightLeg.knee.rotation.x = 0.02;
-
-    const isHailing = forceHail ?? Math.random() < 0.5;
-    person.userData.isHailing = isHailing;
-
-    if (isHailing) {
-      rightArm.shoulder.rotation.set(-2.35, 0, -0.22);
-      rightArm.elbow.rotation.x = -0.25;
-      leftArm.shoulder.rotation.set(-0.12, 0, 0.1);
-      leftArm.elbow.rotation.x = -0.22;
-      head.rotation.x = -0.08;
-    } else {
-      leftArm.shoulder.rotation.set(-0.08, 0, 0.08);
-      leftArm.elbow.rotation.x = -0.18;
-      rightArm.shoulder.rotation.set(-0.22, 0, -0.1);
-      rightArm.elbow.rotation.x = -0.55;
-    }
-  }
-
-  return person;
 }
 
 export interface TrafficLightMeshes {
@@ -1473,7 +1232,8 @@ export function buildCapeTownWorld(
 
   const shelterAssets = createSharedShelterAssets();
   const spazaAssets = getSpazaAssets();
-  const passengerAssets = getPassengerAssets();
+  const rankShirtPalette = [0x1d4ed8, 0xdc2626, 0x16a34a, 0xeab308, 0x9333ea, 0xea580c, 0x0d9488, 0xf1f5f9];
+  const rankPantsPalette = [0x1e293b, 0x1e3a8a, 0x374151, 0x3f3f46];
 
   const SPAZA_SHOP_NAMES = [
     'Station Spaza',
@@ -1521,23 +1281,39 @@ export function buildCapeTownWorld(
         kind: 'building',
       });
 
-      // 2 seated commuters on each shelter's bench (bench seat top at y=0.64, slab at y=0.15)
-      [-1.15, 1.15].forEach((bx) => {
-        const seated = createRankPassenger(true, false, passengerAssets);
-        seated.position.set(bx, 0.15, -0.52);
-        shelter.add(seated);
+      // 2 seated skinned GLB commuters on each shelter's bench
+      [-1.15, 1.15].forEach((bx, bIdx) => {
+        const seed = rIdx * 17 + sIdx * 7 + bIdx * 3;
+        const seatedRig = createPedestrian(
+          rankShirtPalette[seed % rankShirtPalette.length],
+          rankPantsPalette[seed % rankPantsPalette.length],
+          { role: 'civilian', seed, isSeated: true }
+        );
+        seatedRig.group.position.set(bx, 0.18, -0.52);
+        applySeatedCommuterPose(seatedRig, bIdx % 4, bIdx === 1, false);
+        shelter.add(seatedRig.group);
       });
 
-      // 2 standing/hailing commuters beside each shelter (one hailing per shelter)
+      // 2 standing/hailing skinned GLB commuters beside each shelter
       const standingPositions: [number, number, boolean][] = [
         [-3.8, 0.35, sIdx % 2 === 1],
         [4.3, 0.25, sIdx % 2 === 0],
       ];
-      standingPositions.forEach(([px, pz, hail]) => {
-        const standing = createRankPassenger(false, hail, passengerAssets);
-        standing.position.set(px, 0, pz);
-        standing.rotation.y = (Math.random() - 0.5) * 0.4;
-        shelter.add(standing);
+      standingPositions.forEach(([px, pz, hail], stIdx) => {
+        const seed = rIdx * 23 + sIdx * 11 + stIdx * 5;
+        const standingRig = createPedestrian(
+          rankShirtPalette[(seed + 3) % rankShirtPalette.length],
+          rankPantsPalette[(seed + 1) % rankPantsPalette.length],
+          { role: 'civilian', seed }
+        );
+        standingRig.group.position.set(px, 0, pz);
+        standingRig.group.rotation.y = (stIdx === 0 ? 0.15 : -0.18);
+        if (hail) {
+          animateHumanWave(standingRig, 0.4, stIdx, 0.1);
+        } else {
+          resetHumanPose(standingRig, 0.1);
+        }
+        shelter.add(standingRig.group);
       });
     });
 
@@ -2561,12 +2337,16 @@ export function buildCapeTownWorld(
     roadblockUnits.push({ rig: patrolRig, x: unitPos.wx, z: unitPos.wz, rosterId: patrolRosterId, agency: rb.agency });
     colliders.push({ x: unitPos.wx, z: unitPos.wz, halfW: 1.25, halfD: 2.45, kind: 'car' });
 
-    // Spawn 2 articulated SAPS officers in uniform beside the barrier and patrol bay
+    // Spawn 2 articulated SAPS officers in uniform beside the barrier and patrol bay (armed with R5 Rifle & 9mm Pistol)
     ([
       { lx: -2.2, lz: 2.5, rotY: 0.15, phase: rbIdx * 1.3 },
       { lx: 4.8, lz: -1.4, rotY: -0.45, phase: rbIdx * 1.3 + 1.8 },
     ] as const).forEach((o, oIdx) => {
-      const officerRig = createPedestrian(0x1e3a8a, 0x0f172a, { role: 'saps', seed: rbIdx * 4 + oIdx });
+      const officerRig = createPedestrian(0x1e3a8a, 0x0f172a, {
+        role: 'saps',
+        seed: rbIdx * 4 + oIdx,
+        initialWeapon: oIdx % 2 === 0 ? 'rifle' : 'pistol',
+      });
       officerRig.group.position.set(o.lx, 0, o.lz);
       officerRig.group.rotation.y = o.rotY;
       g.add(officerRig.group);

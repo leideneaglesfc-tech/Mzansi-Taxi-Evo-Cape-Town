@@ -61,10 +61,16 @@ import {
   PedestrianRig,
   TaxiRig,
   animateHumanArmedAim,
+  animateHumanClimbIn,
+  animateHumanGaardjie,
   animateHumanPanicCrouch,
+  animateHumanProtest,
+  animateHumanSignal,
   animateHumanSprint,
   animateHumanWalk,
   animateHumanWave,
+  animateSeatedDriver,
+  animateSeatedPassenger,
   computeVisibleVehicleBounds,
   createCapeTownProp,
   createCivilianVehicle,
@@ -74,6 +80,7 @@ import {
   createPoliceVehicle,
   createSecuritySuv,
   createSesfikileTaxi,
+  equipHumanWeapon,
   getSharedGltfLoader,
   makeHiaceLiveryMaterial,
   preloadAllRosterGlbs,
@@ -613,10 +620,10 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
     sceneRefs.current.playerRig = initialRig;
     sceneRefs.current.vehicleKind = 'taxi';
 
-    // Pre-built uniform-matched on-foot player avatars (mobile-friendly shared human geometries)
+    // Pre-built uniform-matched on-foot player avatars (skinned GLB characters with 9mm & R5 Rifle sockets)
     const driverWalkRigCivilian = createPedestrian(0xf59e0b, 0x1e293b, { role: 'driver', seed: 1, hairStyle: 'cap' });
-    const driverWalkRigSaps = createPedestrian(0x1d4ed8, 0x0f172a, { role: 'saps', seed: 4, hairStyle: 'saps-cap' });
-    const driverWalkRigSecurity = createPedestrian(0x0f172a, 0x09090b, { role: 'security', seed: 12, hairStyle: 'saps-cap' });
+    const driverWalkRigSaps = createPedestrian(0x1d4ed8, 0x0f172a, { role: 'saps', seed: 4, hairStyle: 'saps-cap', initialWeapon: 'pistol' });
+    const driverWalkRigSecurity = createPedestrian(0x0f172a, 0x09090b, { role: 'security', seed: 12, hairStyle: 'saps-cap', initialWeapon: 'rifle' });
     driverWalkRigCivilian.group.visible = false;
     driverWalkRigSaps.group.visible = false;
     driverWalkRigSecurity.group.visible = false;
@@ -3338,7 +3345,8 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
                 s.rig.group.position.set(s.x - incPos.x, 0, s.z - incPos.z);
                 s.rig.group.rotation.y = Math.atan2(s.vx, s.vz);
                 s.walkPhase += dt * 13.5;
-                animateHumanSprint(s.rig, s.walkPhase, false);
+                equipHumanWeapon(s.rig, s.weaponKind);
+                animateHumanSprint(s.rig, s.walkPhase, false, dt);
               }
 
               // Pause briefly while running to fire back at pursuing player
@@ -3365,6 +3373,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
             } else if (dToPlayer < 52) {
               const targetAngle = Math.atan2(phys.x - s.x, phys.z - s.z);
               s.rig.group.rotation.y = targetAngle;
+              animateHumanArmedAim(s.rig, false, s.walkPhase, s.weaponKind, dt);
             }
           });
         }
@@ -3378,12 +3387,10 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
               p.rig.group.position.x += Math.sin(localAngle) * 4.6 * dt;
               p.rig.group.position.z += Math.cos(localAngle) * 4.6 * dt;
               p.rig.group.rotation.y = localAngle;
-              animateHumanSprint(p.rig, p.phase, false);
+              animateHumanSprint(p.rig, p.phase, false, dt);
             } else {
               p.phase += dt * 4.2;
-              p.rig.rightShoulder.rotation.x = -2.2 + Math.sin(p.phase) * 0.25;
-              p.rig.leftShoulder.rotation.x = -1.6 + Math.cos(p.phase * 0.9) * 0.2;
-              p.rig.torso.rotation.z = Math.sin(p.phase * 0.7) * 0.06;
+              animateHumanProtest(p.rig, p.phase, elapsed, dt);
             }
           });
         }
@@ -3554,12 +3561,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           phys.vehicleKind === 'metro' ||
           phys.vehicleKind === 'security';
         const showArmedOnFoot = canUseWeaponNow && Boolean(phys.weaponDrawn || propsRef.current.aiming);
-        if (driverWalkRig.weaponPistol) {
-          driverWalkRig.weaponPistol.visible = showArmedOnFoot && phys.weaponKind === 'pistol';
-        }
-        if (driverWalkRig.weaponRifle) {
-          driverWalkRig.weaponRifle.visible = showArmedOnFoot && phys.weaponKind === 'rifle';
-        }
+        equipHumanWeapon(driverWalkRig, showArmedOnFoot ? phys.weaponKind : 'none');
 
         const isMoving = Math.abs(walkSpeed) > 0.35;
         if (isMoving) {
@@ -3568,7 +3570,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         if (showArmedOnFoot) {
           animateHumanArmedAim(driverWalkRig, isMoving, phys.walkPhase, phys.weaponKind, dt);
         } else if (isMoving) {
-          animateHumanWalk(driverWalkRig, phys.walkPhase, autoSprint ? 1.15 : 0.88);
+          animateHumanWalk(driverWalkRig, phys.walkPhase, autoSprint ? 1.15 : 0.88, dt);
         } else {
           resetHumanPose(driverWalkRig, dt);
         }
@@ -4167,22 +4169,15 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
               slot.rig.group.visible = isSeated;
             }
             if (isSeated) {
-              const rideBob =
-                Math.sin(elapsed * (3.2 + speedRatio * 4.5) + slot.phase) * (0.005 + speedRatio * 0.011);
-              slot.rig.bodyRoot.position.y = -0.41 + rideBob;
-              slot.rig.torso.rotation.x = slot.baseTorsoX - phys.bodyPitch * 0.55;
-              slot.rig.torso.rotation.z = THREE.MathUtils.clamp(-phys.bodyRoll * 0.72, -0.14, 0.14);
-              slot.rig.head.rotation.y = Math.sin(elapsed * 0.72 + slot.phase) * 0.24;
-              slot.rig.head.rotation.x = slot.baseHeadX + Math.sin(elapsed * 1.4 + slot.phase) * 0.04;
+              animateSeatedPassenger(slot, speedRatio, phys.bodyPitch, phys.bodyRoll, elapsed, dt);
             }
           }
           if (playerRig.cabinDriverRig && playerRig.cabinDriverRig.group.visible) {
-            playerRig.cabinDriverRig.torso.rotation.z = THREE.MathUtils.clamp(-phys.bodyRoll * 0.55, -0.12, 0.12);
-            playerRig.cabinDriverRig.head.rotation.y = THREE.MathUtils.clamp(-phys.steerAngle * 0.35, -0.25, 0.25);
+            animateSeatedDriver(playerRig.cabinDriverRig, phys.steerAngle, phys.bodyRoll, elapsed, dt);
           }
         }
 
-        if (playerRig.gaardjieGroup && playerRig.gaardjieArm) {
+        if (playerRig.gaardjieGroup && playerRig.gaardjieRig) {
           playerRig.gaardjieGroup.visible = camMode !== 'cockpit' && phys.vehicleKind === 'taxi';
           let boardingNow = false;
           if (phys.doorOpen) {
@@ -4215,95 +4210,14 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
 
           const gaardjieGuiding = phys.doorOpen || stepOutT > 0.15;
           const gaardjieCalling = phys.nearWaving;
-
-          if (gaardjieGuiding) {
-            // Sweeping two-arm "step inside!" guiding gesture
-            const sweep = Math.sin(elapsed * (boardingNow ? 6.2 : 5.0));
-            const beckon = Math.sin(elapsed * (boardingNow ? 7.6 : 5.8));
-            // Right arm sweeps smoothly from the curb inward toward the open sliding doorway
-            playerRig.gaardjieArm.rotation.z = THREE.MathUtils.damp(
-              playerRig.gaardjieArm.rotation.z,
-              boardingNow ? -0.95 - sweep * 0.36 : -1.55 + sweep * 0.32,
-              9,
-              dt
-            );
-            playerRig.gaardjieArm.rotation.x = THREE.MathUtils.damp(
-              playerRig.gaardjieArm.rotation.x,
-              boardingNow ? -0.92 + beckon * 0.22 : -0.42 + beckon * 0.14,
-              9,
-              dt
-            );
-            if (playerRig.gaardjieElbow) {
-              playerRig.gaardjieElbow.rotation.x = THREE.MathUtils.damp(
-                playerRig.gaardjieElbow.rotation.x,
-                boardingNow ? -0.95 - Math.max(0, beckon) * 0.48 : -0.68 - sweep * 0.32,
-                10,
-                dt
-              );
-            }
-            // Left arm reaches slightly back toward the doorway grab rail guiding passengers up the stepwell
-            if (playerRig.gaardjieLeftArm) {
-              playerRig.gaardjieLeftArm.rotation.z = THREE.MathUtils.damp(
-                playerRig.gaardjieLeftArm.rotation.z,
-                0.55 + sweep * 0.10,
-                8,
-                dt
-              );
-              playerRig.gaardjieLeftArm.rotation.x = THREE.MathUtils.damp(
-                playerRig.gaardjieLeftArm.rotation.x,
-                boardingNow ? -0.62 : -0.45,
-                8,
-                dt
-              );
-            }
-            if (playerRig.gaardjieLeftElbow) {
-              playerRig.gaardjieLeftElbow.rotation.x = THREE.MathUtils.damp(
-                playerRig.gaardjieLeftElbow.rotation.x,
-                -0.82,
-                8,
-                dt
-              );
-            }
-            if (playerRig.gaardjieTorso) {
-              playerRig.gaardjieTorso.rotation.x = THREE.MathUtils.damp(
-                playerRig.gaardjieTorso.rotation.x,
-                boardingNow ? 0.14 : 0.06,
-                7,
-                dt
-              );
-            }
-            if (playerRig.gaardjieHead) {
-              playerRig.gaardjieHead.rotation.x = boardingNow ? 0.12 + Math.sin(elapsed * 5.2) * 0.08 : 0.04;
-              playerRig.gaardjieHead.rotation.y = Math.sin(elapsed * 2.4) * (boardingNow ? 0.22 : 0.30);
-            }
-          } else if (gaardjieCalling) {
-            const w = Math.sin(elapsed * 8.0);
-            playerRig.gaardjieArm.rotation.z = -1.9 + w * 0.32;
-            playerRig.gaardjieArm.rotation.x = -0.18;
-            if (playerRig.gaardjieElbow) {
-              playerRig.gaardjieElbow.rotation.x = -0.52 - w * 0.34;
-            }
-          } else {
-            playerRig.gaardjieArm.rotation.z = THREE.MathUtils.damp(playerRig.gaardjieArm.rotation.z, -0.18, 8, dt);
-            playerRig.gaardjieArm.rotation.x = THREE.MathUtils.damp(playerRig.gaardjieArm.rotation.x, 0, 8, dt);
-            if (playerRig.gaardjieElbow) {
-              playerRig.gaardjieElbow.rotation.x = THREE.MathUtils.damp(playerRig.gaardjieElbow.rotation.x, -0.15, 8, dt);
-            }
-            if (playerRig.gaardjieLeftArm) {
-              playerRig.gaardjieLeftArm.rotation.z = THREE.MathUtils.damp(playerRig.gaardjieLeftArm.rotation.z, 0.12, 8, dt);
-              playerRig.gaardjieLeftArm.rotation.x = THREE.MathUtils.damp(playerRig.gaardjieLeftArm.rotation.x, -0.35, 8, dt);
-            }
-            if (playerRig.gaardjieLeftElbow) {
-              playerRig.gaardjieLeftElbow.rotation.x = THREE.MathUtils.damp(playerRig.gaardjieLeftElbow.rotation.x, -0.45, 8, dt);
-            }
-            if (playerRig.gaardjieTorso) {
-              playerRig.gaardjieTorso.rotation.x = THREE.MathUtils.damp(playerRig.gaardjieTorso.rotation.x, 0, 8, dt);
-            }
-            if (playerRig.gaardjieHead) {
-              playerRig.gaardjieHead.rotation.x = THREE.MathUtils.damp(playerRig.gaardjieHead.rotation.x, 0, 8, dt);
-              playerRig.gaardjieHead.rotation.y = THREE.MathUtils.damp(playerRig.gaardjieHead.rotation.y, 0, 8, dt);
-            }
-          }
+          animateHumanGaardjie(
+            playerRig.gaardjieRig,
+            gaardjieGuiding,
+            gaardjieCalling,
+            boardingNow,
+            elapsed,
+            dt
+          );
         }
 
         // Steering wheel, dashboard needles, gear stick & patrol firearm mount
@@ -4997,11 +4911,12 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         const vis = dOff < quality.pedCullDist;
         if (off.rig.group.visible !== vis) off.rig.group.visible = vis;
         if (vis) {
-          if (dOff < 28) {
-            // Officer signals passing traffic cleanly
-            const sig = Math.sin(elapsed * 4.5 + off.phase);
-            off.rig.rightShoulder.rotation.set(-0.65, 0, -1.25 + sig * 0.25);
-            off.rig.rightElbow.rotation.set(-0.85 - sig * 0.3, 0, 0);
+          const officerWeapon: 'rifle' | 'pistol' = off.rig.weaponRifle?.visible ? 'rifle' : 'pistol';
+          if ((phys.policeChase || phys.wantedLevel >= 1) && phys.role === 'taxi' && dOff < 42) {
+            animateHumanArmedAim(off.rig, false, off.phase, officerWeapon, dt);
+          } else if (dOff < 28) {
+            equipHumanWeapon(off.rig, officerWeapon);
+            animateHumanSignal(off.rig, elapsed, off.phase, dt);
           } else {
             resetHumanPose(off.rig, dt);
           }
@@ -5110,7 +5025,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
             resetHumanPose(ped.rig, dt);
           } else if (pedVisible) {
             ped.rig.group.position.set(ped.x, 0, ped.z);
-            animateHumanPanicCrouch(ped.rig, elapsed, ped.walkPhase);
+            animateHumanPanicCrouch(ped.rig, elapsed, ped.walkPhase, dt);
           }
           continue;
         }
@@ -5145,7 +5060,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
             if (pedVisible) {
               ped.rig.group.position.set(ped.x, 0, ped.z);
               ped.rig.group.rotation.y = Math.atan2(ped.panicVx, ped.panicVz);
-              animateHumanSprint(ped.rig, ped.walkPhase, ped.rig.ageGroup !== 'youth');
+              animateHumanSprint(ped.rig, ped.walkPhase, ped.rig.ageGroup !== 'youth', dt);
             }
           }
           continue;
@@ -5173,7 +5088,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
             }
             ped.walkPhase += dt * 4.2;
             ped.rig.group.position.set(ped.x, 0, ped.z);
-            animateHumanWalk(ped.rig, ped.walkPhase, 0.85);
+            animateHumanWalk(ped.rig, ped.walkPhase, 0.85, dt);
           }
           continue;
         }
@@ -5206,7 +5121,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
               ped.walkPhase += dt * 8.4;
               ped.rig.group.position.set(ped.x, 0, ped.z);
               ped.rig.group.rotation.y = Math.atan2(dxDoor, dzDoor);
-              animateHumanWalk(ped.rig, ped.walkPhase, 1.05);
+              animateHumanWalk(ped.rig, ped.walkPhase, 1.05, dt);
             }
           }
           continue;
@@ -5227,23 +5142,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           const cy = Math.sin(p * Math.PI * 0.72) * 0.46;
           ped.rig.group.position.set(cx, cy, cz);
           ped.rig.group.rotation.y = phys.heading + Math.PI / 2;
-
-          // Knee-lift climb & doorway duck animation
-          const lift1 = Math.sin(Math.min(1, p * 2) * Math.PI);
-          const lift2 = Math.sin(Math.max(0, Math.min(1, (p - 0.35) * 2)) * Math.PI);
-          ped.rig.rightHip.rotation.x = -0.95 * lift1;
-          ped.rig.rightKnee.rotation.x = 1.25 * lift1;
-          ped.rig.leftHip.rotation.x = -0.82 * lift2;
-          ped.rig.leftKnee.rotation.x = 1.12 * lift2;
-
-          // Grab doorframe rail with left hand & duck head/torso smoothly
-          ped.rig.leftShoulder.rotation.set(-0.9, 0, 0.12);
-          ped.rig.leftElbow.rotation.set(-0.72, 0, 0);
-          ped.rig.rightShoulder.rotation.set(-0.35, 0, -0.15);
-          ped.rig.rightElbow.rotation.set(-0.45, 0, 0);
-          const duck = Math.sin(p * Math.PI);
-          ped.rig.torso.rotation.x = 0.46 * duck;
-          ped.rig.head.rotation.x = 0.34 * duck;
+          animateHumanClimbIn(ped.rig, p, dt);
 
           if (p >= 1) {
             if (canBoardPeds && phys.passengers < maxSeatCap) {
@@ -5279,8 +5178,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
             ped.z = ped.baseZ;
             ped.rig.group.position.set(ped.baseX, 0, ped.baseZ);
             ped.rig.bodyRoot.position.y = 0;
-            ped.rig.torso.rotation.set(0, 0, 0);
-            ped.rig.head.rotation.set(0, 0, 0);
+            resetHumanPose(ped.rig, 1.0);
             ped.rig.group.visible = false;
             activeBoarders = Math.max(0, activeBoarders - 1);
             if (activeBoarders === 0) {
@@ -5317,14 +5215,14 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         if (pedVisible) {
           if (ped.waving) {
             ped.rig.group.lookAt(phys.x, 0, phys.z);
-            animateHumanWave(ped.rig, elapsed, ped.walkPhase);
+            animateHumanWave(ped.rig, elapsed, ped.walkPhase, dt);
           } else {
             ped.walkPhase += dt * 3.8;
             const prevX = ped.x;
             ped.x = ped.baseX + Math.sin(ped.walkPhase * 0.25) * 2.5;
             ped.rig.group.position.set(ped.x, 0, ped.z);
             ped.rig.group.rotation.y = ped.x >= prevX ? Math.PI / 2 : -Math.PI / 2;
-            animateHumanWalk(ped.rig, ped.walkPhase, 0.78);
+            animateHumanWalk(ped.rig, ped.walkPhase, 0.78, dt);
           }
         }
       }
