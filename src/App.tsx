@@ -1285,7 +1285,7 @@ export default function App() {
                     <span className="hidden sm:inline-flex items-center gap-1 px-1.5 py-1 rounded-md bg-slate-900/75 border border-white/15 text-[10px] font-bold text-amber-300 tracking-wide">
                       <Shield className="w-3 h-3 text-sky-400" />
                       {telemetry.role === 'security' || telemetry.vehicleKind === 'security'
-                        ? 'SRG ARMED'
+                        ? 'SAPS TRT'
                         : telemetry.role === 'metro' || telemetry.vehicleKind === 'metro'
                           ? 'METRO'
                           : 'SAPS'}
@@ -1446,17 +1446,14 @@ export default function App() {
                         : 'text-white'
                     }`}
                   >
-                    {telemetry.vehicleKind === 'security'
+                    {telemetry.vehicleKind === 'saps' ||
+                    telemetry.vehicleKind === 'metro' ||
+                    telemetry.vehicleKind === 'ambulance' ||
+                    telemetry.vehicleKind === 'security'
                       ? telemetry.sirenActive
-                        ? 'Strobe'
-                        : 'Strobe'
-                      : telemetry.vehicleKind === 'saps' ||
-                          telemetry.vehicleKind === 'metro' ||
-                          telemetry.vehicleKind === 'ambulance'
-                        ? telemetry.sirenActive
-                          ? 'Siren!'
-                          : 'Siren'
-                        : 'Hoot'}
+                        ? 'Siren!'
+                        : 'Siren'
+                      : 'Hoot'}
                   </button>
                   <button
                     type="button"
@@ -1618,17 +1615,14 @@ export default function App() {
                         : 'text-white'
                     }`}
                   >
-                    {telemetry.vehicleKind === 'security'
+                    {telemetry.vehicleKind === 'saps' ||
+                    telemetry.vehicleKind === 'metro' ||
+                    telemetry.vehicleKind === 'ambulance' ||
+                    telemetry.vehicleKind === 'security'
                       ? telemetry.sirenActive
-                        ? 'Strobe ON (H)'
-                        : 'Strobe (H)'
-                      : telemetry.vehicleKind === 'saps' ||
-                          telemetry.vehicleKind === 'metro' ||
-                          telemetry.vehicleKind === 'ambulance'
-                        ? telemetry.sirenActive
-                          ? 'Siren ON (H)'
-                          : 'Siren (H)'
-                        : 'Hoot (H)'}
+                        ? 'Siren ON (H)'
+                        : 'Siren (H)'
+                      : 'Hoot (H)'}
                   </button>
                   <button
                     type="button"

@@ -375,7 +375,9 @@ const ASSET_BASE_URL = RAW_BASE_URL.endsWith('/') ? RAW_BASE_URL : `${RAW_BASE_U
 
 const QUANTUM_GLX_2020_GLB_PATH = `${ASSET_BASE_URL}toyota_hiace_passenger_van_l2h3_glx_2020.glb`;
 const QUANTUM_GLX_2020_TARGET_LENGTH = 5.38;
-const EVEREST_SECURITY_GLB_PATH = `${ASSET_BASE_URL}SRG_security_Everest_2023.glb`;
+const TACTICAL_EVEREST_GLB_PATH = `${ASSET_BASE_URL}2018_ford_everestendeavour.glb`;
+const TRT_TRAILBLAZER_GLB_PATH = `${ASSET_BASE_URL}2007_chevrolet_trailblazer.glb`;
+const TRT_SUBURBAN_GLB_PATH = `${ASSET_BASE_URL}suburbn_sheiff_cruiser.glb`;
 const AMBULANCE_GLB_PATH = `${ASSET_BASE_URL}ambulance_with_interior.glb`;
 const SAPS_HILUX_GLB_PATH = `${ASSET_BASE_URL}Saps_Hilux-Update3.glb`;
 
@@ -515,7 +517,6 @@ const REAL_CORE_GLB_PATHS = [
   QUANTUM_GLX_2020_GLB_PATH,
   `${ASSET_BASE_URL}2014_volkswagen_golf_gti_mk7.glb`,
   `${ASSET_BASE_URL}2018_ford_everestendeavour.glb`,
-  EVEREST_SECURITY_GLB_PATH,
   AMBULANCE_GLB_PATH,
   `${ASSET_BASE_URL}ford_transit_l2h2.glb`,
   `${ASSET_BASE_URL}models/sesfikile_minibus.glb`,
@@ -867,6 +868,15 @@ export function resolveRosterEntryForUpload(
     if (/saps.*hilux|hilux/.test(lower)) {
       return EMERGENCY_GLB_MODELS.find((e) => e.id === 'saps-hilux-3') || null;
     }
+    if (/trailblazer|2007_chevrolet|chevrolet.*trailblazer/.test(lower)) {
+      return EMERGENCY_GLB_MODELS.find((e) => e.id === 'trt-chevrolet-trailblazer') || null;
+    }
+    if (/suburbn|suburban|sheiff|sheriff|cruiser/.test(lower)) {
+      return EMERGENCY_GLB_MODELS.find((e) => e.id === 'trt-suburban-cruiser') || null;
+    }
+    if (/everest|endeavour|tactical|trt/.test(lower)) {
+      return EMERGENCY_GLB_MODELS.find((e) => e.id === 'trt-chevrolet-trailblazer') || null;
+    }
     if (role === 'police') {
       return EMERGENCY_GLB_MODELS.find((e) => e.id === 'saps-navara-2021') || EMERGENCY_GLB_MODELS[0];
     }
@@ -900,8 +910,11 @@ export function resolveRosterEntryForUpload(
     if (/ambulance/.test(lower) && role === 'auto') {
       return EMERGENCY_GLB_MODELS.find((e) => e.id === 'wc-ems-ambulance') || null;
     }
-    if (/srg|security/.test(lower) && role === 'auto') {
-      return EMERGENCY_GLB_MODELS.find((e) => e.id === 'srg-security-everest') || null;
+    if (/trailblazer|tactical|trt/.test(lower) && role === 'auto') {
+      return EMERGENCY_GLB_MODELS.find((e) => e.id === 'trt-chevrolet-trailblazer') || null;
+    }
+    if (/suburbn|suburban|sheiff|sheriff|cruiser/.test(lower) && role === 'auto') {
+      return EMERGENCY_GLB_MODELS.find((e) => e.id === 'trt-suburban-cruiser') || null;
     }
     if (/everest|endeavour/.test(lower)) {
       return TRAFFIC_GLB_MODELS.find((e) => e.id === 'ford-everest-2018') || null;
@@ -1179,7 +1192,8 @@ function isVehiclePaintMaterial(meshName: string, mat: THREE.Material): boolean 
   if (
     /glass|window|windshield|windscreen|glaze|tint|mirror_glass|headlight|taillight|light|lamp|signal|indicator|fog|reflector|lens|tire|tyre|rubber|wheel|rim|roda|hub|disc|brake|caliper|calliper|chrome|plastic|grille|grill|bumper_black|wiper|dash|interior|seat|seatbelt|belt|engine|radiator|suspension|strut|cabin|steering|carpet|floor|chassis|underbody|exhaust|mudflap|license|plate|badge|emblem|logo|secondary|trim/.test(
       combined
-    )
+    ) ||
+    /^grade\.|^boot_ok\./.test(matName)
   ) {
     return false;
   }
@@ -1324,7 +1338,7 @@ function attachNormalizedWheelsToGlb(
     return;
   }
 
-  // Fallback for single-merged-mesh GLBs (e.g. SRG_security_Everest_2023.glb, Hiace GLX, Ambulance):
+  // Fallback for single-merged-mesh GLBs (e.g. Hiace GLX, Ambulance):
   // Measure exact 4 ground-contact wheel locations from lowest outer vertices, recess baked static tires inward
   // on a shared cached geometry, and mount 4 centered spinning & front-steering wheel assemblies!
   let frontZSum = 0;
@@ -1488,7 +1502,7 @@ function buildNormalizedVehicleFromRaw(
   const shouldTint = Boolean((opts.allowBodyTint && opts.customColorHex) || applySapsLivery);
   const tintHex = applySapsLivery ? '#f8fafc' : opts.customColorHex || '#f8fafc';
 
-  const isSrgSecurityGlb = /srg|everest/i.test(resolvedPath);
+  const isEverestGlb = /everest/i.test(resolvedPath);
 
   clone.traverse((child) => {
     const mesh = child as THREE.Mesh;
@@ -1502,7 +1516,7 @@ function buildNormalizedVehicleFromRaw(
 
     const ensureDoubleSide = (mat: THREE.Material) => {
       if ('side' in mat) mat.side = THREE.DoubleSide;
-      if (isSrgSecurityGlb) {
+      if (isEverestGlb) {
         const stdMat = mat as THREE.MeshStandardMaterial;
         if (typeof stdMat.roughness === 'number') {
           stdMat.roughness = Math.min(stdMat.roughness, 0.44);
@@ -4279,21 +4293,26 @@ export function createSecuritySuv(
 ): EmergencyRig {
   const entry =
     rosterEntry ||
-    EMERGENCY_GLB_MODELS.find((e) => e.id === 'srg-security-everest') ||
+    EMERGENCY_GLB_MODELS.find((e) => e.id === 'trt-chevrolet-trailblazer') ||
     {
-      id: 'srg-security-everest',
-      label: 'SRG Security Everest 2023',
-      path: EVEREST_SECURITY_GLB_PATH,
-      fallbackPath: `${ASSET_BASE_URL}2018_ford_everestendeavour.glb`,
-      targetLength: 4.9,
+      id: 'trt-chevrolet-trailblazer',
+      label: 'SAPS TRT Chevrolet Trailblazer V8 (Unmarked)',
+      path: TRT_TRAILBLAZER_GLB_PATH,
+      fallbackPath: TACTICAL_EVEREST_GLB_PATH,
+      targetLength: 4.92,
       kind: 'security' as DrivableVehicleKind,
       trafficKind: 'security' as const,
-      sirenStyle: 'security' as const,
+      sirenStyle: 'saps' as const,
+      hiddenWindowLights: true,
+      allowBodyTint: true,
+      defaultColor: '#0b0f17',
     };
 
   const g = new THREE.Group();
   const wheels: THREE.Group[] = [];
   const frontWheelPivots: THREE.Group[] = [];
+  const redLights: VehicleLightNode[] = [];
+  const blueLights: VehicleLightNode[] = [];
 
   attachGlbModelIntoRoot(
     g,
@@ -4303,38 +4322,50 @@ export function createSecuritySuv(
     entry.fallbackPath,
     {
       targetLength: entry.targetLength,
-      allowBodyTint: false,
+      allowBodyTint: true,
+      customColorHex: entry.defaultColor || '#0b0f17',
+      hiddenWindowLights: true,
       hasSaRibbon: false,
       wheelDetail,
-      rimColor: 0xcbd5e1,
+      rimColor: 0x94a3b8,
       castShadow: wheelDetail === 'hero',
       headingOffset: entry.headingOffset,
+      outRedLights: redLights,
+      outBlueLights: blueLights,
     },
     () => {
-      // Offline safety net so the SRG Security SUV body never disappears
+      // Offline safety net: normal black unmarked SUV with stealth interior blue lights
       const anyCached = findAnyCachedVehicleGlb([
-        `${ASSET_BASE_URL}2018_ford_everestendeavour.glb`,
-        EVEREST_SECURITY_GLB_PATH,
+        TRT_TRAILBLAZER_GLB_PATH,
+        TRT_SUBURBAN_GLB_PATH,
+        TACTICAL_EVEREST_GLB_PATH,
+        `${ASSET_BASE_URL}nissan_4x4.glb`,
         ...REAL_CORE_GLB_PATHS,
       ]);
       if (anyCached) {
         const built = buildNormalizedVehicleFromRaw(anyCached.raw, anyCached.resolvedPath, {
           targetLength: entry.targetLength,
           allowBodyTint: true,
-          customColorHex: '#f97316',
+          customColorHex: '#0b0f17',
+          hiddenWindowLights: true,
           hasSaRibbon: false,
           wheelDetail,
-          rimColor: 0xcbd5e1,
+          rimColor: 0x94a3b8,
           castShadow: wheelDetail === 'hero',
           outWheels: wheels,
           outFrontPivots: frontWheelPivots,
+          outRedLights: redLights,
+          outBlueLights: blueLights,
         });
         g.add(built);
         return;
       }
-      const fb = buildProceduralCivilianModelRig('nissan-4x4', '#f97316', wheelDetail, {
+      const fb = buildProceduralCivilianModelRig('nissan-4x4', '#0b0f17', wheelDetail, {
         targetLength: entry.targetLength,
-        rimColor: 0xcbd5e1,
+        rimColor: 0x94a3b8,
+        hiddenWindowLights: true,
+        outRedLights: redLights,
+        outBlueLights: blueLights,
       });
       g.add(fb.group);
       wheels.push(...fb.wheels);
@@ -4342,48 +4373,23 @@ export function createSecuritySuv(
     }
   );
 
-  // Visible Armed Response roof strobe lightbar housing on the SRG Security Everest SUV
-  const roofBarMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.65 });
-  const roofBar = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.06, 0.22), roofBarMat);
-  roofBar.position.set(0, 1.88, -0.1);
-  const amberPodMat = new THREE.MeshStandardMaterial({
-    color: 0xf97316,
-    emissive: 0xf97316,
-    emissiveIntensity: 1.45,
-    roughness: 0.14,
-  });
-  const whitePodMat = new THREE.MeshStandardMaterial({
-    color: 0xfef3c7,
-    emissive: 0xfef3c7,
-    emissiveIntensity: 1.25,
-    roughness: 0.14,
-  });
-  const podGeo = new THREE.CylinderGeometry(0.048, 0.048, 0.36, 10);
-  podGeo.rotateZ(Math.PI / 2);
-  const amberPod = new THREE.Mesh(podGeo, amberPodMat);
-  amberPod.position.set(-0.31, 1.915, -0.1);
-  const whitePod = new THREE.Mesh(podGeo, whitePodMat);
-  whitePod.position.set(0.31, 1.915, -0.1);
-  g.add(roofBar, amberPod, whitePod);
-
-  const { redLights, blueLights } = attachEmergencyGlowSprites(g, 'security', entry.targetLength);
   addContactShadow(g, 2.35, entry.targetLength + 0.25);
 
-  // Seated driver in authentic Black SRG Security tactical uniform (right-hand drive)
-  const srgDriver = createPedestrian(0x0f172a, 0x09090b, {
+  // Seated officer in black unmarked SAPS Tactical Response uniform (right-hand drive)
+  const trtDriver = createPedestrian(0x0f172a, 0x09090b, {
     role: 'security',
     seed: 12,
     hairStyle: 'saps-cap',
   });
-  srgDriver.group.scale.setScalar(0.84);
-  srgDriver.group.position.set(0.38, 0.36, 0.22);
-  applySeatedCommuterPose(srgDriver, 0, false);
-  srgDriver.leftShoulder.rotation.set(-1.02, 0, 0.08);
-  srgDriver.leftElbow.rotation.set(-0.42, 0, 0);
-  srgDriver.rightShoulder.rotation.set(-1.02, 0, -0.08);
-  srgDriver.rightElbow.rotation.set(-0.42, 0, 0);
-  srgDriver.group.name = 'SrgSecurityBlackUniformDriver';
-  g.add(srgDriver.group);
+  trtDriver.group.scale.setScalar(0.84);
+  trtDriver.group.position.set(0.38, 0.36, 0.22);
+  applySeatedCommuterPose(trtDriver, 0, false);
+  trtDriver.leftShoulder.rotation.set(-1.02, 0, 0.08);
+  trtDriver.leftElbow.rotation.set(-0.42, 0, 0);
+  trtDriver.rightShoulder.rotation.set(-1.02, 0, -0.08);
+  trtDriver.rightElbow.rotation.set(-0.42, 0, 0);
+  trtDriver.group.name = 'SapsTacticalResponseDriver';
+  g.add(trtDriver.group);
 
   return {
     group: g,
@@ -4502,8 +4508,8 @@ export function createCivilianVehicle(
       group: sec.group,
       wheels: sec.wheels,
       frontWheelPivots: sec.frontWheelPivots,
-      modelPath: sec.glbPath || EVEREST_SECURITY_GLB_PATH,
-      targetLength: sec.targetLength || 4.9,
+      modelPath: sec.glbPath || TRT_TRAILBLAZER_GLB_PATH,
+      targetLength: sec.targetLength || 4.92,
     };
   }
 
@@ -5088,7 +5094,7 @@ export function createPedestrian(
       ? SA_ELDER_HAIR_COLORS[seed % SA_ELDER_HAIR_COLORS.length]
       : SA_HAIR_COLORS[seed % SA_HAIR_COLORS.length];
 
-  // Authentic Blue SAPS uniform & Black SRG Security tactical uniform
+  // Authentic Blue SAPS uniform & Black Unmarked SAPS Tactical Response (TRT) uniform
   const resolvedShirtHex =
     role === 'saps' ? 0x1d4ed8 : role === 'security' ? 0x0f172a : shirtColor;
   const resolvedPantsHex =
@@ -5100,7 +5106,7 @@ export function createPedestrian(
   const eyeMat = getCachedHumanMat(0x09090b, 0.25);
   const lipMat = getCachedHumanMat(gender === 'female' ? 0x7f1d1d : 0x3b1e16, 0.72);
   const shirtMat = getCachedHumanMat(resolvedShirtHex, role === 'security' ? 0.72 : 0.8);
-  const collarMat = getCachedHumanMat(role === 'saps' ? 0x1e40af : 0xf8fafc, 0.78);
+  const collarMat = getCachedHumanMat(role === 'saps' || role === 'security' ? 0x1e40af : 0xf8fafc, 0.78);
   const pantsMat = getCachedHumanMat(resolvedPantsHex, 0.82);
   const shoeMat = getCachedHumanMat(
     role === 'saps' || role === 'security' ? 0x09090b : seed % 2 === 0 ? 0x18181b : 0xf1f5f9,
@@ -5189,22 +5195,18 @@ export function createPedestrian(
     torso.add(pack);
   }
 
-  // Uniform tactical gear for Blue SAPS & Black SRG Security
+  // Uniform tactical gear for Blue SAPS & Black SAPS Tactical Response
   if (role === 'saps' || role === 'security') {
     const blackGear = getCachedHumanMat(0x09090b, 0.58, 0.25);
     const carrierMat =
       role === 'saps'
         ? getCachedHumanMat(0x1e3a8a, 0.68, 0.12)
-        : getCachedHumanMat(0x1f2937, 0.72, 0.15);
+        : getCachedHumanMat(0x111827, 0.72, 0.15);
     const accentStripeMat =
       role === 'saps'
         ? getCachedHumanMat(0xfacc15, 0.45, 0.12, 0xeab308, 0.2)
-        : getCachedHumanMat(0xf97316, 0.48, 0.15, 0xea580c, 0.22);
-    const badgeMat = getCachedHumanMat(
-      role === 'saps' ? 0xfacc15 : 0xf97316,
-      0.22,
-      0.82
-    );
+        : getCachedHumanMat(0x1d4ed8, 0.48, 0.15, 0x1e40af, 0.18);
+    const badgeMat = getCachedHumanMat(0xfacc15, 0.22, 0.82);
 
     const carrier = new THREE.Mesh(geos.vestCarrier, carrierMat);
     carrier.position.y = 0.295;
@@ -5334,7 +5336,7 @@ export function createPedestrian(
   } else if (hairStyle === 'saps-cap') {
     const capMat = getCachedHumanMat(role === 'security' ? 0x0f172a : 0x1e3a8a, 0.62);
     const visorBlack = getCachedHumanMat(0x020617, 0.28, 0.35);
-    const emblemMat = getCachedHumanMat(role === 'security' ? 0xf97316 : 0xfacc15, 0.22, 0.82);
+    const emblemMat = getCachedHumanMat(0xfacc15, 0.22, 0.82);
     const capCrown = new THREE.Mesh(geos.capCrown, capMat);
     capCrown.position.y = 0.08;
     const capBrim = new THREE.Mesh(geos.capBrim, visorBlack);

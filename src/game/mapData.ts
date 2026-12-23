@@ -137,7 +137,7 @@ export const TRAFFIC_GLB_MODELS: GlbVehicleRosterEntry[] = [
 ];
 
 /**
- * Dedicated Emergency & Private Security GLB Roster (patrols, roadblocks, pursuits, medical response).
+ * Dedicated Emergency & Tactical Response GLB Roster (patrols, roadblocks, pursuits, medical response).
  */
 export const EMERGENCY_GLB_MODELS: GlbVehicleRosterEntry[] = [
   {
@@ -265,14 +265,30 @@ export const EMERGENCY_GLB_MODELS: GlbVehicleRosterEntry[] = [
     sapsLivery: 'saps',
   },
   {
-    id: 'srg-security-everest',
-    label: 'SRG Security Everest 2023',
-    path: `${ASSET_BASE}SRG_security_Everest_2023.glb`,
+    id: 'trt-chevrolet-trailblazer',
+    label: 'SAPS TRT Chevrolet Trailblazer V8 (Unmarked)',
+    path: `${ASSET_BASE}2007_chevrolet_trailblazer.glb`,
     fallbackPath: `${ASSET_BASE}2018_ford_everestendeavour.glb`,
-    targetLength: 4.90,
+    targetLength: 4.92,
     kind: 'security',
     trafficKind: 'security',
-    sirenStyle: 'security',
+    sirenStyle: 'saps',
+    hiddenWindowLights: true,
+    allowBodyTint: true,
+    defaultColor: '#0b0f17',
+  },
+  {
+    id: 'trt-suburban-cruiser',
+    label: 'SAPS TRT Suburban Tactical V8 (Unmarked)',
+    path: `${ASSET_BASE}suburbn_sheiff_cruiser.glb`,
+    fallbackPath: `${ASSET_BASE}2018_ford_everestendeavour.glb`,
+    targetLength: 5.55,
+    kind: 'security',
+    trafficKind: 'security',
+    sirenStyle: 'saps',
+    hiddenWindowLights: true,
+    allowBodyTint: true,
+    defaultColor: '#0b0f17',
   },
   {
     id: 'wc-ems-ambulance',

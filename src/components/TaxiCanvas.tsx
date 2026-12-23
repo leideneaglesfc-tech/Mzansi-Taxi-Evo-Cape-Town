@@ -51,6 +51,7 @@ import {
 import {
   IncidentSceneRig,
   buildAccidentIncidentScene,
+  buildProtestIncidentScene,
   buildPursuitBeacon,
   buildRobberyIncidentScene,
 } from '../game/incidents';
@@ -209,6 +210,12 @@ interface TrafficAgent {
   chaseZ?: number;
   chaseHeading?: number;
   suspectHp?: number;
+  tacticalTask?: 'patrol' | 'backup_robbery' | 'backup_protest' | 'escort_delivery';
+  escortTargetIdx?: number;
+  suppressionCooldown?: number;
+  navX?: number;
+  navZ?: number;
+  navHeading?: number;
 }
 
 interface ParkedVehicleEntry {
@@ -256,12 +263,12 @@ function getVehicleProfile(kind: DrivableVehicleKind, spec: TaxiModelSpec) {
       };
     case 'security':
       return {
-        label: 'Armed Response Everest SUV',
-        maxSpeed: 174,
-        accel: 1.36,
-        handling: 1.22,
+        label: 'SAPS TRT V8 Tactical SUV',
+        maxSpeed: 200,
+        accel: 1.65,
+        handling: 1.26,
         capacity: 4,
-        jobHint: 'House Alarms & Public Safety (+R450)',
+        jobHint: 'V8 200 km/h · Robbery & Protest Backup · Escorts (+R650)',
       };
     case 'bakkie':
       return {
@@ -784,11 +791,12 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       z: number;
       heading: number;
     }[] = [
-      // Hero front row (z = -425): Metro GTI, Unmarked WC Traffic GTI, SAPS Detective Nissan 4x4 & SRG Security Everest
+      // Hero front row (z = -425): Metro GTI, Unmarked WC Traffic GTI, SAPS Detective Nissan 4x4 & Black Unmarked SAPS TRT V8 SUVs
       { kind: 'metro', rosterId: 'metro-gti-mk7', colorHex: '#f8fafc', x: -458, z: -425, heading: Math.PI - 0.3 },
       { kind: 'metro', rosterId: 'wc-traffic-unmarked-gti', colorHex: '#f8fafc', x: -449, z: -425, heading: Math.PI + 0.1 },
       { kind: 'saps', rosterId: 'saps-detective-nissan-4x4', colorHex: '#1e293b', x: -441, z: -425, heading: Math.PI + 0.35 },
-      { kind: 'security', rosterId: 'srg-security-everest', colorHex: '#f97316', x: -433, z: -424, heading: Math.PI + 0.5 },
+      { kind: 'security', rosterId: 'trt-chevrolet-trailblazer', colorHex: '#0b0f17', x: -433, z: -424, heading: Math.PI + 0.5 },
+      { kind: 'security', rosterId: 'trt-suburban-cruiser', colorHex: '#0b0f17', x: -424, z: -425, heading: Math.PI + 0.42 },
       // Middle row (z = -414): White GTI, Brown Everest 2018, Ford Ranger Pickup & Ford Transit Delivery Van
       { kind: 'sedan', rosterId: 'vw-golf-gti-white', colorHex: '#f8fafc', x: -468, z: -414, heading: Math.PI },
       { kind: 'bakkie', rosterId: 'ford-everest-2018', colorHex: '#6b4226', x: -459, z: -414, heading: Math.PI },
@@ -846,6 +854,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       { rosterId: 'vw-golf-gti-white', color: '#f8fafc', aggressive: false },
       { rosterId: 'metro-gti-mk7', color: '#f8fafc', aggressive: false },
       { rosterId: 'wc-traffic-unmarked-gti', color: '#f8fafc', aggressive: false },
+      { rosterId: 'trt-chevrolet-trailblazer', color: '#0b0f17', aggressive: false },
       { rosterId: 'saps-detective-nissan-4x4', color: '#1e293b', aggressive: false },
       { rosterId: 'ford-everest-2018', color: '#6b4226', aggressive: false },
       { rosterId: 'ford-transit-l2h2', color: '#f8fafc', aggressive: false },
@@ -853,7 +862,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       { rosterId: 'nissan-4x4-traffic', color: '#475569', aggressive: false },
       { rosterId: 'corolla-e180-2014', color: '#e2e8f0', aggressive: false },
       { rosterId: 'suzuki-s-presso', color: '#f97316', aggressive: false },
-      { rosterId: 'srg-security-everest', color: '#f97316', aggressive: false },
+      { rosterId: 'trt-suburban-cruiser', color: '#0b0f17', aggressive: false },
       { rosterId: 'toyota-hiace-glx-2020', color: '#f8fafc', aggressive: true },
       { rosterId: 'hatchback-city', color: '#0284c7', aggressive: false },
       { rosterId: 'sedan-city', color: '#334155', aggressive: false },
@@ -896,7 +905,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         (kind === 'saps' || kind === 'metro'
           ? '#e2e8f0'
           : kind === 'security'
-            ? '#f97316'
+            ? '#0b0f17'
             : '#f8fafc');
       const built = buildTrafficMeshForRoster(roster, colorHex);
 
@@ -1162,7 +1171,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         (roster.trafficKind === 'saps' || roster.trafficKind === 'metro'
           ? '#e2e8f0'
           : roster.trafficKind === 'security'
-            ? '#f97316'
+            ? '#0b0f17'
             : '#f8fafc');
       const built = buildTrafficMeshForRoster(roster, colorHex);
       if (axis === 'x') {
@@ -1315,7 +1324,8 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       jobTargetZ: CAPE_TOWN_RANKS[3].plazaZ,
       jobTargetName: CAPE_TOWN_RANKS[3].name,
       suspectAgentIdx: -1,
-      securityMode: 'alarm' as 'alarm' | 'patrol',
+      escortAgentIdx: -1,
+      securityMode: 'robbery_backup' as 'robbery_backup' | 'protest_backup' | 'delivery_escort',
       jobsCompleted: 0,
       cleanRun: true,
       nearWaving: false,
@@ -1386,6 +1396,114 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       });
     };
 
+    const clearAiTacticalBackup = () => {
+      trafficAgents.forEach((a) => {
+        if (a.tacticalTask === 'backup_robbery' || a.tacticalTask === 'backup_protest') {
+          a.tacticalTask = 'patrol';
+          a.suppressionCooldown = 0;
+        }
+      });
+    };
+
+    const dispatchTacticalBackupForIncident = (
+      incX: number,
+      incZ: number,
+      mode: 'robbery' | 'protest'
+    ) => {
+      let trtUnits = trafficAgents.filter((a) => a.kind === 'security');
+      if (trtUnits.length === 0) {
+        const trtRoster =
+          EMERGENCY_GLB_MODELS.find((e) => e.id === 'trt-chevrolet-trailblazer') ||
+          EMERGENCY_GLB_MODELS.find((e) => e.id === 'trt-suburban-cruiser');
+        if (trtRoster) {
+          const built = buildTrafficMeshForRoster(trtRoster, '#0b0f17');
+          const axis: 'x' | 'z' = 'x';
+          const dir: 1 | -1 = 1;
+          const laneCoord = Z_ROADS[0] + getLeftHandLaneOffset(axis, dir);
+          built.group.position.set(incX - 85, 0, laneCoord);
+          built.group.rotation.y = getLeftHandLaneHeading(axis, dir);
+          scene.add(built.group);
+          const spawned: TrafficAgent = {
+            group: built.group,
+            wheels: built.wheels,
+            frontWheelPivots: built.frontWheelPivots,
+            kind: built.kind,
+            rosterId: trtRoster.id,
+            colorHex: '#0b0f17',
+            glbPath: built.rigEmergency?.glbPath || trtRoster.path,
+            targetLength: built.rigEmergency?.targetLength || trtRoster.targetLength,
+            rigEmergency: built.rigEmergency,
+            axis,
+            laneCoord,
+            dir,
+            posAlong: incX - 85,
+            baseSpeed: 18,
+            curSpeed: 16,
+            aggressive: false,
+            rageTimer: 0,
+          };
+          trafficAgents.push(spawned);
+          trtUnits = [spawned];
+        }
+      }
+
+      const task = mode === 'robbery' ? 'backup_robbery' : 'backup_protest';
+      trtUnits.forEach((u, idx) => {
+        u.tacticalTask = task;
+        u.escortTargetIdx = undefined;
+        u.suppressionCooldown = 1.6 + idx * 0.9;
+        const curX = u.navX ?? u.group.position.x;
+        const curZ = u.navZ ?? u.group.position.z;
+        const dist = Math.hypot(curX - incX, curZ - incZ);
+
+        // Always bring the lead black unmarked SAPS Tactical Response SUV onto a nearby road (~85m) for Armed Robberies
+        if (idx === 0 && mode === 'robbery' && dist > 155) {
+          const bestRoadX = X_ROADS.reduce((b, r) => (Math.abs(r - incX) < Math.abs(b - incX) ? r : b), X_ROADS[0]);
+          const bestRoadZ = Z_ROADS.reduce((b, r) => (Math.abs(r - incZ) < Math.abs(b - incZ) ? r : b), Z_ROADS[0]);
+          const useXAxis = Math.abs(bestRoadZ - incZ) <= Math.abs(bestRoadX - incX);
+          if (useXAxis) {
+            const sign = curX >= incX ? 1 : -1;
+            const spawnX = THREE.MathUtils.clamp(incX + sign * 85, -560, 560);
+            const dir: 1 | -1 = sign === 1 ? -1 : 1;
+            const spawnZ = bestRoadZ + getLeftHandLaneOffset('x', dir);
+            u.navX = spawnX;
+            u.navZ = spawnZ;
+            u.navHeading = getLeftHandLaneHeading('x', dir);
+          } else {
+            const sign = curZ >= incZ ? 1 : -1;
+            const spawnZ = THREE.MathUtils.clamp(incZ + sign * 85, -520, 520);
+            const dir: 1 | -1 = sign === 1 ? -1 : 1;
+            const spawnX = bestRoadX + getLeftHandLaneOffset('z', dir);
+            u.navX = spawnX;
+            u.navZ = spawnZ;
+            u.navHeading = getLeftHandLaneHeading('z', dir);
+          }
+          u.group.position.set(u.navX, 0, u.navZ);
+          u.group.rotation.y = u.navHeading;
+        } else {
+          u.navX = curX;
+          u.navZ = curZ;
+          u.navHeading = u.navHeading ?? u.group.rotation.y;
+        }
+      });
+
+      // Also dispatch nearest marked SAPS patrol unit so SAPS & Tactical Response coordinate on scene
+      const sapsUnits = trafficAgents
+        .filter((a) => a.kind === 'saps')
+        .sort(
+          (a, b) =>
+            Math.hypot(a.group.position.x - incX, a.group.position.z - incZ) -
+            Math.hypot(b.group.position.x - incX, b.group.position.z - incZ)
+        );
+      if (sapsUnits[0]) {
+        const s = sapsUnits[0];
+        s.tacticalTask = task;
+        s.navX = s.navX ?? s.group.position.x;
+        s.navZ = s.navZ ?? s.group.position.z;
+        s.navHeading = s.navHeading ?? s.group.rotation.y;
+      }
+    };
+
     const clearActiveIncidentScene = () => {
       if (activeIncidentRig) {
         activeIncidentRig.dispose();
@@ -1394,6 +1512,8 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       pursuitBeacon.visible = false;
       phys.activeIncident = null;
       phys.bustProgress = 0;
+      phys.escortAgentIdx = -1;
+      clearAiTacticalBackup();
     };
 
     const triggerGameOverState = (
@@ -1421,6 +1541,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       phys.jobStage = 'pickup';
       phys.cleanRun = true;
       phys.suspectAgentIdx = -1;
+      phys.escortAgentIdx = -1;
       phys.passengers = 0;
       phys.escapeTimer = 0;
 
@@ -1438,7 +1559,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         phys.sirenActive = true;
         phys.policeChase = false;
         clearAiPoliceChase();
-        const cycle = phys.jobSequenceIdx % 3;
+        const cycle = phys.jobSequenceIdx % 4;
         phys.jobSequenceIdx += 1;
 
         if (cycle === 0) {
@@ -1448,7 +1569,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
             const st = pickRandom(PETROL_STATIONS);
             const sx = st.x;
             const sz = st.z - 16.5;
-            activeIncidentRig = buildRobberyIncidentScene(sx, sz, 2, 0);
+            activeIncidentRig = buildRobberyIncidentScene(sx, sz, 2, 0, false);
             scene.add(activeIncidentRig.group);
             phys.jobTargetX = sx;
             phys.jobTargetZ = sz;
@@ -1458,7 +1579,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
               kind: 'robbery',
               title: 'Armed Convenience Store Robbery',
               locationName: st.storeName,
-              description: 'Armed suspects reported at the fuel store. Draw firearm to neutralize or arrest.',
+              description: 'Armed suspects at fuel store. Black unmarked SAPS Tactical Response en route as backup!',
               x: sx,
               z: sz,
               priority: 'CRITICAL',
@@ -1474,7 +1595,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
             const fz = Math.cos(shop.rotationY);
             const sx = shop.x + fx * 8.0;
             const sz = shop.z + fz * 8.0;
-            activeIncidentRig = buildRobberyIncidentScene(sx, sz, 2, shop.rotationY);
+            activeIncidentRig = buildRobberyIncidentScene(sx, sz, 2, shop.rotationY, false);
             scene.add(activeIncidentRig.group);
             phys.jobTargetX = sx;
             phys.jobTargetZ = sz;
@@ -1484,7 +1605,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
               kind: 'robbery',
               title: 'Armed Shop Holdup',
               locationName: shop.name,
-              description: 'Suspects outside the storefront. Respond Code 3 — firearm authorized.',
+              description: 'Suspects outside storefront. Unmarked SAPS Tactical Response responding as backup!',
               x: sx,
               z: sz,
               priority: 'CRITICAL',
@@ -1495,8 +1616,9 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
               suspectsTotal: 2,
             };
           }
+          dispatchTacticalBackupForIncident(phys.jobTargetX, phys.jobTargetZ, 'robbery');
           audioEngine.playDispatchAlert();
-          const msg = `All units! Armed robbery in progress at ${phys.jobTargetName}. Respond Code 3!`;
+          const msg = `All units! Armed robbery at ${phys.jobTargetName}. SAPS Tactical Response backup en route!`;
           propsRef.current.onVoiceToast(kind === 'saps' ? 'SAPS 10111' : 'Metro Dispatch', msg, 'police');
           audioEngine.speakSlang(msg, 'police');
         } else if (cycle === 1) {
@@ -1540,7 +1662,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
             propsRef.current.onVoiceToast(kind === 'saps' ? 'SAPS 10111' : 'Metro Dispatch', msg, 'police');
             audioEngine.speakSlang(msg, 'police');
           }
-        } else {
+        } else if (cycle === 2) {
           // Road accident scene!
           const roadZ = pickRandom(Z_ROADS);
           const roadX = X_ROADS[1] + 55 + Math.random() * 110;
@@ -1566,6 +1688,37 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           };
           audioEngine.playDispatchAlert();
           const msg = `Accident reported near ${phys.jobTargetName}! Secure the scene and direct traffic.`;
+          propsRef.current.onVoiceToast(kind === 'saps' ? 'SAPS 10111' : 'Metro Dispatch', msg, 'police');
+          audioEngine.speakSlang(msg, 'police');
+        } else {
+          // Street protest barricade needing crowd dispersal & Tactical Response support!
+          const roadZ = pickRandom(Z_ROADS);
+          const roadX = pickRandom(X_ROADS) + 75;
+          const px = THREE.MathUtils.clamp(roadX, -500, 500);
+          const pz = roadZ + getLeftHandLaneOffset('x', 1);
+          activeIncidentRig = buildProtestIncidentScene(px, pz, Math.PI / 2);
+          scene.add(activeIncidentRig.group);
+          phys.jobTargetX = px;
+          phys.jobTargetZ = pz;
+          phys.jobTargetName = getDistrictName(px, pz);
+          phys.activeIncident = {
+            id: `inc_prot_${Date.now()}`,
+            kind: 'protest',
+            title: 'Service Delivery Street Protest',
+            locationName: phys.jobTargetName,
+            description: 'Hold perimeter with SAPS Tactical Response backup to disperse crowd & clear barricade.',
+            x: px,
+            z: pz,
+            priority: 'HIGH',
+            reward: 540,
+            arrived: false,
+            progress: 0,
+            suspectsRemaining: 0,
+            suspectsTotal: 0,
+          };
+          dispatchTacticalBackupForIncident(px, pz, 'protest');
+          audioEngine.playDispatchAlert();
+          const msg = `Public Order alert near ${phys.jobTargetName}! Tactical Response backup rolling to protest!`;
           propsRef.current.onVoiceToast(kind === 'saps' ? 'SAPS 10111' : 'Metro Dispatch', msg, 'police');
           audioEngine.speakSlang(msg, 'police');
         }
@@ -1608,60 +1761,127 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         phys.weaponDrawn = true;
         phys.sirenActive = true;
         phys.policeChase = false;
-        phys.securityMode = phys.jobsCompleted % 2 === 0 ? 'alarm' : 'patrol';
-        if (phys.securityMode === 'alarm') {
-          const houseCols = worldRefs.colliders.filter(
-            (c) => c.kind === 'building' && (c.x >= -200 || c.z >= -240)
-          );
-          const farHouses = houseCols.filter((c) => Math.hypot(c.x - phys.x, c.z - phys.z) > 120);
-          const house = pickRandom(farHouses.length ? farHouses : houseCols);
-          if (house) {
-            let bestX = house.x;
-            let bestZ = house.z;
-            let bestRoadDist = Infinity;
-            for (const rxPos of X_ROADS) {
-              const d = Math.abs(rxPos - house.x);
-              if (d < bestRoadDist) {
-                bestRoadDist = d;
-                const signX = rxPos >= house.x ? 1 : -1;
-                bestX = house.x + signX * (house.halfW + 5.8);
-                bestZ = house.z;
-              }
-            }
-            for (const rzPos of Z_ROADS) {
-              const d = Math.abs(rzPos - house.z);
-              if (d < bestRoadDist) {
-                bestRoadDist = d;
-                const signZ = rzPos >= house.z ? 1 : -1;
-                bestX = house.x;
-                bestZ = house.z + signZ * (house.halfD + 5.8);
-              }
-            }
-            phys.jobTargetX = THREE.MathUtils.clamp(bestX, -WORLD_HALF_SIZE + 18, WORLD_HALF_SIZE - 18);
-            phys.jobTargetZ = THREE.MathUtils.clamp(bestZ, -WORLD_HALF_SIZE + 18, WORLD_HALF_SIZE - 18);
+        clearAiPoliceChase();
+        const trtCycle = phys.jobSequenceIdx % 3;
+        phys.jobSequenceIdx += 1;
+
+        if (trtCycle === 0) {
+          phys.securityMode = 'robbery_backup';
+          const useFuelStore = Math.random() < 0.45;
+          if (useFuelStore) {
+            const st = pickRandom(PETROL_STATIONS);
+            const sx = st.x;
+            const sz = st.z - 16.5;
+            activeIncidentRig = buildRobberyIncidentScene(sx, sz, 2, 0, true);
+            scene.add(activeIncidentRig.group);
+            phys.jobTargetX = sx;
+            phys.jobTargetZ = sz;
+            phys.jobTargetName = st.storeName;
           } else {
-            phys.jobTargetX = X_ROADS[2] + 12;
-            phys.jobTargetZ = Z_ROADS[2] + 12;
+            const shop = pickRandom(SHOPS);
+            const fx = Math.sin(shop.rotationY);
+            const fz = Math.cos(shop.rotationY);
+            const sx = shop.x + fx * 8.0;
+            const sz = shop.z + fz * 8.0;
+            activeIncidentRig = buildRobberyIncidentScene(sx, sz, 2, shop.rotationY, true);
+            scene.add(activeIncidentRig.group);
+            phys.jobTargetX = sx;
+            phys.jobTargetZ = sz;
+            phys.jobTargetName = shop.name;
           }
-          phys.jobTargetName = getDistrictName(phys.jobTargetX, phys.jobTargetZ);
-          const alarmMsg = `Code 1 House Alarm triggered near ${phys.jobTargetName}! Respond and clear perimeter!`;
-          propsRef.current.onVoiceToast('Security Control', `${alarmMsg} (+R450)`, 'police');
-          audioEngine.speakSlang(alarmMsg, 'police');
+          phys.activeIncident = {
+            id: `inc_trt_rob_${Date.now()}`,
+            kind: 'robbery',
+            title: 'Backup SAPS: Armed Robbery',
+            locationName: phys.jobTargetName,
+            description: 'SAPS unit on scene under fire! Back up SAPS and neutralize armed suspects.',
+            x: phys.jobTargetX,
+            z: phys.jobTargetZ,
+            priority: 'CRITICAL',
+            reward: 650,
+            arrived: false,
+            progress: 0,
+            suspectsRemaining: 2,
+            suspectsTotal: 2,
+          };
+          dispatchTacticalBackupForIncident(phys.jobTargetX, phys.jobTargetZ, 'robbery');
+          audioEngine.playDispatchAlert();
+          const msg = `TRT Backup! SAPS under fire at ${phys.jobTargetName} armed robbery! Respond Code 3!`;
+          propsRef.current.onVoiceToast('SAPS TRT Control', msg, 'police');
+          audioEngine.speakSlang(msg, 'police');
+        } else if (trtCycle === 1) {
+          phys.securityMode = 'protest_backup';
+          const roadZ = pickRandom(Z_ROADS);
+          const roadX = pickRandom(X_ROADS) + 75;
+          const px = THREE.MathUtils.clamp(roadX, -500, 500);
+          const pz = roadZ + getLeftHandLaneOffset('x', 1);
+          activeIncidentRig = buildProtestIncidentScene(px, pz, Math.PI / 2);
+          scene.add(activeIncidentRig.group);
+          phys.jobTargetX = px;
+          phys.jobTargetZ = pz;
+          phys.jobTargetName = getDistrictName(px, pz);
+          phys.activeIncident = {
+            id: `inc_trt_prot_${Date.now()}`,
+            kind: 'protest',
+            title: 'Backup SAPS: Road Protest',
+            locationName: phys.jobTargetName,
+            description: 'Back up SAPS at burning barricade and safely disperse the protest crowd.',
+            x: px,
+            z: pz,
+            priority: 'HIGH',
+            reward: 540,
+            arrived: false,
+            progress: 0,
+            suspectsRemaining: 0,
+            suspectsTotal: 0,
+          };
+          dispatchTacticalBackupForIncident(px, pz, 'protest');
+          audioEngine.playDispatchAlert();
+          const msg = `Public Order Backup! SAPS holding protest line near ${phys.jobTargetName}!`;
+          propsRef.current.onVoiceToast('SAPS TRT Control', msg, 'police');
+          audioEngine.speakSlang(msg, 'police');
         } else {
-          const candidates = trafficAgents
-            .map((a, idx) => ({ a, idx }))
-            .filter(({ a }) => a.kind === 'rival-taxi' || a.kind === 'bakkie' || a.kind === 'sedan');
-          const chosen =
-            candidates.find(({ a }) => Math.hypot(a.group.position.x - phys.x, a.group.position.z - phys.z) > 120) ||
-            candidates[0];
-          if (chosen) {
-            phys.suspectAgentIdx = chosen.idx;
-            phys.jobTargetX = chosen.a.group.position.x;
-            phys.jobTargetZ = chosen.a.group.position.z;
-            phys.jobTargetName = getDistrictName(phys.jobTargetX, phys.jobTargetZ);
-            const patrolMsg = `Public Safety Patrol: Intercept suspicious vehicle near ${phys.jobTargetName}!`;
-            propsRef.current.onVoiceToast('Security Control', `${patrolMsg} (+R380)`, 'police');
-            audioEngine.speakSlang(patrolMsg, 'police');
+          phys.securityMode = 'delivery_escort';
+          let vanIdx = trafficAgents.findIndex((a) => a.rosterId === 'ford-transit-l2h2');
+          if (vanIdx < 0) {
+            vanIdx = trafficAgents.findIndex((a) => a.kind === 'bakkie');
+          }
+          if (vanIdx >= 0) {
+            const van = trafficAgents[vanIdx];
+            // Position delivery van cleanly ahead on an arterial so escort starts smoothly
+            const bestZRoad = Z_ROADS.reduce((b, r) => (Math.abs(r - phys.z) < Math.abs(b - phys.z) ? r : b), Z_ROADS[0]);
+            van.axis = 'x';
+            van.dir = 1;
+            van.laneCoord = bestZRoad + getLeftHandLaneOffset('x', 1);
+            van.posAlong = THREE.MathUtils.clamp(phys.x + 36, -500, 420);
+            van.curSpeed = 12;
+            van.group.position.set(van.posAlong, 0, van.laneCoord);
+            van.group.rotation.y = getLeftHandLaneHeading('x', 1);
+            phys.escortAgentIdx = vanIdx;
+            phys.jobTargetX = van.posAlong;
+            phys.jobTargetZ = van.laneCoord;
+            phys.jobTargetName = getDistrictName(van.posAlong, van.laneCoord);
+            pursuitBeacon.visible = true;
+            phys.activeIncident = {
+              id: `inc_trt_esc_${Date.now()}`,
+              kind: 'escort',
+              title: 'Escort Delivery Vehicle',
+              locationName: 'Mzansi Express Van',
+              description: 'Stay within 36m behind the Mzansi Express delivery van to protect high-value cargo.',
+              x: van.posAlong,
+              z: van.laneCoord,
+              priority: 'CODE 3',
+              reward: 480,
+              arrived: false,
+              progress: 0,
+              suspectsRemaining: 0,
+              suspectsTotal: 0,
+              targetVehicleLabel: 'Mzansi Express Delivery Van',
+            };
+            audioEngine.playDispatchAlert();
+            const msg = `Escort Duty! Protect the Mzansi Express delivery van near ${phys.jobTargetName}!`;
+            propsRef.current.onVoiceToast('SAPS TRT Control', msg, 'police');
+            audioEngine.speakSlang(msg, 'police');
           }
         }
       } else if (kind === 'bakkie') {
@@ -2145,9 +2365,9 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
             phys.vehicleKind === 'ambulance'
               ? 'EMS 10177'
               : phys.vehicleKind === 'security'
-                ? 'Security Strobe'
+                ? 'SAPS Tactical'
                 : 'Dispatch',
-            phys.sirenActive ? 'Emergency Siren & Lightbar ON!' : 'Emergency Siren OFF',
+            phys.sirenActive ? 'Emergency Siren & Blue Lights ON!' : 'Emergency Siren OFF',
             'police'
           );
         }
@@ -2462,8 +2682,9 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           spawnHeading = getLeftHandLaneHeading('x', 1);
         } else if (role === 'security') {
           targetKind = 'security';
-          targetRosterId = 'srg-security-everest';
-          targetColor = '#f97316';
+          targetRosterId =
+            phys.jobSequenceIdx % 2 === 0 ? 'trt-chevrolet-trailblazer' : 'trt-suburban-cruiser';
+          targetColor = '#0b0f17';
           spawnX = -320;
           spawnZ = Z_ROADS[0] + getLeftHandLaneOffset('x', 1);
           spawnHeading = getLeftHandLaneHeading('x', 1);
@@ -2564,7 +2785,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           phys.vehicleKind === 'metro' ||
           phys.vehicleKind === 'security';
         if (!canUse) {
-          propsRef.current.onVoiceToast('Notice', 'Service firearms are reserved for SAPS / Metro / Security officers.', 'radio');
+          propsRef.current.onVoiceToast('Notice', 'Service firearms are reserved for SAPS / Metro / Tactical Response officers.', 'radio');
           return;
         }
         phys.weaponDrawn = !phys.weaponDrawn;
@@ -3085,19 +3306,44 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
             }
           });
         }
+
+        if (activeIncidentRig.protesters && activeIncidentRig.protesters.length > 0) {
+          const incHeading = activeIncidentRig.group.rotation.y;
+          activeIncidentRig.protesters.forEach((p) => {
+            if (p.dispersed) {
+              p.phase += dt * 11;
+              const localAngle = p.fleeAngle - incHeading;
+              p.rig.group.position.x += Math.sin(localAngle) * 4.6 * dt;
+              p.rig.group.position.z += Math.cos(localAngle) * 4.6 * dt;
+              p.rig.group.rotation.y = localAngle;
+              animateHumanSprint(p.rig, p.phase, false);
+            } else {
+              p.phase += dt * 4.2;
+              p.rig.rightShoulder.rotation.x = -2.2 + Math.sin(p.phase) * 0.25;
+              p.rig.leftShoulder.rotation.x = -1.6 + Math.cos(p.phase * 0.9) * 0.2;
+              p.rig.torso.rotation.z = Math.sin(p.phase * 0.7) * 0.06;
+            }
+          });
+        }
       }
 
-      // Sync pursuit beacon & active incident coordinates to live fleeing vehicle
-      if (pursuitBeacon.visible && phys.suspectAgentIdx >= 0) {
-        const sus = trafficAgents[phys.suspectAgentIdx];
-        if (sus) {
-          pursuitBeacon.position.set(sus.group.position.x, 0, sus.group.position.z);
-          pursuitBeacon.rotation.y += dt * 3.5;
-          if (phys.activeIncident) {
-            phys.activeIncident.x = sus.group.position.x;
-            phys.activeIncident.z = sus.group.position.z;
-            phys.jobTargetX = sus.group.position.x;
-            phys.jobTargetZ = sus.group.position.z;
+      // Sync pursuit / escort beacon & active incident coordinates to live target vehicle
+      if (pursuitBeacon.visible) {
+        const targetIdx =
+          phys.activeIncident?.kind === 'escort' && phys.escortAgentIdx >= 0
+            ? phys.escortAgentIdx
+            : phys.suspectAgentIdx;
+        if (targetIdx >= 0) {
+          const targetAgent = trafficAgents[targetIdx];
+          if (targetAgent) {
+            pursuitBeacon.position.set(targetAgent.group.position.x, 0, targetAgent.group.position.z);
+            pursuitBeacon.rotation.y += dt * 3.5;
+            if (phys.activeIncident) {
+              phys.activeIncident.x = targetAgent.group.position.x;
+              phys.activeIncident.z = targetAgent.group.position.z;
+              phys.jobTargetX = targetAgent.group.position.x;
+              phys.jobTargetZ = targetAgent.group.position.z;
+            }
           }
         }
       }
@@ -3130,11 +3376,13 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       );
 
       // 2. Rigid-Body Physics OR On-Foot Walking Movement
+      const isTrtV8 = phys.vehicleKind === 'security';
       const sportMult = isSport ? 1.24 : 1.0;
       const strikeCap = phys.collisionStrikes >= 5 ? 0.35 : 1.0;
-      const maxSpeedMs =
-        (vProfile.maxSpeed / 3.6) * (1 + (upg.engineLevel - 1) * 0.14) * (isSport ? 1.12 : 1.0) * strikeCap;
-      const enginePower = 13.5 * vProfile.accel * (1 + (upg.engineLevel - 1) * 0.16) * sportMult;
+      const maxSpeedMs = isTrtV8
+        ? (200 / 3.6) * strikeCap
+        : (vProfile.maxSpeed / 3.6) * (1 + (upg.engineLevel - 1) * 0.14) * (isSport ? 1.12 : 1.0) * strikeCap;
+      const enginePower = 13.5 * vProfile.accel * (isTrtV8 ? 1.0 : 1 + (upg.engineLevel - 1) * 0.16) * sportMult;
       const wetBrakeMult = 1 - weatherState.wetness * 0.34;
       const brakePower = 26 * (1 + (upg.brakesLevel - 1) * 0.18) * wetBrakeMult;
 
@@ -3148,8 +3396,12 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       let speedKmh = Math.hypot(phys.vx, phys.vz) * 3.6;
       const onRoad = isPointOnRoad(phys.x, phys.z, 1.5);
       const isGrounded = phys.y <= 0.04;
-      const gearMaxSpeeds = [0, 36, 66, 98, 136, maxSpeedMs * 3.6];
-      const gearRatios = [0, 1.38, 1.08, 0.88, 0.75, 0.64];
+      const gearMaxSpeeds = isTrtV8
+        ? [0, 46, 86, 126, 165, maxSpeedMs * 3.6]
+        : [0, 36, 66, 98, 136, maxSpeedMs * 3.6];
+      const gearRatios = isTrtV8
+        ? [0, 1.58, 1.28, 1.04, 0.86, 0.72]
+        : [0, 1.38, 1.08, 0.88, 0.75, 0.64];
 
       if (phys.onFoot) {
         const manualMove = throttle > 0.08 || brake > 0.08 || Math.abs(phys.steerAngle) > 0.14;
@@ -3268,11 +3520,19 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           } else if (throttle > 0.1 && phys.gear <= 0) {
             phys.gear = 1;
           } else if (phys.gear > 0) {
-            if (speedKmh > 108) phys.gear = 5;
-            else if (speedKmh > 78) phys.gear = 4;
-            else if (speedKmh > 48) phys.gear = 3;
-            else if (speedKmh > 24) phys.gear = 2;
-            else phys.gear = 1;
+            if (isTrtV8) {
+              if (speedKmh > 158) phys.gear = 5;
+              else if (speedKmh > 118) phys.gear = 4;
+              else if (speedKmh > 78) phys.gear = 3;
+              else if (speedKmh > 38) phys.gear = 2;
+              else phys.gear = 1;
+            } else {
+              if (speedKmh > 108) phys.gear = 5;
+              else if (speedKmh > 78) phys.gear = 4;
+              else if (speedKmh > 48) phys.gear = 3;
+              else if (speedKmh > 24) phys.gear = 2;
+              else phys.gear = 1;
+            }
           }
           if (phys.gear !== prevGear && (throttle > 0.05 || brake > 0.1)) {
             audioEngine.playGearShift();
@@ -3293,7 +3553,11 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           }
         }
 
-        const rollingDrag = onRoad ? THREE.MathUtils.lerp(0.42, 0.34, weatherState.wetness) : 1.95;
+        const rollingDrag = onRoad
+          ? throttle > 0.05
+            ? THREE.MathUtils.lerp(0.16, 0.13, weatherState.wetness)
+            : THREE.MathUtils.lerp(0.32, 0.25, weatherState.wetness)
+          : 1.95;
 
         // Grounded traction vs airborne (with longitudinal weight transfer & high-speed hydroplaning)
         const longAccelEst = (vForward - phys.prevVForward) / Math.max(0.008, dt);
@@ -3997,7 +4261,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           if (playerRig.cabinRifle) playerRig.cabinRifle.visible = armedShift && phys.weaponKind === 'rifle';
         }
         playerRig.steeringWheel.rotation.z = phys.steerAngle * 1.65;
-        playerRig.speedNeedle.rotation.z = -1.2 + (speedKmh / 180) * 2.4;
+        playerRig.speedNeedle.rotation.z = -1.2 + (speedKmh / Math.max(180, vProfile.maxSpeed)) * 2.4;
         playerRig.rpmNeedle.rotation.z = -1.2 + (phys.rpm / 7200) * 2.4;
         playerRig.gearStick.rotation.x = phys.gear === -1 ? 0.25 : phys.gear % 2 === 1 ? -0.22 : 0.18;
 
@@ -4094,7 +4358,23 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         }
       }
 
-      // 5. Update AI Traffic (Peak Hour Queues, Red Lights, Road Rage, Emergency Sirens, Suspect Pursuit)
+      // 5. Update AI Traffic (Peak Hour Queues, Red Lights, Road Rage, Tactical Backup, Delivery Escorts, Pursuit)
+      if (phys.activeIncident?.kind === 'robbery') {
+        const hasBackup = trafficAgents.some(
+          (a) => a.kind === 'security' && a.tacticalTask === 'backup_robbery'
+        );
+        if (!hasBackup) {
+          dispatchTacticalBackupForIncident(phys.activeIncident.x, phys.activeIncident.z, 'robbery');
+        }
+      } else if (phys.activeIncident?.kind === 'protest') {
+        const hasBackup = trafficAgents.some(
+          (a) => a.kind === 'security' && a.tacticalTask === 'backup_protest'
+        );
+        if (!hasBackup) {
+          dispatchTacticalBackupForIncident(phys.activeIncident.x, phys.activeIncident.z, 'protest');
+        }
+      }
+
       let closestSirenDist = 999;
       let closestSirenDoppler = 1.0;
       const peakFactor = isPeak ? 0.72 : 1.0;
@@ -4105,14 +4385,51 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
 
         const isPoliceSuspect =
           !phys.onFoot &&
-          (phys.vehicleKind === 'saps' ||
-            phys.vehicleKind === 'metro' ||
-            (phys.vehicleKind === 'security' && phys.securityMode === 'patrol')) &&
+          (phys.vehicleKind === 'saps' || phys.vehicleKind === 'metro') &&
           phys.suspectAgentIdx === aIdx;
+
+        // Assign idle Black Unmarked SAPS Tactical Response units to escort delivery vehicles
+        if (
+          agent.kind === 'security' &&
+          !agent.chasingPlayer &&
+          agent.tacticalTask !== 'backup_robbery' &&
+          agent.tacticalTask !== 'backup_protest'
+        ) {
+          const curEscort =
+            agent.escortTargetIdx !== undefined ? trafficAgents[agent.escortTargetIdx] : undefined;
+          if (!curEscort || curEscort.chasingPlayer) {
+            const deliveryIdx = trafficAgents.findIndex(
+              (v, vIdx) =>
+                (v.rosterId === 'ford-transit-l2h2' || v.kind === 'bakkie') &&
+                !v.chasingPlayer &&
+                !trafficAgents.some(
+                  (other, oIdx) => oIdx !== aIdx && other.escortTargetIdx === vIdx
+                )
+            );
+            if (deliveryIdx >= 0) {
+              agent.tacticalTask = 'escort_delivery';
+              agent.escortTargetIdx = deliveryIdx;
+            } else {
+              agent.tacticalTask = 'patrol';
+              agent.escortTargetIdx = undefined;
+            }
+          } else {
+            agent.tacticalTask = 'escort_delivery';
+          }
+        }
+
+        const isTacticalBackup =
+          (agent.tacticalTask === 'backup_robbery' || agent.tacticalTask === 'backup_protest') &&
+          Boolean(phys.activeIncident);
+        const isEscortConvoy =
+          agent.kind === 'security' &&
+          agent.tacticalTask === 'escort_delivery' &&
+          agent.escortTargetIdx !== undefined &&
+          Boolean(trafficAgents[agent.escortTargetIdx]);
 
         // Check red light ahead
         let mustSlow = false;
-        if (!isPoliceSuspect) {
+        if (!isPoliceSuspect && !isTacticalBackup && !isEscortConvoy) {
           for (const tl of worldRefs.trafficLightMeshes) {
             const distToLight =
               agent.axis === 'x'
@@ -4197,7 +4514,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         if (isPoliceSuspect) {
           agent.rageTimer = 1.0;
           targetV = mustSlow ? 4 : agent.baseSpeed * 1.42;
-        } else if (!phys.onFoot && phys.sirenActive && distPlayer < 24) {
+        } else if (!phys.onFoot && phys.sirenActive && distPlayer < 24 && !isTacticalBackup) {
           targetV *= 0.25;
         } else if (agent.aggressive && !mustSlow && isPeak) {
           targetV *= 1.18;
@@ -4205,6 +4522,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
 
         if (
           (phys.policeChase && (agent.kind === 'saps' || agent.kind === 'metro')) ||
+          ((agent.kind === 'security' || agent.kind === 'saps') && isTacticalBackup) ||
           agent.kind === 'ambulance'
         ) {
           if (distPlayer < 95 && distPlayer < closestSirenDist) {
@@ -4213,15 +4531,21 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
             const rdx = phys.x - agent.group.position.x;
             const rdz = phys.z - agent.group.position.z;
             const rLen = Math.max(1, Math.hypot(rdx, rdz));
-            const avx =
+            const freeHeading =
               agent.chasingPlayer && agent.chaseHeading !== undefined
-                ? Math.sin(agent.chaseHeading) * agent.curSpeed
+                ? agent.chaseHeading
+                : agent.navX !== undefined && agent.navHeading !== undefined
+                  ? agent.navHeading
+                  : undefined;
+            const avx =
+              freeHeading !== undefined
+                ? Math.sin(freeHeading) * agent.curSpeed
                 : agent.axis === 'x'
                   ? agent.dir * agent.curSpeed
                   : 0;
             const avz =
-              agent.chasingPlayer && agent.chaseHeading !== undefined
-                ? Math.cos(agent.chaseHeading) * agent.curSpeed
+              freeHeading !== undefined
+                ? Math.cos(freeHeading) * agent.curSpeed
                 : agent.axis === 'z'
                   ? agent.dir * agent.curSpeed
                   : 0;
@@ -4232,43 +4556,167 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
 
         let swerve = 0;
         if (agent.chasingPlayer && phys.policeChase && phys.role === 'taxi') {
-            if (agent.chaseX === undefined) agent.chaseX = agent.group.position.x;
-            if (agent.chaseZ === undefined) agent.chaseZ = agent.group.position.z;
-            if (agent.chaseHeading === undefined) agent.chaseHeading = agent.group.rotation.y;
+          if (agent.chaseX === undefined) agent.chaseX = agent.group.position.x;
+          if (agent.chaseZ === undefined) agent.chaseZ = agent.group.position.z;
+          if (agent.chaseHeading === undefined) agent.chaseHeading = agent.group.rotation.y;
 
-            const toPlayerX = phys.x - agent.chaseX;
-            const toPlayerZ = phys.z - agent.chaseZ;
-            const targetHeading = Math.atan2(toPlayerX, toPlayerZ);
+          const toPlayerX = phys.x - agent.chaseX;
+          const toPlayerZ = phys.z - agent.chaseZ;
+          const targetHeading = Math.atan2(toPlayerX, toPlayerZ);
 
-            let diff = targetHeading - agent.chaseHeading;
+          let diff = targetHeading - agent.chaseHeading;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          agent.chaseHeading += THREE.MathUtils.clamp(diff, -2.6 * dt, 2.6 * dt);
+
+          const chaseSpeed = 22.5; // ~81 km/h pursuit intercept speed
+          agent.curSpeed = chaseSpeed;
+          agent.chaseX += Math.sin(agent.chaseHeading) * chaseSpeed * dt;
+          agent.chaseZ += Math.cos(agent.chaseHeading) * chaseSpeed * dt;
+
+          agent.group.position.set(agent.chaseX, 0, agent.chaseZ);
+          agent.group.rotation.y = agent.chaseHeading;
+        } else if (isTacticalBackup && phys.activeIncident) {
+          if (agent.navX === undefined) agent.navX = agent.group.position.x;
+          if (agent.navZ === undefined) agent.navZ = agent.group.position.z;
+          if (agent.navHeading === undefined) agent.navHeading = agent.group.rotation.y;
+
+          const pAngle = (aIdx % 6) * 1.05 + 0.45;
+          const standOff = agent.kind === 'security' ? 12.8 : 15.2;
+          const goalX = phys.activeIncident.x + Math.sin(pAngle) * standOff;
+          const goalZ = phys.activeIncident.z + Math.cos(pAngle) * standOff;
+          const dxGoal = goalX - agent.navX;
+          const dzGoal = goalZ - agent.navZ;
+          const dGoal = Math.hypot(dxGoal, dzGoal);
+
+          if (dGoal > 1.9) {
+            const desiredH = Math.atan2(dxGoal, dzGoal);
+            let diff = desiredH - agent.navHeading;
             while (diff < -Math.PI) diff += Math.PI * 2;
             while (diff > Math.PI) diff -= Math.PI * 2;
-            agent.chaseHeading += THREE.MathUtils.clamp(diff, -2.6 * dt, 2.6 * dt);
-
-            const chaseSpeed = 22.5; // ~81 km/h pursuit intercept speed
-            agent.curSpeed = chaseSpeed;
-            agent.chaseX += Math.sin(agent.chaseHeading) * chaseSpeed * dt;
-            agent.chaseZ += Math.cos(agent.chaseHeading) * chaseSpeed * dt;
-
-            agent.group.position.set(agent.chaseX, 0, agent.chaseZ);
-            agent.group.rotation.y = agent.chaseHeading;
+            agent.navHeading += THREE.MathUtils.clamp(diff, -2.9 * dt, 2.9 * dt);
+            const rushSpeed = dGoal > 24 ? 22.5 : THREE.MathUtils.clamp(dGoal * 1.25, 3.2, 15.0);
+            agent.curSpeed = THREE.MathUtils.damp(agent.curSpeed, rushSpeed, 6, dt);
+            agent.navX += Math.sin(agent.navHeading) * agent.curSpeed * dt;
+            agent.navZ += Math.cos(agent.navHeading) * agent.curSpeed * dt;
           } else {
-            agent.curSpeed = THREE.MathUtils.damp(agent.curSpeed, targetV, phys.onFoot && mustSlow ? 12 : 4.5, dt);
-            agent.posAlong += agent.curSpeed * agent.dir * dt;
-            const minBound = agent.axis === 'x' ? -585 : -550;
-            const maxBound = agent.axis === 'x' ? 585 : 570;
-            if (agent.posAlong > maxBound) agent.posAlong = minBound;
-            if (agent.posAlong < minBound) agent.posAlong = maxBound;
+            agent.curSpeed = THREE.MathUtils.damp(agent.curSpeed, 0, 8, dt);
+            const faceH = Math.atan2(
+              phys.activeIncident.x - agent.navX,
+              phys.activeIncident.z - agent.navZ
+            );
+            let diff = faceH - agent.navHeading;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            agent.navHeading += THREE.MathUtils.clamp(diff, -2.0 * dt, 2.0 * dt);
+          }
+          agent.group.position.set(agent.navX, 0, agent.navZ);
+          agent.group.rotation.y = agent.navHeading;
 
-            swerve = agent.aggressive && agent.rageTimer > 0 ? Math.sin(elapsed * 8) * 1.4 : 0;
-            if (agent.axis === 'x') {
-              agent.group.position.set(agent.posAlong, 0, agent.laneCoord + swerve);
-              agent.group.rotation.y = agent.dir === 1 ? Math.PI / 2 : -Math.PI / 2;
-            } else {
-              agent.group.position.set(agent.laneCoord + swerve, 0, agent.posAlong);
-              agent.group.rotation.y = agent.dir === 1 ? 0 : Math.PI;
+          // Black Unmarked SAPS Tactical Response unit provides suppression cover fire at armed robberies
+          if (
+            agent.kind === 'security' &&
+            agent.tacticalTask === 'backup_robbery' &&
+            phys.activeIncident.kind === 'robbery' &&
+            phys.activeIncident.arrived &&
+            dGoal < 16 &&
+            activeIncidentRig &&
+            !propsRef.current.homeMenuOpen &&
+            !phys.gameOver
+          ) {
+            agent.suppressionCooldown = (agent.suppressionCooldown ?? 2.0) - dt;
+            if (agent.suppressionCooldown <= 0) {
+              agent.suppressionCooldown = 2.8 + Math.random() * 1.6;
+              const liveSuspect = activeIncidentRig.suspects.find(
+                (s) => !s.neutralized && Math.hypot(s.x - agent.navX!, s.z - agent.navZ!) < 46
+              );
+              if (liveSuspect) {
+                audioEngine.playGunshot('rifle');
+                liveSuspect.hp -= 12;
+                if (liveSuspect.hp <= 0 && !liveSuspect.neutralized) {
+                  liveSuspect.neutralized = true;
+                  liveSuspect.rig.group.rotation.x = -Math.PI / 2;
+                  liveSuspect.rig.group.position.y = 0.16;
+                  const rem = activeIncidentRig.suspects.filter((x) => !x.neutralized).length;
+                  phys.activeIncident.suspectsRemaining = rem;
+                  phys.activeIncident.progress = Math.round(
+                    ((phys.activeIncident.suspectsTotal - rem) /
+                      Math.max(1, phys.activeIncident.suspectsTotal)) *
+                      100
+                  );
+                  propsRef.current.onVoiceToast(
+                    'SAPS Tactical Backup',
+                    rem > 0
+                      ? 'Suspect neutralized by Tactical Response cover fire!'
+                      : 'All armed suspects neutralized by SAPS & Tactical Response!',
+                    'police'
+                  );
+                  if (rem === 0) {
+                    const reward = phys.activeIncident.reward;
+                    phys.jobsCompleted += 1;
+                    propsRef.current.onEarnMoney(reward, phys.activeIncident.title);
+                    triggerGameOverState(
+                      'job_complete',
+                      'Robbery Stopped',
+                      `SAPS & Tactical Response neutralized all armed suspects at ${phys.activeIncident.locationName}.`,
+                      reward
+                    );
+                  }
+                }
+              }
             }
           }
+        } else if (isEscortConvoy && agent.escortTargetIdx !== undefined) {
+          const van = trafficAgents[agent.escortTargetIdx];
+          const vRot = van.group.rotation.y;
+          const trailX = van.group.position.x - Math.sin(vRot) * 10.5;
+          const trailZ = van.group.position.z - Math.cos(vRot) * 10.5;
+          if (agent.navX === undefined || Math.hypot(trailX - agent.navX, trailZ - (agent.navZ ?? 0)) > 95) {
+            agent.navX = trailX;
+            agent.navZ = trailZ;
+            agent.navHeading = vRot;
+          }
+          if (agent.navHeading === undefined) agent.navHeading = vRot;
+          const dxTrail = trailX - agent.navX;
+          const dzTrail = trailZ - agent.navZ!;
+          const dTrail = Math.hypot(dxTrail, dzTrail);
+          const desiredH = dTrail > 2.2 ? Math.atan2(dxTrail, dzTrail) : vRot;
+          let diff = desiredH - agent.navHeading;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          agent.navHeading += THREE.MathUtils.clamp(diff, -2.8 * dt, 2.8 * dt);
+
+          const escortSpeed = Math.max(
+            0,
+            van.curSpeed + THREE.MathUtils.clamp((dTrail - 2.0) * 1.15, -3.5, 9.0)
+          );
+          agent.curSpeed = THREE.MathUtils.damp(agent.curSpeed, mustSlow ? 0 : escortSpeed, 6, dt);
+          agent.navX += Math.sin(agent.navHeading) * agent.curSpeed * dt;
+          agent.navZ! += Math.cos(agent.navHeading) * agent.curSpeed * dt;
+          agent.group.position.set(agent.navX, 0, agent.navZ!);
+          agent.group.rotation.y = agent.navHeading;
+        } else {
+          if (agent.navX !== undefined) {
+            agent.navX = undefined;
+            agent.navZ = undefined;
+            agent.navHeading = undefined;
+          }
+          agent.curSpeed = THREE.MathUtils.damp(agent.curSpeed, targetV, phys.onFoot && mustSlow ? 12 : 4.5, dt);
+          agent.posAlong += agent.curSpeed * agent.dir * dt;
+          const minBound = agent.axis === 'x' ? -585 : -550;
+          const maxBound = agent.axis === 'x' ? 585 : 570;
+          if (agent.posAlong > maxBound) agent.posAlong = minBound;
+          if (agent.posAlong < minBound) agent.posAlong = maxBound;
+
+          swerve = agent.aggressive && agent.rageTimer > 0 ? Math.sin(elapsed * 8) * 1.4 : 0;
+          if (agent.axis === 'x') {
+            agent.group.position.set(agent.posAlong, 0, agent.laneCoord + swerve);
+            agent.group.rotation.y = agent.dir === 1 ? Math.PI / 2 : -Math.PI / 2;
+          } else {
+            agent.group.position.set(agent.laneCoord + swerve, 0, agent.posAlong);
+            agent.group.rotation.y = agent.dir === 1 ? 0 : Math.PI;
+          }
+        }
 
         const inDrawDist = distPlayer < quality.trafficCullDist;
         if (agent.group.visible !== inDrawDist) {
@@ -4293,9 +4741,18 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
 
           if (agent.rigEmergency) {
             const isUnmarkedUnit =
+              agent.kind === 'security' ||
+              agent.rosterId === 'trt-chevrolet-trailblazer' ||
+              agent.rosterId === 'trt-suburban-cruiser' ||
               agent.rosterId === 'wc-traffic-unmarked-gti' ||
               agent.rosterId === 'saps-detective-nissan-4x4';
-            const strobeActive = !isUnmarkedUnit || phys.policeChase || agent.chasingPlayer || Math.floor(elapsed / 4) % 2 === 0;
+            const strobeActive =
+              !isUnmarkedUnit ||
+              phys.policeChase ||
+              agent.chasingPlayer ||
+              isTacticalBackup ||
+              isEscortConvoy ||
+              Math.floor(elapsed / 4) % 2 === 0;
             const flash = strobeActive && Math.sin(elapsed * 14) > 0;
             const dimFloor = isUnmarkedUnit ? 0.02 : 0.14;
             const reds = agent.rigEmergency.redLights || [agent.rigEmergency.lightRed];
@@ -4773,6 +5230,60 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
           }
         }
 
+        // Protest dispersal & barricade clearance (SAPS / Metro / SAPS Tactical Response)
+        if (
+          phys.activeIncident.kind === 'protest' &&
+          (phys.vehicleKind === 'saps' || phys.vehicleKind === 'metro' || phys.vehicleKind === 'security')
+        ) {
+          if (dInc < 22 && totalSpeed < 10) {
+            activeIncidentRig?.protesters?.forEach((p) => {
+              p.dispersed = true;
+            });
+            phys.activeIncident.progress = Math.min(100, phys.activeIncident.progress + dt * 28);
+            if (phys.activeIncident.progress >= 100) {
+              const reward = phys.activeIncident.reward;
+              phys.jobsCompleted += 1;
+              audioEngine.playFareCollect();
+              propsRef.current.onEarnMoney(reward, phys.activeIncident.title);
+              triggerGameOverState(
+                'job_complete',
+                'Protest Dispersed',
+                `Public order restored at ${phys.activeIncident.locationName} with Tactical Response backup.`,
+                reward
+              );
+            }
+          }
+        }
+
+        // Delivery vehicle escort mission (SAPS Tactical Response)
+        if (
+          !phys.onFoot &&
+          phys.vehicleKind === 'security' &&
+          phys.activeIncident.kind === 'escort' &&
+          phys.escortAgentIdx >= 0
+        ) {
+          const van = trafficAgents[phys.escortAgentIdx];
+          if (van) {
+            const dEscort = Math.hypot(van.group.position.x - phys.x, van.group.position.z - phys.z);
+            if (dEscort < 38) {
+              phys.activeIncident.arrived = true;
+              phys.activeIncident.progress = Math.min(100, phys.activeIncident.progress + dt * 5.8);
+              if (phys.activeIncident.progress >= 100) {
+                const reward = phys.activeIncident.reward;
+                phys.jobsCompleted += 1;
+                audioEngine.playFareCollect();
+                propsRef.current.onEarnMoney(reward, 'Delivery Vehicle Escort Completed');
+                triggerGameOverState(
+                  'job_complete',
+                  'Delivery Escorted Safely',
+                  'Mzansi Express delivery van reached its sector safely under SAPS Tactical cover.',
+                  reward
+                );
+              }
+            }
+          }
+        }
+
         // Close-range suspect apprehension during Robbery scene
         if (phys.activeIncident.kind === 'robbery' && activeIncidentRig) {
           activeIncidentRig.suspects.forEach((s) => {
@@ -4823,41 +5334,6 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
               'Fleeing vehicle intercepted and driver taken into custody.',
               reward
             );
-          }
-        }
-      }
-
-      // Armed Response Security SUV Jobs (House Alarm Response & Public Safety Patrol)
-      if (!phys.onFoot && phys.vehicleKind === 'security') {
-        if (phys.securityMode === 'alarm') {
-          const dAlarm = Math.hypot(phys.x - phys.jobTargetX, phys.z - phys.jobTargetZ);
-          if (dAlarm < 14.5 && totalSpeed < 8.5) {
-            phys.jobsCompleted += 1;
-            audioEngine.playFareCollect();
-            propsRef.current.onEarnMoney(450, `House Alarm Cleared (${phys.jobTargetName})`);
-            propsRef.current.onVoiceToast(
-              'Security Control',
-              `Homeowner safe & alarm reset in ${phys.jobTargetName}! +R450 callout fee!`,
-              'police'
-            );
-            assignJobForVehicle('security');
-          }
-        } else if (phys.securityMode === 'patrol' && phys.suspectAgentIdx >= 0) {
-          const suspect = trafficAgents[phys.suspectAgentIdx];
-          if (suspect) {
-            const dSus = Math.hypot(suspect.group.position.x - phys.x, suspect.group.position.z - phys.z);
-            if (dSus < 11.5 && totalSpeed < 20) {
-              phys.jobsCompleted += 1;
-              audioEngine.playFareCollect();
-              propsRef.current.onEarnMoney(380, 'Public Safety Detain');
-              propsRef.current.onVoiceToast(
-                'Public Safety Unit',
-                'Suspect vehicle detained for SAPS backup! +R380 patrol bonus!',
-                'police'
-              );
-              suspect.posAlong = suspect.posAlong > 0 ? suspect.posAlong - 480 : suspect.posAlong + 480;
-              assignJobForVehicle('security');
-            }
           }
         }
       }
@@ -4918,7 +5394,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         );
       }
 
-      // Bakkie / SRG Everest Cargo Run Job
+      // Bakkie / Express Delivery Cargo Run Job
       if (!phys.onFoot && phys.vehicleKind === 'bakkie') {
         const dTarget = Math.hypot(phys.x - phys.jobTargetX, phys.z - phys.jobTargetZ);
         if (phys.jobStage === 'pickup' && dTarget < 12.5 && totalSpeed < 7.5) {
@@ -4969,13 +5445,17 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
               ? 0xef4444
               : 0x3b82f6
             : phys.vehicleKind === 'security'
-              ? phys.securityMode === 'alarm'
+              ? phys.securityMode === 'protest_backup'
                 ? Math.sin(elapsed * 12) > 0
-                  ? 0xf97316
-                  : 0xfbbf24
-                : Math.sin(elapsed * 12) > 0
-                  ? 0xf97316
+                  ? 0xf59e0b
                   : 0x38bdf8
+                : phys.securityMode === 'delivery_escort'
+                  ? Math.sin(elapsed * 10) > 0
+                    ? 0x22c55e
+                    : 0x38bdf8
+                  : Math.sin(elapsed * 12) > 0
+                    ? 0xef4444
+                    : 0x3b82f6
               : phys.vehicleKind === 'ambulance'
                 ? phys.jobStage === 'pickup'
                   ? 0xef4444
@@ -5076,7 +5556,14 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
       }
 
       // 9. Update Audio Engine (Engine RPM + Sirens)
-      audioEngine.updateEngine(phys.rpm, throttle, speedKmh, !phys.onFoot && isEngineOn, isSport);
+      audioEngine.updateEngine(
+        phys.rpm,
+        throttle,
+        speedKmh,
+        !phys.onFoot && isEngineOn,
+        isSport,
+        isTrtV8 ? 'v8' : 'standard'
+      );
       const sirenProx = closestSirenDist < 90 ? 1 - closestSirenDist / 90 : 0;
       const activeSirenLvl = Math.max(
         !phys.onFoot && phys.sirenActive ? 0.72 : 0,
@@ -5086,9 +5573,7 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         !phys.onFoot && phys.sirenActive
           ? phys.vehicleKind === 'ambulance'
             ? 'ambulance'
-            : phys.vehicleKind === 'security'
-              ? 'security'
-              : 'saps'
+            : 'saps'
           : 'saps';
       const activeDoppler = !phys.onFoot && phys.sirenActive ? 1.0 : closestSirenDoppler;
       audioEngine.updateSiren(activeSirenLvl, elapsed, sirenStyle, activeDoppler);
@@ -5312,18 +5797,29 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
             ? `${inc.suspectsRemaining} Suspects Left`
             : inc.kind === 'accident'
               ? `${Math.round(inc.progress)}% Secured`
-              : `${distJobM}m to Target`;
+              : inc.kind === 'protest'
+                ? `${Math.round(inc.progress)}% Dispersed`
+                : inc.kind === 'escort'
+                  ? `${Math.round(inc.progress)}% Escorted`
+                  : `${distJobM}m to Target`;
         minimapJobTarget = {
           x: phys.jobTargetX,
           z: phys.jobTargetZ,
-          color: inc.kind === 'robbery' ? '#ef4444' : inc.kind === 'accident' ? '#f59e0b' : '#38bdf8',
+          color:
+            inc.kind === 'robbery'
+              ? '#ef4444'
+              : inc.kind === 'accident' || inc.kind === 'protest'
+                ? '#f59e0b'
+                : inc.kind === 'escort'
+                  ? '#22c55e'
+                  : '#38bdf8',
           label: inc.kind.toUpperCase(),
         };
       } else if (phys.onFoot) {
         activeJobTitle = 'On Foot · Free Roam';
         activeJobObjective = phys.nearbyVehicleLabel
           ? `Press G / Enter to drive ${phys.nearbyVehicleLabel}`
-          : 'Walk up to any parked or traffic vehicle (CBD Lot has Security SUV, SAPS, EMS, Bakkie & Sedan)';
+          : 'Walk up to any parked or traffic vehicle (CBD Lot has Unmarked Tactical SUV, SAPS, EMS, Bakkie & Sedan)';
         activeJobProgress = `${phys.jobsCompleted} Jobs Done`;
       } else if (phys.vehicleKind === 'saps' || phys.vehicleKind === 'metro') {
         activeJobTitle = phys.vehicleKind === 'saps' ? 'SAPS 10111 Pursuit' : 'Metro Police Intercept';
@@ -5331,17 +5827,10 @@ export const TaxiCanvas: React.FC<TaxiCanvasProps> = ({
         activeJobProgress = phys.sirenActive ? 'SIREN ON · +R420' : 'Hoot (H) for Siren · +R420';
         minimapJobTarget = { x: phys.jobTargetX, z: phys.jobTargetZ, color: '#38bdf8', label: 'Suspect' };
       } else if (phys.vehicleKind === 'security') {
-        if (phys.securityMode === 'alarm') {
-          activeJobTitle = 'Armed Response · House Alarm';
-          activeJobObjective = `Respond to tripped alarm near ${phys.jobTargetName} (${distJobM}m)`;
-          activeJobProgress = phys.sirenActive ? 'ALARM CODE 1 · +R450' : 'Strobe (H) · +R450';
-          minimapJobTarget = { x: phys.jobTargetX, z: phys.jobTargetZ, color: '#f97316', label: 'Alarm' };
-        } else {
-          activeJobTitle = 'Public Safety Patrol';
-          activeJobObjective = `Intercept suspicious vehicle near ${phys.jobTargetName} (${distJobM}m)`;
-          activeJobProgress = phys.sirenActive ? 'PATROL CODE 3 · +R380' : 'Strobe (H) · +R380';
-          minimapJobTarget = { x: phys.jobTargetX, z: phys.jobTargetZ, color: '#f97316', label: 'Patrol' };
-        }
+        activeJobTitle = 'SAPS Tactical Response (TRT)';
+        activeJobObjective = `Back up SAPS at robberies & protests or escort delivery vans (${distJobM}m)`;
+        activeJobProgress = phys.sirenActive ? 'SIREN ON · TRT' : 'Siren (H) · TRT';
+        minimapJobTarget = { x: phys.jobTargetX, z: phys.jobTargetZ, color: '#1d4ed8', label: 'TRT' };
       } else if (phys.vehicleKind === 'ambulance') {
         activeJobTitle = 'WC EMS 10177 Rescue';
         activeJobObjective =

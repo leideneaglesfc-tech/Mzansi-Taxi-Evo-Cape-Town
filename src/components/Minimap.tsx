@@ -159,7 +159,7 @@ export const Minimap: React.FC<MinimapProps> = React.memo(({
                 t.type === 'saps' || t.type === 'metro'
                   ? '#38bdf8'
                   : t.type === 'security'
-                    ? '#f97316'
+                    ? '#1d4ed8'
                     : t.type === 'ambulance'
                       ? '#f43f5e'
                       : '#94a3b8'

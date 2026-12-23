@@ -12,7 +12,7 @@ export type GraphicsTier = 'low' | 'medium' | 'high';
 export type GraphicsQualitySetting = 'auto' | GraphicsTier;
 export type IndicatorMode = 'off' | 'left' | 'right' | 'hazard';
 export type GameRole = 'taxi' | 'saps' | 'metro' | 'security' | 'ems';
-export type IncidentKind = 'robbery' | 'accident' | 'pursuit' | 'alarm';
+export type IncidentKind = 'robbery' | 'accident' | 'pursuit' | 'alarm' | 'protest' | 'escort';
 export type WeaponKind = 'pistol' | 'rifle';
 
 export interface ActiveIncident {

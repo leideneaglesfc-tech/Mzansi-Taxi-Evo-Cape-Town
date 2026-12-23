@@ -13,6 +13,9 @@ class TaxiAudioEngine {
 
   private engineOsc: OscillatorNode | null = null;
   private engineSubOsc: OscillatorNode | null = null;
+  private engineHarmOsc: OscillatorNode | null = null;
+  private engineHarmGain: GainNode | null = null;
+  private engineFilter: BiquadFilterNode | null = null;
   private engineGain: GainNode | null = null;
   private sirenOsc: OscillatorNode | null = null;
   private sirenSubOsc: OscillatorNode | null = null;
@@ -113,12 +116,18 @@ class TaxiAudioEngine {
 
     this.clipperCurve = this.createSoftClipperCurve(42);
 
-    // Engine oscillator pair
+    // Engine oscillator trio (supports standard inline-4/diesel AND deep cross-plane V8 roar)
     this.engineGain = this.ctx.createGain();
     this.engineGain.gain.value = 0.05;
     const engineFilter = this.ctx.createBiquadFilter();
     engineFilter.type = 'lowpass';
     engineFilter.frequency.value = 260;
+    engineFilter.Q.value = 1.1;
+    this.engineFilter = engineFilter;
+
+    const engineShaper = this.ctx.createWaveShaper();
+    engineShaper.curve = this.createSoftClipperCurve(18);
+    engineShaper.oversample = '2x';
 
     this.engineOsc = this.ctx.createOscillator();
     this.engineOsc.type = 'sawtooth';
@@ -128,13 +137,23 @@ class TaxiAudioEngine {
     this.engineSubOsc.type = 'triangle';
     this.engineSubOsc.frequency.value = 26;
 
+    this.engineHarmOsc = this.ctx.createOscillator();
+    this.engineHarmOsc.type = 'sawtooth';
+    this.engineHarmOsc.frequency.value = 78;
+    this.engineHarmGain = this.ctx.createGain();
+    this.engineHarmGain.gain.value = 0;
+
     this.engineOsc.connect(engineFilter);
     this.engineSubOsc.connect(engineFilter);
-    engineFilter.connect(this.engineGain);
+    this.engineHarmOsc.connect(this.engineHarmGain);
+    this.engineHarmGain.connect(engineFilter);
+    engineFilter.connect(engineShaper);
+    engineShaper.connect(this.engineGain);
     this.engineGain.connect(this.masterGain);
 
     this.engineOsc.start();
     this.engineSubOsc.start();
+    this.engineHarmOsc.start();
 
     // Authentic South African 100W Emergency Compression-Driver Horn Siren bus
     this.sirenGain = this.ctx.createGain();
@@ -290,7 +309,14 @@ class TaxiAudioEngine {
     }
   }
 
-  public updateEngine(rpm: number, throttle: number, speedKmh: number, engineOn = true, sportMode = false) {
+  public updateEngine(
+    rpm: number,
+    throttle: number,
+    speedKmh: number,
+    engineOn = true,
+    sportMode = false,
+    engineProfile: 'standard' | 'v8' = 'standard'
+  ) {
     if (!this.ctx || !this.engineOsc || !this.engineSubOsc || !this.engineGain) return;
     const now = this.ctx.currentTime;
     if (!engineOn) {
@@ -299,9 +325,36 @@ class TaxiAudioEngine {
     }
     const norm = Math.max(0, Math.min(1, (rpm - 800) / 6400));
     const sportBoost = sportMode ? 1.15 : 1.0;
+
+    if (engineProfile === 'v8') {
+      // Cross-plane V8 motor: deep firing pulse at idle (~36 Hz sub / ~72 Hz fundamental) opening into throaty V8 roar at 7200 RPM
+      const v8BaseHz = (38 + norm * 148 + Math.min(28, speedKmh * 0.12)) * (sportMode ? 1.08 : 1.0);
+      this.engineOsc.frequency.setTargetAtTime(v8BaseHz, now, 0.04);
+      this.engineSubOsc.frequency.setTargetAtTime(v8BaseHz * 0.5, now, 0.04);
+      if (this.engineHarmOsc && this.engineHarmGain) {
+        this.engineHarmOsc.frequency.setTargetAtTime(v8BaseHz * 1.508, now, 0.04);
+        this.engineHarmGain.gain.setTargetAtTime(0.32 + norm * 0.28 + throttle * 0.22, now, 0.05);
+      }
+      if (this.engineFilter) {
+        this.engineFilter.frequency.setTargetAtTime(215 + norm * 420 + throttle * 165, now, 0.05);
+      }
+      this.engineGain.gain.setTargetAtTime(
+        (0.052 + norm * 0.072 + throttle * 0.045) * (sportMode ? 1.16 : 1.0),
+        now,
+        0.045
+      );
+      return;
+    }
+
     const freq = (42 + norm * 135 + Math.min(25, speedKmh * 0.15)) * sportBoost;
     this.engineOsc.frequency.setTargetAtTime(freq, now, 0.05);
     this.engineSubOsc.frequency.setTargetAtTime(freq * 0.5, now, 0.05);
+    if (this.engineHarmGain) {
+      this.engineHarmGain.gain.setTargetAtTime(0, now, 0.06);
+    }
+    if (this.engineFilter) {
+      this.engineFilter.frequency.setTargetAtTime(260 + norm * 120, now, 0.06);
+    }
     this.engineGain.gain.setTargetAtTime((0.035 + norm * 0.055 + throttle * 0.03) * (sportMode ? 1.25 : 1), now, 0.05);
   }
 
